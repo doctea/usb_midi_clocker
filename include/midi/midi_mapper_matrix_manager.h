@@ -797,7 +797,7 @@ class MIDIMatrixManager : public SHDynamic<0, 8> {
     void stop_all_notes_for_target(target_id_t target_id, bool force = false) {
         if (target_id==-1 || target_id >= NUM_REGISTERED_TARGETS) return;
         force = force || targets[target_id].wrapper->always_force_stop_all;
-        Serial_printf("stop_all_notes_for_target on target_id=%i wrapper %s\n", target_id, targets[target_id].wrapper->label); Serial_flush();
+        if (this->debug) { Serial_printf("stop_all_notes_for_target on target_id=%i wrapper %s\n", target_id, targets[target_id].wrapper->label); Serial_flush(); }
         if (!force) {
             release_connection_notes(-1, target_id);
             targets[target_id].wrapper->stop_all_notes(false);
@@ -818,14 +818,16 @@ class MIDIMatrixManager : public SHDynamic<0, 8> {
     }
 
     void stop_all_notes(bool force = false) {
+        Serial_printf("stop_all_notes on %i targets (force=%d)..\n", NUM_REGISTERED_TARGETS, force);
         for (target_id_t target_id = 0 ; target_id < NUM_REGISTERED_TARGETS ; target_id++) {
-            Serial_printf("stop_all_notes on target_id=%i..\n", target_id); Serial_flush();
+            if (this->debug) { Serial_printf("stop_all_notes on target_id=%i..\n", target_id); Serial_flush(); }
             this->stop_all_notes_for_target(target_id, force);
         }
     }
     void stop_all_notes_force() {
         this->stop_all_notes(true);
     }
+    
 
     // bumped on every connect/disconnect/policy change/reset, so views can cache route lists
     uint32_t routing_revision = 0;

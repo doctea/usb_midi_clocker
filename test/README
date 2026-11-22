@@ -12,6 +12,20 @@ More information about PlatformIO Unit Testing:
 
 Standalone USB MIDI host regressions
 
+Restart serial diagnostics (Python 3 and a host C++ compiler):
+
+    python test/restart_serial_host_test.py
+
+This compiles production restart and matrix cleanup methods with Foundling's
+real serial queue and mock transports. It checks that 50-target interrupt
+cleanup leaves room for restart diagnostics, preserves cleanup calls, and keeps
+per-target logging available when the matrix debug flag is enabled. It does
+also check the serial behaviour's FC/FA/F8 submissions, first/every-24th clock
+trace, quiet debug-off path, and missing-output diagnostics. It does not
+verify physical MIDI delivery. Foundling is expected at
+../my_libraries/foundling; Windows uses MSVC (VCVARS64 can override its setup
+script), and other hosts use g++.
+
 CV output regressions (Python 3 and g++, no firmware upload):
 
     python3 test/cvoutput_midi_host_test.py

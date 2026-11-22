@@ -27,6 +27,7 @@ class DeviceBehaviourSerialBase : virtual public DeviceBehaviourUltimateBase {
         virtual const char *get_indicator() override;
 
         bool connected_flag = false;
+        uint32_t debug_clock_messages = 0;
 
         virtual bool is_connected() override {
             //return this->output_device!=nullptr || this->input_device!=nullptr;
@@ -120,8 +121,25 @@ class DeviceBehaviourSerialBase : virtual public DeviceBehaviourUltimateBase {
             this->output_device->sendControlChange(number, value, channel);
         };
         virtual void actualSendRealTime(uint8_t message) override {
-            if (!is_connected() || this->output_device==nullptr) return;
+            if (!is_connected() || this->output_device==nullptr) {
+                if (this->debug && message != midi::Clock)
+                    Serial_printf("%s: DIN realtime=%02X skipped connected=%d output=%p\n",
+                        get_label(), (unsigned int)message, is_connected(), (void*)this->output_device);
+                return;
+            }
             this->output_device->sendRealTime((midi::MidiType)message);
+            if (this->debug) {
+                if (message == midi::Clock) {
+                    ++debug_clock_messages;
+                    if (debug_clock_messages == 1 || debug_clock_messages % 24 == 0)
+                        Serial_printf("%s: DIN port=%d Clock F8 submitted count=%lu\n",
+                            get_label(), output_midi_number + 1, (unsigned long)debug_clock_messages);
+                } else {
+                    if (message == midi::Start) debug_clock_messages = 0;
+                    Serial_printf("%s: DIN port=%d realtime=%02X submitted\n",
+                        get_label(), output_midi_number + 1, (unsigned int)message);
+                }
+            }
         };
         virtual void actualSendPitchBend(int16_t bend, uint8_t channel = 0) {
             if (!is_connected() || this->output_device==nullptr) return;

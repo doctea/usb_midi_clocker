@@ -1,5 +1,4 @@
-#ifndef BEHAVIOUR_CLOCKED__INCLUDED
-#define BEHAVIOUR_CLOCKED__INCLUDED
+#pragma once
 
 #include "Config.h"
 #include "behaviour_base.h"
@@ -53,7 +52,10 @@ class ClockedBehaviour : virtual public DeviceBehaviourUltimateBase {
         virtual void on_restart() override {
             if (!is_connected()) return;
 
+            Serial_printf(F("%s:\tClockedBehaviour#on_restart\n"), this->get_label());
+
             if (this->clock_enabled) {
+                Serial_printf(F("%s:\tClockedBehaviour#on_restart sending stop then start...\n"), this->get_label());
                 this->sendRealTime(midi::Stop);
                 this->sendRealTime(midi::Start);
                 this->sendNow();
@@ -242,6 +244,12 @@ class DividedClockedBehaviour : public ClockedBehaviour {
 
         virtual void on_restart() override {
             //if (this->debug) Serial.printf(F("%s: on_restart() in DividedClockedBehaviour\n"), this->get_label());
+
+            Serial_printf(
+                "%s: divided restart connected=%d enabled=%d delay=%ld divisor=%lu waiting=%d\n",
+                get_label(), is_connected(), isClockEnabled(),
+                (long)get_delay_ticks(), (unsigned long)get_divisor(), waiting);
+
             if (this->is_connected() && this->clock_enabled) {
                 this->sendRealTime((uint8_t)(midi::Stop)); //sendStop();
                 
@@ -270,5 +278,3 @@ class DividedClockedBehaviour : public ClockedBehaviour {
             virtual MenuItemList *make_menu_items() override;
         #endif
 };
-
-#endif

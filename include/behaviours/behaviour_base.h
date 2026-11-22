@@ -51,12 +51,12 @@ enum class PitchBendSupport : uint8_t {
 // enum NOTE_MODE moved to midihelpers and renamed NOTE_LIMIT_MODE
 
 class DeviceBehaviourUltimateBase :
-        public virtual IMIDIProxiedCCTarget, 
-        public virtual IMIDINoteAndCCTarget, 
-        public virtual IMIDIPitchBendTarget,
-        public virtual SHDynamic<4, 4>,
-        public MIDIEndpointOwner
-    {
+    public virtual IMIDIProxiedCCTarget, 
+    public virtual IMIDINoteAndCCTarget, 
+    public virtual IMIDIPitchBendTarget,
+    public virtual SHDynamic<4, 4>,
+    public MIDIEndpointOwner
+{
     public:
 
     bool debug = false;

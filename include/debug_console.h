@@ -237,6 +237,32 @@ bool execute_command(const char *command_line) {
             Serial_printf("Invalid note number: %i\n", note_number);
         }
         return true;
+    } else if (strcmp(command, "dintest") == 0) {
+        // send a raw note (and clock burst) directly to DIN output(s), bypassing behaviours and the matrix
+        static const uint8_t teensy41_uart_tx_pins[8] = { 1, 8, 14, 17, 20, 24, 29, 35 };
+        int first = 1, last = NUM_MIDI_OUTS;
+        if (arg1[0] != '\0' && strcmp(arg1, "all") != 0) {
+            first = last = atoi(arg1);
+            if (first < 1 || first > NUM_MIDI_OUTS) {
+                Serial_printf("Usage: dintest <1-%i|all> [channel]\n", NUM_MIDI_OUTS);
+                return true;
+            }
+        }
+        int channel = arg2[0] != '\0' ? atoi(arg2) : 1;
+        if (channel < 1 || channel > 16) channel = 1;
+        for (int port = first; port <= last; port++) {
+            Serial_printf("dintest: MIDI%i (UART TX pin %i) ch %i: note 60 on/off + 24 clocks\n",
+                port, teensy41_uart_tx_pins[(port - 1) & 7], channel);
+            Serial_flush();
+            midi_out_serial[port - 1]->sendNoteOn(60, 100, channel);
+            for (int i = 0; i < 24; i++) {
+                midi_out_serial[port - 1]->sendRealTime(midi::Clock);
+                delay(10);
+            }
+            midi_out_serial[port - 1]->sendNoteOff(60, 0, channel);
+            if (port < last) delay(300);
+        }
+        return true;
     } else if (strcmp(command, "setdebugbehaviour") == 0) {
         if (arg1[0] == '\0' || arg2[0] == '\0') {
             Serial_println("Usage: setdebugbehaviour <label> <on|off> (toggles debug output on/off)");
@@ -678,6 +704,7 @@ bool execute_command(const char *command_line) {
         Serial_println("    playnote <behaviour_label> <note_number> - Send a Note On message for the given note number to the behaviour with the given label");
         Serial_println("    stopnote <behaviour_label> <note_number> - Send a Note Off message for the given note number to the behaviour with the given label");
         Serial_println("    setdebug behaviour <behaviour_label> <on|off> - Enable or disable debug output for the behaviour with the given label");
+        Serial_printf("    dintest <1-%i|all> [channel] - Send note 60 + 24 clocks directly to DIN MIDI output(s), one port at a time\n", NUM_MIDI_OUTS);
         Serial_println("  == debug/crashlog commands ==");
         Serial_printf("     debug on/off - Enable or disable debug output (currently %s)\n", pass_debug ? "on" : "off");
         Serial_println("    notes list|status|on [src|-1] [tgt|-1]|off|clear|dump|held [src|-1] [tgt|-1]|owner <label>");
