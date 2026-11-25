@@ -67,6 +67,7 @@ inline void ensure_shared_lowmemory_controls() {
             snprintf(slot_label, sizeof(slot_label), "Slt%i", (int)(i + 1));
             lowmemory_controls.slot_rows[i] = new ParameterModSlotRow(slot_label, &lowmemory_controls.parameter, i);
         }
+        if (i > 0) lowmemory_controls.slot_rows[i - 1]->link_next(lowmemory_controls.slot_rows[i]);
     }
 }
 

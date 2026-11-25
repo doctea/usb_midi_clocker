@@ -174,6 +174,12 @@ void setup_parameters() {
         shuffle_pattern_wrapper.getParameters();
     #endif
 
+    #if defined(ENABLE_SCALES) && defined(ENABLE_PARAMETERS)
+        if (conductor != nullptr) {
+            parameter_manager->addParameters(conductor->get_parameters());
+        }
+    #endif
+
     //Serial.println("about to parameter_manager->setDefaultParameterConnections()..");
     parameter_manager->setDefaultParameterConnections();
 }

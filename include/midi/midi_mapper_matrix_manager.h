@@ -1226,6 +1226,63 @@ class MIDIMatrixManager : public SHDynamic<0, 8> {
             _emit_routing_lines(prefix, strlen(prefix), nullptr, cb, ctx);
     }
 
+    static void _decode_change_token(uintptr_t token, source_id_t& source_id, target_id_t& target_id) {
+        source_id = static_cast<source_id_t>((token >> 16) & 0xFFFF);
+        target_id = static_cast<target_id_t>(token & 0xFFFF);
+    }
+
+    static bool _read_connection_change(void* context, uintptr_t token, char* output, size_t output_size) {
+        MIDIMatrixManager* matrix = static_cast<MIDIMatrixManager*>(context);
+        if (!matrix || !output || output_size == 0) return false;
+        source_id_t source_id;
+        target_id_t target_id;
+        _decode_change_token(token, source_id, target_id);
+        const connection_policy_t* policy = matrix->get_connection_policy(source_id, target_id);
+        char value[96];
+        if (!policy) {
+            snprintf(value, sizeof(value), "none");
+        } else if (!midi_format_connection_policy(value, sizeof(value), *policy)) {
+            return false;
+        }
+        size_t length = strlen(value);
+        if (length >= output_size) return false;
+        memcpy(output, value, length + 1);
+        return true;
+    }
+
+    static bool _write_connection_change(void* context, uintptr_t token, const char* value) {
+        MIDIMatrixManager* matrix = static_cast<MIDIMatrixManager*>(context);
+        if (!matrix || !value) return false;
+        source_id_t source_id;
+        target_id_t target_id;
+        _decode_change_token(token, source_id, target_id);
+        if (!matrix->is_valid_connection_id_pair(source_id, target_id)) return false;
+        if (strcmp(value, "none") == 0) {
+            matrix->disconnect(source_id, target_id);
+            return true;
+        }
+        connection_policy_t policy;
+        if (!midi_parse_connection_policy(value, policy) || !matrix->connect(source_id, target_id))
+            return false;
+        return matrix->set_connection_policy(source_id, target_id, policy);
+    }
+
+    virtual bool resolve_dynamic_change_binding(char** segments, int seg_count, sl_scope_t scope,
+            SL_ChangeBinding& binding) override {
+        if (!(scope & SL_SCOPE_ROUTING) || seg_count != 3 || strcmp(segments[2], "connection") != 0)
+            return false;
+        source_id_t source_id = get_source_id_for_handle(segments[0]);
+        target_id_t target_id = get_target_id_for_handle(segments[1]);
+        if (!is_valid_connection_id_pair(source_id, target_id)) return false;
+        binding.owner = this;
+        binding.context = this;
+        binding.token = (static_cast<uintptr_t>(static_cast<uint16_t>(source_id)) << 16)
+            | static_cast<uint16_t>(target_id);
+        binding.read_value = _read_connection_change;
+        binding.write_value = _write_connection_change;
+        return true;
+    }
+
     // Override load_line to handle dynamic connections without needing registered
     // SourceNode children (sources registered too late for that).
     virtual bool load_line(char** segments, int seg_count, const char* value,
@@ -1234,6 +1291,11 @@ class MIDIMatrixManager : public SHDynamic<0, 8> {
             if (!(scope & SL_SCOPE_ROUTING)) return false;
             source_id_t src_id = get_source_id_for_handle(segments[0]);
             target_id_t tgt_id = get_target_id_for_handle(segments[1]);
+            if (value && strcmp(value, "none") == 0) {
+                if (src_id < 0 || tgt_id < 0) return false;
+                disconnect(src_id, tgt_id);
+                return true;
+            }
             connection_policy_t policy;
             if (!_load_connection_policy(value, policy)) return true;
             if (connect(src_id, tgt_id)) {

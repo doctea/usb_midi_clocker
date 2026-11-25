@@ -29,6 +29,10 @@ unsigned int serial_buffer_index = 0;
 
 bool serial_connected = false;
 
+static inline bool is_snapshot_type(const char *type) {
+    return strcmp(type, "snapshot") == 0 || strcmp(type, "scene") == 0;
+}
+
 uint32_t list_files_in_directory(const char *path, int max_depth = 8, int current_depth = 0) {
     if (current_depth > max_depth) {
         Serial_printf("Max directory depth of %i reached at path: %s\n", max_depth, path);
@@ -314,7 +318,7 @@ bool execute_command(const char *command_line) {
     } else if (strcmp(command, "set") == 0) {
         // switch to project number or scene number
         if (arg1[0] == '\0' || arg2[0] == '\0') {
-            Serial_println("Usage: set <project|scene> <number>");
+            Serial_println("Usage: set <project|snapshot> <number>");
             return true;
         }
         int number = atoi(arg2);
@@ -326,13 +330,13 @@ bool execute_command(const char *command_line) {
             project->loadProjectNumber(number);
             Serial_printf("Current project set to %i\n", number);
             return true;
-        } else if (strcmp(arg1, "scene") == 0) {
+        } else if (is_snapshot_type(arg1)) {
             if (number < 0 || number >= NUM_SCENE_SLOTS_PER_PROJECT) {
-                Serial_printf("Invalid scene number: %i\n", number);
+                Serial_printf("Invalid snapshot number: %i\n", number);
                 return true;
             }
             project->selected_scene_number = number;
-            Serial_printf("Selected scene set to %i\n", number);
+            Serial_printf("Selected snapshot set to %i\n", number);
             return true;
         } else {
             Serial_printf("Unknown type: %s\n", arg1);
@@ -345,9 +349,9 @@ bool execute_command(const char *command_line) {
         }
         char *filename = nullptr;
 
-        if (strcmp(arg1, "scene") == 0) {
+        if (is_snapshot_type(arg1)) {
             if (arg2[0] == '\0') {
-                Serial_println("Usage: show scene <slot_number> (using currently selected slot if slot_number not provided)");
+            Serial_println("Usage: show snapshot <slot_number> (using currently selected slot if slot_number not provided)");
                 // show current scene
                 sprintf(arg2, "%i", project->selected_scene_number); // default to slot 0 if no slot number provided
                 return false;
@@ -359,7 +363,7 @@ bool execute_command(const char *command_line) {
                 return true;
             }
             if (project->is_selected_scene_number_empty(desired_scene_number)) {
-                Serial_printf("No scene file found for slot %i\n", desired_scene_number);
+                Serial_printf("No snapshot file found for slot %i\n", desired_scene_number);
                 return true;
             }
             // read the appropriate file from disc and output its contents to serial
@@ -444,13 +448,12 @@ bool execute_command(const char *command_line) {
             project->load_project_settings(project_number);
 
             return true;
-        } else if (strcmp(arg1, "scene") == 0) {
+        } else if (is_snapshot_type(arg1)) {
             if (arg2[0] == '\0') {
-                Serial_println("Usage: load scene <filename>");
+                Serial_println("Usage: load snapshot <slot>");
                 return true;
             }
-            // load a scene from the specified file
-            Serial_printf("Loading scene from file %s...\n", arg2);
+            Serial_printf("Loading snapshot from slot %s...\n", arg2);
 
             int desired_scene_number = atoi(arg2);
             if (desired_scene_number < 0 || desired_scene_number >= NUM_SCENE_SLOTS_PER_PROJECT) {
@@ -458,11 +461,11 @@ bool execute_command(const char *command_line) {
                 return true;
             }
             if (project->is_selected_scene_number_empty(desired_scene_number)) {
-                Serial_printf("No scene file found for slot %i\n", desired_scene_number);
+                Serial_printf("No snapshot file found for slot %i\n", desired_scene_number);
                 return true;
             }
 
-            Serial_printf("Loading scene from file %i...\n", desired_scene_number);
+            Serial_printf("Loading snapshot from slot %i...\n", desired_scene_number);
             project->load_scene(desired_scene_number, pass_debug);
 
             return true;
@@ -496,10 +499,9 @@ bool execute_command(const char *command_line) {
                 project->save_project_settings(desired_project_number);
                 return true;
             }
-        } else if (strcmp(arg1, "scene") == 0) {
+        } else if (is_snapshot_type(arg1)) {
             if (arg2[0] == '\0') {
-                // save current scene to the specified file
-                Serial_printf("Saving scene to file %s...\n", arg2);
+            Serial_printf("Saving current snapshot...\n");
                 project->save_scene();
                 return true;
             } else {
@@ -508,11 +510,11 @@ bool execute_command(const char *command_line) {
                     Serial_printf("Invalid slot number: %i\n", desired_scene_number);
                     return true;
                 }
-                Serial_printf("Saving scene to slot %i...\n", desired_scene_number);
+                Serial_printf("Saving snapshot to slot %i...\n", desired_scene_number);
                 if (!project->save_scene(desired_scene_number)) {
-                    Serial_printf("Error saving scene to slot %i\n", desired_scene_number);
+                    Serial_printf("Error saving snapshot to slot %i\n", desired_scene_number);
                 } else {
-                    Serial_printf("Saved scene to slot %i\n", desired_scene_number);
+                    Serial_printf("Saved snapshot to slot %i\n", desired_scene_number);
                 }
                 return true;
             }
@@ -545,9 +547,8 @@ bool execute_command(const char *command_line) {
 
         snprintf(line_buffer, sizeof(line_buffer), "%s", arg2);
         sl_scope_t scope = 0;
-        if (strcmp(arg1, "scene") == 0) {
-            // load a line of text as if it were a line from a scene file, and output the result of parsing it
-            Serial_printf("Parsing line as scene line: '%s'\n", line_buffer);
+        if (is_snapshot_type(arg1)) {
+            Serial_printf("Parsing line as snapshot line: '%s'\n", line_buffer);
             scope = SL_SCOPE_SCENE;
             Serial_println("Done.");
         } else if (strcmp(arg1, "project") == 0) {
@@ -691,11 +692,11 @@ bool execute_command(const char *command_line) {
         Serial_println("  == saveload/file commands ==");
         Serial_println("    showtree [scopemask] - Show the current settings tree (optional scopemask, outputs to depth 8)");
         Serial_println("    list <project_number> - List files on the SD card for the given project");
-        Serial_println("    set project/scene <number> - Set the current project or scene number");
-        Serial_println("    show <scene|proj|system|loop> [number] - Show the contents of a scene, project, system settings, or loop file");
-        Serial_println("    save <scene|proj> [number] - Save the current scene or project settings to the given slot number (or current if not provided)");
-        Serial_println("    load <scene|proj> <number> - Load a scene or project settings from the given slot number");
-        Serial_println("    loadline - Load a line of text as if it were from a scene file (for testing parsing)");
+        Serial_println("    set project/snapshot <number> - Set the current project or snapshot number (scene remains an alias)");
+        Serial_println("    show <snapshot|proj|system|loop> [number] - Show a snapshot, project, system settings, or loop file");
+        Serial_println("    save <snapshot|proj> [number] - Save snapshot or project settings to a slot");
+        Serial_println("    load <snapshot|proj> <number> - Load a snapshot or project settings from a slot");
+        Serial_println("    loadline - Load a line of text as if it were from a snapshot file (for testing parsing)");
         Serial_println("  == Playlist and Song section commmands ==");
         Serial_println("    listplaylists - List all playlist entries with their section, repeats, and max bars");
         Serial_println("    listsections - List all song sections with their labels, number of chords, length, bars, time signatures, and chords.");

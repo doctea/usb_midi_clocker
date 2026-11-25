@@ -26,6 +26,9 @@
 #include <APC40Controller.h>
 #include <APC40Transport.h>
 #include <APC40Constants.h>
+#ifdef ENABLE_PROGRESSION
+    #include "arranger.h"
+#endif
 
 // use parameter library adapter to handle cc events
 #include "midi/midi_cc_source.h"
@@ -60,6 +63,66 @@ class DeviceBehaviour_APC40MKII : virtual public DeviceBehaviourUSBBase, virtual
     private:
         APC40USBHostTransport apc_transport;
         APC40Controller apc_controller;
+
+        #ifdef ENABLE_PROGRESSION
+            uint8_t scene_bank = 0;
+            uint8_t scene_buttons_held = 0;
+            int8_t scene_led_current = -2;
+            int8_t scene_led_pending = -2;
+            int8_t scene_led_bank = -1;
+
+            void update_scene_launch_leds(bool force = false) {
+                if (!arranger || !apc_controller.device.isConnected()) return;
+                const int8_t current = arranger->current_section;
+                const int8_t pending = arranger->pending_phrase_section;
+                if (!force && current == scene_led_current && pending == scene_led_pending &&
+                        scene_bank == scene_led_bank) return;
+                for (uint8_t button = 0; button < 5; ++button) {
+                    const int8_t section = scene_bank * 5 + button;
+                    const uint8_t colour = section == pending ? 2 : (section == current ? 1 : 0);
+                    apc_controller.feedback.setButtonLED(
+                        APC40MKII::scene::SCENE_LAUNCH_ROW_1 + button, 1, colour
+                    );
+                }
+                scene_led_current = current;
+                scene_led_pending = pending;
+                scene_led_bank = scene_bank;
+            }
+
+            void handle_scene_button(uint8_t channel, uint8_t note, bool pressed, bool learning) {
+                if (channel != 1) return;
+                int button = -1;
+                if (note >= APC40MKII::scene::SCENE_LAUNCH_ROW_1 &&
+                    note <= APC40MKII::scene::SCENE_LAUNCH_ROW_5)
+                    button = note - APC40MKII::scene::SCENE_LAUNCH_ROW_1;
+                else if (note == APC40MKII::device::NOTE_BUTTON_BANK_SELECT_UP)
+                    button = 5;
+                else if (note == APC40MKII::device::NOTE_BUTTON_BANK_SELECT_DOWN)
+                    button = 6;
+                if (button < 0) return;
+                const uint8_t mask = 1u << button;
+                if (!pressed) {
+                    scene_buttons_held &= ~mask;
+                    return;
+                }
+                if (scene_buttons_held & mask) return;
+                scene_buttons_held |= mask;
+                if (learning || arranger == nullptr) return;
+                if (button == 5) {
+                    if (scene_bank > 0) --scene_bank;
+                } else if (button == 6) {
+                    if ((scene_bank + 1) * 5 < NUM_SONG_SECTIONS) ++scene_bank;
+                } else {
+                    const int8_t section = scene_bank * 5 + button;
+                    if (section >= NUM_SONG_SECTIONS) return;
+                    if (arranger->pending_phrase_section == section)
+                        arranger->cancel_phrase_section();
+                    else
+                        arranger->queue_phrase_section(section);
+                }
+                update_scene_launch_leds(true);
+            }
+        #endif
 
         APC40CueKnobParameterInput *cue_knob_input = nullptr;
         APC40LogicalKnobParameterInput *track_knob_inputs[3][8] = {};
@@ -429,10 +492,16 @@ class DeviceBehaviour_APC40MKII : virtual public DeviceBehaviourUSBBase, virtual
             this->synchronize_transport_state();
             this->apc_transport.set_device(this->device);
             this->apc_controller.init();
+            #ifdef ENABLE_PROGRESSION
+                this->update_scene_launch_leds(true);
+            #endif
         }
 
         virtual void loop(uint32_t ticks) override {
             DeviceBehaviourUSBBase::loop(ticks);
+            #ifdef ENABLE_PROGRESSION
+                this->update_scene_launch_leds();
+            #endif
             this->synchronize_transport_state();
             #ifdef ENABLE_PARAMETERS_MIDI_LEARN
                 this->synchronize_midi_learn_state();
@@ -441,6 +510,9 @@ class DeviceBehaviour_APC40MKII : virtual public DeviceBehaviourUSBBase, virtual
         }
 
         virtual void disconnect_device() override {
+            #ifdef ENABLE_PROGRESSION
+                this->scene_buttons_held = 0;
+            #endif
             #ifdef APC40_HAS_NOTE_INPUTS
                 this->apc_control_inputs.release_note_inputs();
             #endif
@@ -450,8 +522,15 @@ class DeviceBehaviour_APC40MKII : virtual public DeviceBehaviourUSBBase, virtual
 
         virtual void receive_note_on(byte inChannel, byte inNumber, byte inVelocity) override {
             #ifdef ENABLE_PARAMETERS_MIDI_LEARN
-                // TODO: not sure we actually need this here?
                 this->synchronize_midi_learn_state();
+            #endif
+            #ifdef ENABLE_PROGRESSION
+                bool learning = false;
+                #ifdef ENABLE_PARAMETERS_MIDI_LEARN
+                    learning = parameter_manager->is_midi_learn_active() &&
+                        this->apc_controller.midiLearnDeviceState;
+                #endif
+                this->handle_scene_button(inChannel, inNumber, inVelocity != 0, learning);
             #endif
             this->apc_transport.receiveMidiMessage(0x90, inChannel, inNumber, inVelocity);
             #ifdef APC40_HAS_NOTE_INPUTS
@@ -470,6 +549,9 @@ class DeviceBehaviour_APC40MKII : virtual public DeviceBehaviourUSBBase, virtual
         }
 
         virtual void receive_note_off(uint8_t inChannel, uint8_t inNumber, uint8_t inVelocity) override {
+            #ifdef ENABLE_PROGRESSION
+                this->handle_scene_button(inChannel, inNumber, false, false);
+            #endif
             this->apc_transport.receiveMidiMessage(0x80, inChannel, inNumber, inVelocity);
             #ifdef APC40_HAS_NOTE_INPUTS
                 this->update_note_parameter_inputs(inChannel, inNumber, APC40InputPhase::Release);

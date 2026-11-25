@@ -350,9 +350,7 @@ class Project : public SHDynamic<0, 8> {
             Debug_printf(F("Project#on_phrase(%i) called (slot %i)...\n"), phrase, slot);
             if (auto_advance_scene) {
                 this->selected_scene_number = slot % NUM_SCENE_SLOTS_PER_PROJECT;
-                //Serial.printf("on_phrase loading sequence_number %i\n", selected_scene_number);
-                this->load_scene(this->selected_scene_number);
-                //Serial.println("done!");
+                storage::queue_scene_load(current_project_number, this->selected_scene_number);
             }
             #ifdef ENABLE_LOOPER
                 if (auto_advance_looper) {

@@ -257,6 +257,12 @@ void redraw_scenes_row(byte row, bool force) {
         else if (project->selected_scene_number==(int)x)
           colour += 1;
         apcdisplay_sendNoteOn(start_row+x, colour);
+#ifdef ENABLE_EUCLIDIAN
+    } else if (row==1 || row==2) {
+        uint8_t target = (row - 1) * APCMINI_DISPLAY_WIDTH + x;
+        SimplePattern* pattern = behaviour_euclidianrhythms->get_lock_target(target);
+        apcdisplay_sendNoteOn(start_row+x, pattern && pattern->is_locked() ? APCMINI_RED : APCMINI_OFF);
+#endif
     } else {
       apcdisplay_sendNoteOff(start_row+x);
     }

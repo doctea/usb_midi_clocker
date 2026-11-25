@@ -76,6 +76,12 @@ static uint32_t now_ms = 0;
 static uint32_t millis() { return now_ms; }
 static bool is_valid_note(int pitch) { return pitch >= 0 && pitch < 128; }
 static const char *get_note_name_c(int) { return "note"; }
+static void format_menu_line(char *out, size_t out_size, const char *label,
+        const char *button_text, const char *fmt_string = " %s: ") {
+    char prefix[64];
+    snprintf(prefix, sizeof(prefix), fmt_string, label);
+    snprintf(out, out_size, "%s%s", prefix, button_text);
+}
 enum { QUANTISE_MODE_NONE, QUANTISE_MODE_SCALE, QUANTISE_MODE_CHORD };
 static int transpose = 0;
 static bool collapse_scale_pairs = false;
@@ -149,11 +155,24 @@ static MIDIOutputWrapper *make_midioutputwrapper(const char *, MIDITrack *, uint
 using sl_scope_t = unsigned int;
 constexpr sl_scope_t SL_SCOPE_ALL = 255, SL_SCOPE_ROUTING = 1;
 using SL_PrintCallback = void (*)(const char *, void *);
+struct ISaveableSettingHost;
+struct SL_ChangeBinding {
+    ISaveableSettingHost *owner = nullptr;
+    void *setting = nullptr;
+    void *context = nullptr;
+    uintptr_t token = 0;
+    bool (*read_value)(void *, uintptr_t, char *, size_t) = nullptr;
+    bool (*write_value)(void *, uintptr_t, const char *) = nullptr;
+};
 struct ISaveableSettingHost {
     virtual void save_recursive(char *, size_t, void (*)(const char *), sl_scope_t = SL_SCOPE_ALL) {}
     virtual void save_recursive(char *, size_t, void (*)(const char *, void *), void *, sl_scope_t = SL_SCOPE_ALL) {}
     virtual void print_dynamic_entries(const char *, SL_PrintCallback, void *, sl_scope_t) {}
     virtual bool load_line(char **, int, const char *, sl_scope_t = SL_SCOPE_ALL) { return false; }
+    virtual bool resolve_dynamic_change_binding(char **, int, sl_scope_t, SL_ChangeBinding &) { return false; }
+    bool resolve_change_binding(char **segments, int count, sl_scope_t scope, SL_ChangeBinding &binding) {
+        return resolve_dynamic_change_binding(segments, count, scope, binding);
+    }
     virtual void setup_saveable_settings() {}
 };
 template <int, int> struct SHDynamic : ISaveableSettingHost {};
@@ -247,11 +266,12 @@ struct DiagnosticAtomicTest {
             '-fsanitize=undefined', ... (arduino ? ['-DARDUINO'] : []),
             '-I', path.join(root, 'include'), '-I', directory,
             '-I', path.resolve(root, '..', 'my_libraries', 'mymenu', 'include'),
+            '-I', path.resolve(root, '..', 'my_libraries', 'foundling', 'include'),
             path.join(__dirname, 'native', 'midi_connection_store_test.cpp'), '-o', executable],
             { encoding: 'utf8' });
         if (compile.error) throw compile.error;
         if (compile.status !== 0) throw new Error(compile.stdout + compile.stderr);
-        const run = spawnSync(executable, [], { encoding: 'utf8' });
+        const run = spawnSync(executable, process.argv.slice(2), { encoding: 'utf8' });
         if (run.error) throw run.error;
         if (run.status !== 0) throw new Error(run.stdout + run.stderr);
         process.stdout.write(`${arduino ? 'IRQ-guard mock' : 'Native'}:\n${run.stdout}`);

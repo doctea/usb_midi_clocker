@@ -65,6 +65,26 @@ namespace storage {
 
 savestate current_state; 
 
+static volatile bool scene_load_pending = false;
+static volatile int pending_scene_project = 0;
+static volatile uint8_t pending_scene_number = 0;
+static volatile bool scene_changes_apply_active = false;
+
+static void* scene_changeset_alloc(size_t size) {
+	void* memory = extmem_malloc(size);
+	return memory ? memory : malloc(size);
+}
+
+static void scene_changeset_free(void* memory) {
+	if (!memory) return;
+	if ((uintptr_t)memory >= 0x70000000u) extmem_free(memory);
+	else free(memory);
+}
+
+static SL_ChangeSet staged_scene(SL_SCOPE_SCENE, scene_changeset_alloc, scene_changeset_free);
+static SL_ChangeSet scene_undo(SL_SCOPE_SCENE, scene_changeset_alloc, scene_changeset_free);
+static SL_ChangeSet scene_undo_discard(SL_SCOPE_SCENE, scene_changeset_alloc, scene_changeset_free);
+
 /**
  * hex2int - from https://stackoverflow.com/questions/10156409/convert-hex-string-char-to-int
  * take a hex string and convert it to a 32bit number (max 8 hex digits)
@@ -326,7 +346,7 @@ bool save_scene(int project_number, uint8_t scene_number, savestate *input, bool
 		Serial_printf("save_scene took %lu micros\n", micros() - micros_start);
 
 		update_scene_filename(String(filename));
-		messages_log_add(String("Saved scene ") + String(project_number) + ":" + String(scene_number));
+		messages_log_add(String("Saved snapshot ") + String(project_number) + ":" + String(scene_number));
 		return true;
 	#endif
 	return false;
@@ -411,27 +431,106 @@ bool load_system_settings(bool debug) {
 	return false;
 }
 
+void queue_scene_load(int project_number, uint8_t scene_number) {
+	if (scene_number >= NUM_SCENE_SLOTS_PER_PROJECT) return;
+	ATOMIC_BLOCK(ATOMIC_RESTORESTATE) {
+		pending_scene_project = project_number;
+		pending_scene_number = scene_number;
+		scene_load_pending = true;
+	}
+}
+
+bool take_queued_scene_load(int& project_number, uint8_t& scene_number) {
+	bool pending = false;
+	ATOMIC_BLOCK(ATOMIC_RESTORESTATE) {
+		if (scene_load_pending) {
+			project_number = pending_scene_project;
+			scene_number = pending_scene_number;
+			scene_load_pending = false;
+			pending = true;
+		}
+	}
+	return pending;
+}
+
+bool scene_changes_applying() {
+	return scene_changes_apply_active;
+}
+
 bool load_scene(int project_number, uint8_t scene_number, savestate *output, bool debug) {
 	#ifdef ENABLE_SD
+		bool lock_acquired = false;
 		ATOMIC_BLOCK(ATOMIC_RESTORESTATE) {
-			static volatile bool already_loading = false;
-			if (already_loading) return false;
-			if (global_load_lock) return false;
-			global_load_lock = already_loading = true;
-
-			messages_log_add(String("Loading scene ") + String(scene_number));
-
-			char *filename = get_scene_filename(project_number, scene_number);
-			update_scene_filename(String(filename));
-
-			if (debug) Serial_printf(F("load_scene(%i,%i) from %s\n"), project_number, scene_number, filename);
-			uint32_t micros_start = micros();
-			bool ok = sl_load_from_file(filename, SL_SCOPE_SCENE);
-			Serial_printf(F("sl_load_from_file for scene %i:%i took %lu micros\n"), project_number, scene_number, micros() - micros_start);
-
-			global_load_lock = already_loading = false;
-			return ok;
+			if (!global_load_lock) {
+				global_load_lock = true;
+				lock_acquired = true;
+			}
 		}
+		if (!lock_acquired) return false;
+
+		messages_log_add(String("Loading snapshot ") + String(scene_number));
+		char *filename = get_scene_filename(project_number, scene_number);
+		update_scene_filename(String(filename));
+		if (debug) Serial_printf(F("load_scene(%i,%i) from %s\n"), project_number, scene_number, filename);
+
+		staged_scene.clear();
+		uint32_t micros_start = micros();
+		bool ok = staged_scene.stage_file(filename);
+		if (ok) {
+			SL_ChangePreview preview = staged_scene.preview(SL_ROOT);
+			if (preview.unresolved != 0) {
+				Serial_printf(F("Snapshot %i:%i has %u unresolved settings; not applying.\n"), project_number, scene_number, (unsigned)preview.unresolved);
+				ok = false;
+			} else {
+				ATOMIC_BLOCK(ATOMIC_RESTORESTATE) {
+					scene_changes_apply_active = true;
+				}
+				ok = staged_scene.apply(SL_ROOT, scene_undo);
+				if (!ok && scene_undo.size() != 0) {
+					scene_undo.apply(SL_ROOT, scene_undo_discard);
+					scene_undo.clear();
+					scene_undo_discard.clear();
+				}
+				ATOMIC_BLOCK(ATOMIC_RESTORESTATE) {
+					scene_changes_apply_active = false;
+				}
+			}
+		}
+		Serial_printf(F("Changeset load for snapshot %i:%i took %lu micros (result: %s).\n"),
+			project_number, scene_number, micros() - micros_start, ok ? "success" : "failure");
+
+		ATOMIC_BLOCK(ATOMIC_RESTORESTATE) {
+			global_load_lock = false;
+		}
+		return ok;
+	#endif
+	return false;
+}
+
+bool undo_last_scene_load() {
+	#ifdef ENABLE_SD
+		bool lock_acquired = false;
+		ATOMIC_BLOCK(ATOMIC_RESTORESTATE) {
+			if (!global_load_lock) {
+				global_load_lock = true;
+				lock_acquired = true;
+			}
+		}
+		if (!lock_acquired) return false;
+
+		ATOMIC_BLOCK(ATOMIC_RESTORESTATE) {
+			scene_changes_apply_active = true;
+		}
+		bool ok = scene_undo.size() != 0 && scene_undo.apply(SL_ROOT, scene_undo_discard);
+		if (ok) {
+			scene_undo.clear();
+			scene_undo_discard.clear();
+		}
+		ATOMIC_BLOCK(ATOMIC_RESTORESTATE) {
+			scene_changes_apply_active = false;
+			global_load_lock = false;
+		}
+		return ok;
 	#endif
 	return false;
 }

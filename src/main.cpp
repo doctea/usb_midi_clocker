@@ -689,6 +689,13 @@ void loop() {
     #endif
   }
   RECORD_USB_PHASE(Loop);
+
+  int queued_scene_project = 0;
+  uint8_t queued_scene_number = 0;
+  if (storage::take_queued_scene_load(queued_scene_project, queued_scene_number)
+      && queued_scene_project == project->current_project_number) {
+    project->load_scene(queued_scene_number);
+  }
   
   if (!playing || (clock_mode!=CLOCK_INTERNAL || ticked) || (micros() + average_loop_micros) < (last_ticked_at_micros + micros_per_tick)) {
     // hmm actually if we just ticked then we potentially have MORE time to work with than if we havent just ticked..!
@@ -876,6 +883,9 @@ void do_tick(uint32_t in_ticks) {
   // sequencer should be paused (e.g. waiting for external clock).  Bail out
   // early so no sequencer state is advanced until playing is actually true.
   if (!playing)
+    return;
+
+  if (storage::scene_changes_applying())
     return;
 
   static uint32_t last_processed_tick = -1337;

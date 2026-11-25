@@ -19,9 +19,10 @@ const learnMethods = fs.readFileSync(path.join(parameters, 'include/ParameterMan
 const learnControl = fs.readFileSync(path.join(parameters, 'include/mymenu_items/ParameterMenuItems.h'), 'utf8')
     .match(/class ParameterModSlotMidiLearnControl[\s\S]*?\n    };/)[0];
 const modulationRow = fs.readFileSync(path.join(parameters, 'include/mymenu_items/ParameterMenuItems.h'), 'utf8')
-    .match(/class ParameterModSlotRow[\s\S]*?\n};/)[0];
+    .match(/class ParameterModSlotRow :[\s\S]*?\n};/)[0];
 const lifecycleOnly = process.argv.includes('--learn-lifecycle-only');
 const learnBaseOnly = process.argv.includes('--learn-base');
+const sceneOnly = process.argv.includes('--scene-only');
 const learnEnabled = lifecycleOnly || learnBaseOnly || process.argv.includes('--learn');
 const featureProfiles = [
     ['--device-knobs', 'ENABLE_APC40_DEVICE_KNOBS'],
@@ -47,6 +48,7 @@ const source = `
 #include "transport_state.h"
 using byte = uint8_t;
 #define ENABLE_APC40MKII
+#define ENABLE_PROGRESSION
 #define APC40_ENABLE_PARAMETERS 1
 #define FLASHMEM
 #define F(text) text
@@ -58,6 +60,14 @@ enum VALUE_TYPE { UNIPOLAR, BIPOLAR };
 template<typename Value> struct LinkedList : std::vector<Value> {
     void add(Value value) { this->push_back(value); }
 };
+constexpr int NUM_SONG_SECTIONS = 10;
+struct Arranger {
+    int8_t current_section = 0;
+    int8_t pending_phrase_section = -1;
+    bool queue_phrase_section(int8_t section) { pending_phrase_section = section; return true; }
+    void cancel_phrase_section() { pending_phrase_section = -1; }
+} test_arranger;
+Arranger *arranger = &test_arranger;
 ${parameterInput}
 ${midiInput}
 struct FloatParameter {
@@ -68,6 +78,14 @@ struct FloatParameter {
     } connections[3];
     unsigned assignments = 0;
     bool is_valid_slot(int slot) const { return slot >= 0 && slot < 3; }
+    bool move_slot(int from, int to) {
+        if (!is_valid_slot(from) || !is_valid_slot(to)) return false;
+        Connection saved = connections[from];
+        const int direction = from < to ? 1 : -1;
+        for (int slot = from; slot != to; slot += direction) connections[slot] = connections[slot + direction];
+        connections[to] = saved;
+        return true;
+    }
     void set_slot_input(int slot, BaseParameterInput *input) {
         assert(is_valid_slot(slot));
         connections[slot].parameter_input = input;
@@ -121,6 +139,19 @@ struct MenuItem {
     virtual bool action_opened() { return false; }
     virtual bool wants_fullscreen_overlay_when_opened_in_bar() { return false; }
 };
+struct ParameterSlotControlMixins {
+    FloatParameter **parameter;
+    uint8_t slot_number;
+    ParameterSlotControlMixins(FloatParameter **value, uint8_t slot) : parameter(value), slot_number(slot) {}
+    bool is_active() const {
+        return parameter && *parameter && (*parameter)->is_valid_slot(slot_number) &&
+            (*parameter)->connections[slot_number].midi_learn_active;
+    }
+    BaseParameterInput *get_slot_parameter_input() const {
+        return parameter && *parameter && (*parameter)->is_valid_slot(slot_number)
+            ? (*parameter)->connections[slot_number].parameter_input : nullptr;
+    }
+};
 #ifdef ENABLE_PARAMETERS_MIDI_LEARN
 ${learnControl}
 void test_learn_lifecycle() {
@@ -167,6 +198,8 @@ void test_learn_lifecycle() {
 struct SubMenuItemBarCustomProportions : MenuItem {
     std::vector<float> proportions;
     std::vector<MenuItem *> items;
+    int currently_selected = -1;
+    int currently_opened = -1;
     SubMenuItemBarCustomProportions(const char *label, int columns, bool, bool)
         : MenuItem(label), proportions(columns) {}
     void set_column_proportion(unsigned column, float proportion) { proportions.at(column) = proportion; }
@@ -176,21 +209,44 @@ struct SubMenuItemBarCustomProportions : MenuItem {
 struct RowControlMock : MenuItem {
     template<typename... Args> RowControlMock(const char *label, Args...) : MenuItem(label) {}
 };
+struct ParameterModSlotRow;
+struct ParameterSlotReorderControl : RowControlMock {
+    explicit ParameterSlotReorderControl(ParameterModSlotRow *row) : RowControlMock("Move", row) {}
+};
+struct MenuMock {
+    bool allow_transfer = true;
+    bool transfer_opened_item(MenuItem *, MenuItem *) { return allow_transfer; }
+} menuMock;
+MenuMock *menu = &menuMock;
 template<typename Parameter> using ParameterInputSelectorControl = RowControlMock;
+using ParameterSlotInputSelectorControl = RowControlMock;
 using ParameterMapPercentageControl = RowControlMock;
 using ParameterConnectionPolarityTypeSelectorControl = RowControlMock;
 using ParameterModSlotSHControl = RowControlMock;
+using ParameterOperationModeControl = RowControlMock;
+#ifndef APC40_TEST_SCENE_ONLY
 ${modulationRow}
 void test_modulation_row_layout() {
     FloatParameter parameter;
     FloatParameter *target = &parameter;
     ParameterModSlotRow row("Slot", &target, 0);
     #ifdef ENABLE_PARAMETERS_MIDI_LEARN
-        assert(row.items.size() == 5 && row.proportions.size() == 5);
-        assert(dynamic_cast<ParameterModSlotMidiLearnControl *>(row.items[3]));
+        assert(row.items.size() == 7 && row.proportions.size() == 7);
+        assert(dynamic_cast<ParameterModSlotMidiLearnControl *>(row.items[5]));
     #else
-        assert(row.items.size() == 4 && row.proportions.size() == 4);
+        assert(row.items.size() == 6 && row.proportions.size() == 6);
     #endif
+    ParameterModSlotRow next("Next", &target, 1);
+    row.link_next(&next);
+    parameter.connections[0].amount = 0.25f;
+    parameter.connections[1].amount = 0.75f;
+    row.currently_selected = row.currently_opened = 0;
+    menuMock.allow_transfer = false;
+    assert(!row.move_grabbed_slot(&next) && parameter.connections[0].amount == 0.25f);
+    menuMock.allow_transfer = true;
+    assert(row.move_grabbed_slot(&next));
+    assert(parameter.connections[0].amount == 0.75f && parameter.connections[1].amount == 0.25f);
+    assert(row.currently_opened == -1 && next.currently_opened == 0 && next.currently_selected == 0);
     float total = 0;
     for (float proportion : row.proportions) {
         assert(proportion > 0);
@@ -198,6 +254,7 @@ void test_modulation_row_layout() {
     }
     assert(std::fabs(total - 1.0f) < 0.0001f);
 }
+#endif
 #ifndef APC40_TEST_LIFECYCLE_ONLY
 struct MIDIDeviceBase {
     std::vector<std::vector<uint8_t>> sent;
@@ -275,7 +332,9 @@ public:
     bool responds_to_cc(byte, byte) override { ++scans; return false; }
 };
 int main() {
+    #ifndef APC40_TEST_SCENE_ONLY
     test_modulation_row_layout();
+    #endif
     DeviceBehaviour_APC40MKII behaviour;
     unsigned expected_inputs = 35;
 #ifdef ENABLE_APC40_DEVICE_KNOBS
@@ -364,6 +423,27 @@ int main() {
     assert(sent_button(device, APC40MKII::transport::NOTE_BUTTON_RECORD, true));
     assert(sent_button(device, APC40MKII::transport::NOTE_BUTTON_SESSION, false));
     assert(sent_cc(device, APC40MKII::tracks::CC_KNOB_1 + 8, 2));
+    behaviour.receive_note_on(2, APC40MKII::scene::SCENE_LAUNCH_ROW_1, 127);
+    assert(arranger->pending_phrase_section == -1);
+    behaviour.receive_note_on(1, APC40MKII::scene::SCENE_LAUNCH_ROW_1, 127);
+    assert(arranger->pending_phrase_section == 0);
+    behaviour.receive_note_on(1, APC40MKII::scene::SCENE_LAUNCH_ROW_1, 127);
+    assert(arranger->pending_phrase_section == 0);
+    behaviour.receive_note_off(1, APC40MKII::scene::SCENE_LAUNCH_ROW_1, 0);
+    behaviour.receive_note_on(1, APC40MKII::scene::SCENE_LAUNCH_ROW_1, 127);
+    assert(arranger->pending_phrase_section == -1);
+    behaviour.receive_note_on(1, APC40MKII::scene::SCENE_LAUNCH_ROW_1, 0);
+    behaviour.receive_note_on(1, APC40MKII::device::NOTE_BUTTON_BANK_SELECT_DOWN, 127);
+    behaviour.receive_note_off(1, APC40MKII::device::NOTE_BUTTON_BANK_SELECT_DOWN, 0);
+    behaviour.receive_note_on(1, APC40MKII::scene::SCENE_LAUNCH_ROW_5, 127);
+    assert(arranger->pending_phrase_section == 9);
+    behaviour.receive_note_off(1, APC40MKII::scene::SCENE_LAUNCH_ROW_5, 0);
+    behaviour.receive_note_on(1, APC40MKII::device::NOTE_BUTTON_BANK_SELECT_UP, 127);
+    behaviour.receive_note_off(1, APC40MKII::device::NOTE_BUTTON_BANK_SELECT_UP, 0);
+    behaviour.receive_note_on(1, APC40MKII::scene::SCENE_LAUNCH_ROW_5, 127);
+    assert(arranger->pending_phrase_section == 4);
+    behaviour.receive_note_off(1, APC40MKII::scene::SCENE_LAUNCH_ROW_5, 0);
+    arranger->cancel_phrase_section();
 #ifdef ENABLE_APC40_DEVICE_KNOBS
     assert(device_knob->set_value(42));
     device.sent.clear();
@@ -416,6 +496,9 @@ int main() {
     assert(stop_calls == 0 && continue_calls == 0);
     device.sent.clear();
     behaviour.loop(0);
+    assert(!device.sent.empty());
+    device.sent.clear();
+    behaviour.loop(0);
     assert(device.sent.empty());
     behaviour.receive_note_on(1, APC40MKII::transport::NOTE_BUTTON_PLAY, 127);
     assert(!playing && stop_calls == 1 && song_position == 384);
@@ -459,7 +542,7 @@ int main() {
     RawScanProbe probe;
     behaviour.addParameterInput(&probe);
     behaviour.init();
-    assert(device.sent.empty());
+    assert(!device.sent.empty());
     device.sent.clear();
     assert(sends->set_value(42));
     assert(device.sent.empty());
@@ -598,6 +681,13 @@ int main() {
         assert(user->get_value() == 71 && !manager.is_midi_learn_active());
         behaviour.receive_control_change(1, 55, 72);
         assert(target.assignments == 1 && user->get_value() == 72);
+        FloatParameter scene_target;
+        assert(manager.start_midi_learn(&scene_target, 0));
+        arm();
+        behaviour.receive_note_on(1, APC40MKII::scene::SCENE_LAUNCH_ROW_1, 127);
+        behaviour.receive_note_off(1, APC40MKII::scene::SCENE_LAUNCH_ROW_1, 0);
+        assert(arranger->pending_phrase_section == -1);
+        manager.stop_midi_learn();
         assert(manager.start_midi_learn(&target, 0));
         arm();
         assert(manager.start_midi_learn(&other, 2));
@@ -756,7 +846,9 @@ int main() {
 }
 #else
 int main() {
+    #ifndef APC40_TEST_SCENE_ONLY
     test_modulation_row_layout();
+    #endif
     test_learn_lifecycle();
     std::cout << "MIDI learn manager and menu lifecycle checks passed\\n";
 }
@@ -775,6 +867,7 @@ try {
         ...featureProfiles.map(([, macro]) => `-D${macro}`),
         ...(extendedEnabled ? ['-DENABLE_APC40_EXTENDED_INPUTS'] : []),
         ...(lifecycleOnly ? ['-DAPC40_TEST_LIFECYCLE_ONLY'] : []),
+        ...(sceneOnly ? ['-DAPC40_TEST_SCENE_ONLY'] : []),
         '-fsanitize=undefined', '-fno-sanitize-recover=undefined',
         '-I', path.join(apcLibrary, 'src'), '-I', path.join(foundling, 'include'),
         '-I', path.join(root, 'include'),

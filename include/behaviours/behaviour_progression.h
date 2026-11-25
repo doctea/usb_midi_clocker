@@ -227,6 +227,10 @@ class VirtualBehaviour_Progression : virtual public VirtualBehaviourBase {
     // wants moving to the main do_tick call, rather than relying on this behaviour to advance it.
     // TODO: make cadence configurable (so we can trigger on X beats, X bars, phrases, etc..)
     
+    virtual void on_phrase(uint32_t phrase_number) override {
+        arranger->on_phrase(phrase_number);
+    }
+
     virtual void on_bar(int bar_number) override {
         if (debug) Serial_printf("on_bar %2i with current_bar %2i\n", bar_number, arranger->current_bar);
         arranger->on_bar(bar_number);
@@ -900,6 +904,19 @@ class VirtualBehaviour_Progression : virtual public VirtualBehaviourBase {
                 0, 
                 NUM_SONG_SECTIONS-1, 
                 true, 
+                false
+            ));
+            section_bar->add(new LambdaNumberControl<int8_t>(
+                "Queued phrase",
+                [=] (int8_t section) -> void {
+                    if (section < 0) arranger->cancel_phrase_section();
+                    else arranger->queue_phrase_section(section);
+                },
+                [=] () -> int8_t { return arranger->pending_phrase_section; },
+                nullptr,
+                -1,
+                NUM_SONG_SECTIONS - 1,
+                true,
                 false
             ));
             section_bar->add(new NumberControl<int8_t>("Plays", &arranger->current_section_plays, 0, 8, true, true));

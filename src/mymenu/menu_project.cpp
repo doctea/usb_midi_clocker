@@ -127,7 +127,7 @@
         project_multi_autoadvance = new ObjectMultiToggleControl("Auto-advance", true);
         #ifdef ENABLE_SEQUENCER
             MultiToggleItemClass<Project> *auto_advance_scene = new MultiToggleItemClass<Project> (
-                "Sequence",
+                "Snapshot",
                 project,
                 &Project::set_auto_advance_scene,
                 &Project::is_auto_advance_scene

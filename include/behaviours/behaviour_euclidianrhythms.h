@@ -103,6 +103,22 @@ class VirtualBehaviour_EuclidianRhythms : virtual public DeviceBehaviourUltimate
         sequencer->release_outputs();
     }
 
+    uint8_t get_lock_target_count() const {
+        return sequencer ? sequencer->get_number_patterns() : 0;
+    }
+
+    SimplePattern* get_lock_target(uint8_t index) {
+        return sequencer && index < sequencer->get_number_patterns()
+            ? sequencer->get_pattern(index)
+            : nullptr;
+    }
+
+    void set_all_patterns_locked(bool locked) {
+        if (!sequencer) return;
+        for (uint8_t i = 0; i < sequencer->get_number_patterns(); ++i)
+            sequencer->get_pattern(i)->set_locked(locked);
+    }
+
     virtual void sendNoteOn(uint8_t note, uint8_t velocity, uint8_t channel) override {
         // this was/should really be receive_note_on ...
         //if (this->debug) 
@@ -159,6 +175,13 @@ class VirtualBehaviour_EuclidianRhythms : virtual public DeviceBehaviourUltimate
     #ifdef ENABLE_SCREEN
         virtual MenuItemList *make_menu_items() override {
            MenuItemList *menuitems = DeviceBehaviourUltimateBase::make_menu_items();
+
+            menuitems->add(new LambdaActionItem("Lock all Euclidean patterns", [this]() {
+                this->set_all_patterns_locked(true);
+            }));
+            menuitems->add(new LambdaActionItem("Unlock all Euclidean patterns", [this]() {
+                this->set_all_patterns_locked(false);
+            }));
 
             this->sequencer->make_menu_items(
                 menu, 

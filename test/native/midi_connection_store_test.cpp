@@ -227,6 +227,22 @@ static void persistence_tests() {
     Fixture matrix;
     assert(matrix.load("source0", "target1", "version=1;channel=4;quantise=2;note_map=1"));
     assert(!matrix.get_connection_policy(0, 1)->paused);
+    char route_source[] = "source0", route_target[] = "target1", route_field[] = "connection";
+    char *route_segments[] = {route_source, route_target, route_field};
+    SL_ChangeBinding binding;
+    assert(matrix.resolve_change_binding(route_segments, 3, SL_SCOPE_ROUTING, binding));
+    char current[128];
+    assert(binding.read_value(binding.context, binding.token, current, sizeof(current)));
+    assert(strcmp(current, "version=2;channel=4;quantise=2;note_map=1;paused=0") == 0);
+    assert(binding.write_value(binding.context, binding.token, "none"));
+    assert(!matrix.is_connected(0, 1));
+    assert(binding.read_value(binding.context, binding.token, current, sizeof(current)));
+    assert(strcmp(current, "none") == 0);
+    assert(binding.write_value(binding.context, binding.token,
+        "version=2;channel=4;quantise=2;note_map=1;paused=0"));
+    assert(matrix.load("source0", "target1", "none", SL_SCOPE_ROUTING));
+    assert(!matrix.is_connected(0, 1));
+    assert(matrix.load("source0", "target1", "version=1;channel=4;quantise=2;note_map=1"));
     assert(matrix.load("source1", "target2", "version=2;channel=5;quantise=1;note_map=0;paused=1"));
     saved.clear();
     char prefix[] = "midi_matrix";
@@ -947,7 +963,12 @@ static void routing_lists_tests() {
     assert(port_with_routes.count() > 2 && port_with_routes.entry(0).kind == E::LINK && port_with_routes.entry(2).kind == E::SECTION);
 }
 
-int main() {
+int main(int argc, char **argv) {
+    if (argc == 2 && strcmp(argv[1], "--persistence-only") == 0) {
+        persistence_tests();
+        std::cout << "MIDI routing persistence and Changeset binding tests passed\n";
+        return 0;
+    }
     store_tests();
     parser_tests();
     pause_and_routing_tests();
