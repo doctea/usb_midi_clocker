@@ -108,8 +108,33 @@
 
     uint32_t back_held_at = 0;
 
+    constexpr uint32_t ALI_BUTTON_DEBOUNCE_MILLIS = 30;
+
+    bool ali_button_press_is_bounce(int key, uint32_t now) {
+        int index;
+        if (key >= KEYPAD_A_1 && key <= KEYPAD_C_4 && key != KEYPAD_C_1) {
+            index = key - KEYPAD_A_1;
+        } else if (key == KNOB_SMALL_2_CLICK) {
+            index = 12;
+        } else if (key == KNOB_BIG_CLICK) {
+            index = 13;
+        } else {
+            return false;
+        }
+
+        static uint32_t last_pressed_at[14] = {};
+        static bool pressed_before[14] = {};
+        if (pressed_before[index] && now - last_pressed_at[index] < ALI_BUTTON_DEBOUNCE_MILLIS) {
+            return true;
+        }
+        last_pressed_at[index] = now;
+        pressed_before[index] = true;
+        return false;
+    }
+
     void OnRelease(int key) {
-        //Serial.printf("OnRelease key=%04x\n", key);
+        // Serial.printf("at millis()=%lu, OnRelease key=%04x \n", millis(), key);
+        
         switch (key) {
             case KEYPAD_C_4:
                 /*if (back_held_at > 0 && millis() - back_held_at >= LONGPRESS_MILLIS) {
@@ -123,7 +148,13 @@
     }
 
     void OnPress(int key) {
-        //Serial.printf("OnPress key=%04x\n", key);
+        // Serial.printf("at millis()=%lu, OnPress key=%04x \n", millis(), key);
+
+        // Accept immediately, but suppress rapid re-presses of the same button.
+        if (ali_button_press_is_bounce(key, millis())) {
+            Debug_printf("Ignoring bounced Ali button key=%04x\n", key);
+            return;
+        }
 
         switch (key) {
             case KNOB_BIG_LEFT: case KNOB_SMALL_2_LEFT:

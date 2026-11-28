@@ -1,5 +1,10 @@
 https://www.aliexpress.com/item/1005006353228764.html
 
+Keypad buttons (except tap tempo) and the small-2/big knob clicks use a
+30 ms per-button press lockout: the first press acts immediately, and another
+press of that same button within 30 ms is ignored. Encoder rotation and tap
+tempo are not filtered. Releases are still handled normally.
+
 Small knob 1:
 	click = OnExtrasPress top=0xc0000, code=0xe2
 	anticlockwise = OnExtrasPress top=0xc0000, code=0xea
