@@ -29,4 +29,9 @@
     extern cvoutput_config_t cvoutput_configs[];
     extern unsigned int cvoutput_configs_size;
 
+    // sweep every CV output channel between its minimum and maximum voltage, then restore the current values
+    void strobe_cv_outputs(uint8_t passes = 5, uint16_t step_ms = 20);
+    // re-send every unlocked CV output channel's current value to its DAC, eg after an I2C bus reset
+    void rewrite_cv_outputs();
+
 #endif

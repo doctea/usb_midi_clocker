@@ -679,11 +679,44 @@ bool execute_command(const char *command_line) {
         }
         return true;
 #endif
+#if defined(ENABLE_CV_INPUT) || defined(ENABLE_CV_OUTPUT)
+    } else if (strcmp(command, "i2cscan") == 0) {
+        parameter_manager->scan_i2c_bus(&Wire);
+        return true;
+    } else if (strcmp(command, "i2creset") == 0) {
+        reset_i2c_bus();
+        return true;
+#endif
+#ifdef ENABLE_CV_INPUT
+    } else if (strcmp(command, "cvread") == 0) {
+        const int samples = arg1[0] != '\0' ? atoi(arg1) : 5;
+        const int interval_ms = arg2[0] != '\0' ? atoi(arg2) : 20;
+        report_cv_input_readings(constrain(samples, 1, 100), constrain(interval_ms, 0, 1000));
+        return true;
+#endif
+#ifdef ENABLE_CV_OUTPUT
+    } else if (strcmp(command, "cvstrobe") == 0) {
+        const int passes = arg1[0] != '\0' ? atoi(arg1) : 5;
+        Serial_println("Strobing CV outputs..");
+        strobe_cv_outputs(constrain(passes, 1, 20));
+        Serial_println("CV output strobe done.");
+        return true;
+#endif
     } else if (strcmp(command, "help") == 0) {
         Serial_println("Available commands:");
         Serial_println("  == info/status ==");
         Serial_println("    info - show build info");
         Serial_println("    free_ram - Check available RAM");
+        #if defined(ENABLE_CV_INPUT) || defined(ENABLE_CV_OUTPUT)
+            Serial_println("    i2cscan - Scan the whole I2C bus, annotating CV input/output addresses");
+            Serial_println("    i2creset - Reinitialise the I2C bus, re-send CV outputs and re-probe CV devices");
+        #endif
+        #ifdef ENABLE_CV_INPUT
+            Serial_println("    cvread [samples] [interval_ms] - Take fresh readings from every CV input (default 5 samples, 20ms)");
+        #endif
+        #ifdef ENABLE_CV_OUTPUT
+            Serial_println("    cvstrobe [passes] - Sweep each CV output between min and max voltage, then restore (default 5 passes)");
+        #endif
         Serial_println("    ping - Check if the device is responsive");
         Serial_println("    status - Get the current status of the device");
         Serial_println("    reset - Reset the device");

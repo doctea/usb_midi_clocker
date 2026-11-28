@@ -12,6 +12,8 @@ const sessionActions = fs.readFileSync(path.join(root, 'src/session_controller.c
     .match(/void request_session_capture\(bool overwrite\) \{[\s\S]*?(?=\nvoid service_session\()/)[0];
 const loadedStateAction = fs.readFileSync(path.join(root, 'src/session_controller.cpp'), 'utf8')
     .match(/void session_accept_loaded_state\(\) \{[\s\S]*?\n\}/)[0];
+const tickHandlerEntry = fs.readFileSync(path.join(root, 'src/main.cpp'), 'utf8')
+    .match(/void do_tick\(uint32_t in_ticks\) \{[\s\S]*?(?=  static uint32_t last_processed_tick)/)[0];
 const seqlibSettings = fs.readFileSync(path.join(libraries, 'seqlib/include/outputs/SeqlibSaveableSettings.h'), 'utf8');
 const noteArraySetting = seqlibSettings.match(/class SaveableMIDINoteArraySetting[\s\S]*?\n};/)[0];
 const outputSetting = seqlibSettings.match(/class LOutputSaveableSetting[\s\S]*?\n};/)[0];
@@ -37,11 +39,11 @@ static void* counted_alloc(size_t size) {
 }
 struct Host : SHStorage<2, 3> {
     int value = 1, locked = 0, system = 0, notifications = 0;
-    bool (*guard_check)() = nullptr;
-    bool guard_observed = false;
+    bool (*tick_check)() = nullptr;
+    bool tick_observed = false;
     LSaveableSetting<int> setting{"value", "", &value, [this](int next) {
         value = next;
-        if (guard_check) guard_observed = guard_check();
+        if (tick_check) tick_observed = tick_check();
     }};
     VarSetting<int> lock_setting{"locked", "", &locked}, system_setting{"system", "", &system};
     void on_after_load() override { ++notifications; }
@@ -425,6 +427,16 @@ SessionController session_controller(counted_alloc, std::free);
 void session_report_status(const char* message, bool) { last_message = message; }
 ${loadedStateAction}
 ${sessionActions}
+uint32_t micros() { return 0; }
+static unsigned processed_ticks = 0;
+${tickHandlerEntry}
+    ++processed_ticks;
+}
+static bool tick_during_write() {
+    const unsigned before = processed_ticks;
+    do_tick(before);
+    return processed_ticks == before + 1;
+}
 `;
 
 const menuChecks = `
@@ -517,16 +529,16 @@ int main() {
     assert(grid->check_needs_redraw_custom(false, false));
     first.value = 1;
     playing = true;
-    first.guard_check = session_changes_applying;
+    first.tick_check = tick_during_write;
     launch->callback();
     assert(session_controller.recall_pending() && first.value == 1 && last_message == "Launch queued");
     fail_allocations = true;
-    assert(service_session_recall() && first.value == 1 && !session_changes_applying());
+    assert(service_session_recall() && first.value == 1);
     assert(last_message == "Recall failed: setting / memory");
     fail_allocations = false;
     launch->callback();
     assert(service_session_recall() && first.value == 9 && last_message == "Clip active");
-    assert(first.guard_observed && !session_changes_applying());
+    assert(first.tick_observed);
     accept_baseline->callback();
     assert(last_message == "Stop active lanes first");
     for (int width : {128, 240, 320, 480}) {
@@ -545,10 +557,10 @@ int main() {
         assert(display.text == "value=9");
     }
     scene->set_current_value(6);
-    first.guard_observed = false;
+    first.tick_observed = false;
     stop->callback();
     assert(service_session_recall() && first.value == 1 && first.locked == 1 && last_message == "Lane stopped");
-    assert(playing && first.guard_observed && !session_changes_applying());
+    assert(playing && first.tick_observed);
     undo->callback();
     assert(!session_controller.cell(9, 0)->changes && last_message == "Capture undone");
     session_controller.invalidate_baseline();

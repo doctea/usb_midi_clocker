@@ -131,6 +131,17 @@ class DevicesDebugPanel : public MenuItem {
             tft->println();
         #endif
 
+        #ifdef ENABLE_PARAMETERS
+            if (parameter_manager->i2c_probe_table != nullptr) {
+                char summary[MAX_MESSAGE_LENGTH];
+                const I2CProbeRole roles[] = { I2CProbeRole::CVInput, I2CProbeRole::CVOutput };
+                for (I2CProbeRole role : roles) {
+                    if (parameter_manager->i2c_probe_table->format_summary(role, summary, sizeof(summary)))
+                        tft->printf("  %s\n", summary);
+                }
+            }
+        #endif
+
         return tft->getCursorY();
     }
 };

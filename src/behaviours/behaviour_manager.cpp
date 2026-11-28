@@ -237,6 +237,11 @@ void setup_behaviour_manager() {
                 behaviour_cvoutput->set_gate_outputter(gate_manager, config.gate_bank, config.gate_offset);
             cvoutput_configs[i].behaviour = behaviour_cvoutput;
             behaviour_manager->registerBehaviour(behaviour_cvoutput);
+            parameter_manager->addI2COutputDevice(
+                (String("CVPO") + String(i+1)).c_str(),
+                &Wire,
+                config.address
+            );
             Serial_println(F("Finished registering")); Serial_flush();
         }
     #endif

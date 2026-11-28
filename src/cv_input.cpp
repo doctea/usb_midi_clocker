@@ -25,7 +25,157 @@
 #include "parameter_inputs/BarLockParameterInputs.h"
 #include "parameter_inputs/MixerParameterInput.h"
 
+#ifdef ENABLE_CV_OUTPUT
+    #include "cv_output.h"
+#endif
+
 ParameterManager *parameter_manager = new ParameterManager();
+
+void report_i2c_probe(I2CProbeRole role, bool to_screen) {
+    char summary[MAX_MESSAGE_LENGTH];
+    if (!parameter_manager->get_i2c_probe_table()->format_summary(role, summary, sizeof(summary)))
+        return;
+    Serial_println(summary);
+    if (to_screen) {
+        tft_print(summary);
+        tft_print("\n");
+    }
+    messages_log_add(summary);
+}
+
+#ifdef ENABLE_CV_INPUT
+    // find the name of the VoltageParameterInput ("A", "B"...) that reads this source, if inputs have been set up yet
+    static const char *get_cv_input_name(VoltageSourceBase *source) {
+        for (auto* input : *parameter_manager->available_inputs) {
+            // only the VoltageParameterInputs created in setup_parameter_inputs() use the "ADCn" groups
+            if (strncmp(input->group_name, "ADC", 3) != 0)
+                continue;
+            if (static_cast<VoltageParameterInput*>(input)->voltage_source == source)
+                return input->name;
+        }
+        return nullptr;
+    }
+
+    void report_cv_input_readings(uint8_t samples, uint16_t interval_ms) {
+        const unsigned int size = parameter_manager->voltage_sources->size();
+        if (size == 0) {
+            Serial_println("No CV input voltage sources configured");
+            return;
+        }
+
+        Serial_printf("Reading %u CV input sources, %u samples, %ums apart:\n", size, samples, interval_ms);
+        Serial_print("  sample");
+        for (unsigned int i = 0; i < size; i++) {
+            VoltageSourceBase *source = parameter_manager->voltage_sources->get(i);
+            const char *name = get_cv_input_name(source);
+            Serial_printf("\t%u/%s", i, name != nullptr ? name : "-");
+        }
+        Serial_println();
+
+        for (uint8_t sample = 0; sample < samples; sample++) {
+            Serial_printf("  %u", sample);
+            for (unsigned int i = 0; i < size; i++)
+                Serial_printf("\t%6.3f", parameter_manager->voltage_sources->get(i)->fetch_current_voltage());
+            Serial_println();
+            if (sample + 1 < samples)
+                delay(interval_ms);
+        }
+
+        Serial_print("  last");
+        for (unsigned int i = 0; i < size; i++)
+            Serial_printf("\t%6.3f", parameter_manager->voltage_sources->get(i)->get_voltage());
+        Serial_println("\t(last values used by modulation)");
+    }
+
+    void report_cv_input_summary(bool to_screen) {
+        char summary[MAX_MESSAGE_LENGTH];
+        int length = snprintf(summary, sizeof(summary), "CV in V:");
+        const unsigned int size = parameter_manager->voltage_sources->size();
+        for (unsigned int i = 0; i < size && length > 0 && (size_t)length < sizeof(summary); i++) {
+            VoltageSourceBase *source = parameter_manager->voltage_sources->get(i);
+            const char *name = get_cv_input_name(source);
+            const float voltage = source->fetch_current_voltage();
+            if (name != nullptr)
+                length += snprintf(summary + length, sizeof(summary) - length, " %s=%.2f", name, voltage);
+            else
+                length += snprintf(summary + length, sizeof(summary) - length, " %u=%.2f", i, voltage);
+        }
+        if (size == 0)
+            snprintf(summary, sizeof(summary), "CV in V: no sources");
+
+        Serial_println(summary);
+        if (to_screen) {
+            tft_print(summary);
+            tft_print("\n");
+        }
+        messages_log_add(summary);
+    }
+#endif
+
+#if defined(ENABLE_CV_INPUT) || defined(ENABLE_CV_OUTPUT)
+    #if defined(PIN_WIRE_SDA) && defined(PIN_WIRE_SCL) && defined(OUTPUT_OPENDRAIN)
+        // clock out a device that is holding SDA low mid-transfer, then send a STOP
+        static void recover_i2c_bus(uint8_t sda_pin, uint8_t scl_pin) {
+            pinMode(sda_pin, INPUT_PULLUP);
+            pinMode(scl_pin, INPUT_PULLUP);
+            delayMicroseconds(10);
+            const bool sda_high = digitalRead(sda_pin) == HIGH;
+            const bool scl_high = digitalRead(scl_pin) == HIGH;
+            Serial_printf("I2C lines before reset: SDA %s, SCL %s\n", sda_high ? "high" : "LOW", scl_high ? "high" : "LOW");
+            if (sda_high && scl_high)
+                return;
+
+            digitalWrite(scl_pin, HIGH);
+            pinMode(scl_pin, OUTPUT_OPENDRAIN);
+            uint8_t clocks = 0;
+            while (clocks < 9 && digitalRead(sda_pin) == LOW) {
+                digitalWrite(scl_pin, LOW);
+                delayMicroseconds(5);
+                digitalWrite(scl_pin, HIGH);
+                delayMicroseconds(5);
+                clocks++;
+            }
+
+            // STOP condition: SDA rises while SCL is high
+            digitalWrite(scl_pin, LOW);
+            digitalWrite(sda_pin, LOW);
+            pinMode(sda_pin, OUTPUT_OPENDRAIN);
+            delayMicroseconds(5);
+            digitalWrite(scl_pin, HIGH);
+            delayMicroseconds(5);
+            digitalWrite(sda_pin, HIGH);
+            delayMicroseconds(5);
+
+            pinMode(sda_pin, INPUT_PULLUP);
+            pinMode(scl_pin, INPUT_PULLUP);
+            delayMicroseconds(10);
+            Serial_printf("I2C lines after %u recovery clocks: SDA %s, SCL %s\n", clocks,
+                digitalRead(sda_pin) == HIGH ? "high" : "LOW", digitalRead(scl_pin) == HIGH ? "high" : "LOW");
+        }
+    #endif
+
+    void reset_i2c_bus() {
+        Serial_println("Resetting I2C bus..");
+        Wire.end();
+        #if defined(PIN_WIRE_SDA) && defined(PIN_WIRE_SCL) && defined(OUTPUT_OPENDRAIN)
+            recover_i2c_bus(PIN_WIRE_SDA, PIN_WIRE_SCL);
+        #endif
+        Wire.begin();
+
+        #ifdef ENABLE_CV_OUTPUT
+            rewrite_cv_outputs();
+        #endif
+        #ifdef ENABLE_CV_INPUT
+            parameter_manager->probe_i2c_devices(I2CProbeRole::CVInput);
+            report_i2c_probe(I2CProbeRole::CVInput, false);
+        #endif
+        #ifdef ENABLE_CV_OUTPUT
+            parameter_manager->probe_i2c_devices(I2CProbeRole::CVOutput);
+            report_i2c_probe(I2CProbeRole::CVOutput, false);
+        #endif
+        Serial_println("I2C bus reset done.");
+    }
+#endif
 
 // initialise the voltage-reading hardware/libraries and the ParameterManager
 //FLASHMEM
@@ -42,6 +192,11 @@ void setup_cv_input() {
     #ifdef ENABLE_CV_INPUT_2
         tft_print("...adding ADCPimoroni24v #2!\n");
         parameter_manager->addADCDevice(new ADCPimoroni24v(ENABLE_CV_INPUT_2, &Wire, 5.0));
+    #endif
+
+    #ifdef ENABLE_CV_INPUT
+        parameter_manager->probe_i2c_devices(I2CProbeRole::CVInput);
+        report_i2c_probe(I2CProbeRole::CVInput);
     #endif
 
     parameter_manager->auto_init_devices();

@@ -160,12 +160,6 @@ void request_session_capture(bool overwrite) {
     session_report_status(message, result == SessionController::Result::Ok);
 }
 
-static volatile bool session_recall_applying = false;
-
-bool session_changes_applying() {
-	return session_recall_applying;
-}
-
 // Launch/Stop requests queue foreground work.
 void request_session_recall(bool stop) {
     const auto result = session_controller.request_recall(
@@ -180,9 +174,7 @@ void request_session_recall(bool stop) {
 static bool service_session_recall() {
     if (!session_controller.recall_pending()) return false;
     const bool stop = session_controller.stop_pending();
-    session_recall_applying = true;
     const bool serviced = session_controller.service_recall(true);
-    session_recall_applying = false;
     if (!serviced) return false;
     const auto result = session_controller.last_result();
     const char* message = "Recall failed: setting / memory";

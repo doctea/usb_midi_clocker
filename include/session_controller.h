@@ -567,7 +567,6 @@ public:
 extern SessionController session_controller;
 void setup_session_targets(ISaveableSettingHost* root);
 void session_accept_loaded_state();
-bool session_changes_applying();
 void service_session();
 void request_session_page();
 bool session_page_selected();

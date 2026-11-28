@@ -39,4 +39,19 @@ void setup_parameter_menu();
     void setup_cv_output_parameter_inputs();
 #endif
 
+// print the latest ParameterManager i2c probe results for this role to serial, message log and optionally screen
+void report_i2c_probe(I2CProbeRole role, bool to_screen = true);
+
+#ifdef ENABLE_CV_INPUT
+    // take fresh readings from every CV input voltage source and print them to serial
+    void report_cv_input_readings(uint8_t samples = 5, uint16_t interval_ms = 20);
+    // read every CV input once and add a one-line summary to serial, message log and optionally screen
+    void report_cv_input_summary(bool to_screen = true);
+#endif
+
+#if defined(ENABLE_CV_INPUT) || defined(ENABLE_CV_OUTPUT)
+    // reinitialise the I2C peripheral, re-send CV outputs and re-probe the CV devices
+    void reset_i2c_bus();
+#endif
+
 extern ParameterManager *parameter_manager;

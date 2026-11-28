@@ -3,6 +3,11 @@
   #define F(X) X
 #endif
 
+// Experimental: do parameter updates inside very fast ISR
+// seems to improve CV input rates, although not output rates?
+// #define PARAMETERS_UPDATED_IN_ISR
+// #define TIME_BETWEEN_CV_INPUT_UPDATES 0 // in milliseconds
+
 #include <Arduino.h>
 
 #if defined(ENABLE_USB_WATCHDOG)
@@ -161,6 +166,15 @@ IntervalTimer myTimer;
 void checkClock();
 bool take_cv_clock_tick(uint32_t &observed_at_us);
 
+#ifdef PARAMETERS_UPDATED_IN_ISR
+  IntervalTimer parameter_timer;
+  void parameter_repeating_callback() {
+    //if (started) {
+        parameter_manager->throttled_update_cv_input__all(TIME_BETWEEN_CV_INPUT_UPDATES, false, false);
+        Serial_println(F("just did parameter_manager->throttled_update_cv_input__all"));
+    //}
+  }
+#endif
 
 // Buffer in EXTMEM (one slow PSRAM malloc); metadata in fast DTCM
 EXTMEM static char vlpp_pool[VLPP_POOL_SIZE];           // tune this size
@@ -188,6 +202,9 @@ FLASHMEM __attribute__((noinline)) static void setup_parameter_inputs_phase() {
     setup_parameters();
     Debug_printf(F("after setup_parameters(), free RAM is %u\n"), freeRam());
   #endif
+  #if defined(ENABLE_PARAMETERS) && defined(ENABLE_CV_INPUT)
+    report_cv_input_summary();
+  #endif
   /*#ifdef ENABLE_CV_OUTPUT
       setup_cv_output();
   #endif*/
@@ -197,9 +214,17 @@ FLASHMEM __attribute__((noinline)) static void setup_parameter_inputs_phase() {
   #endif
 
   #ifdef ENABLE_CV_OUTPUT
+    Wire.begin();
+    // Wire.setClock(100000); // Set I2C clock to 100 khz for CV output devices
+    parameter_manager->probe_i2c_devices(I2CProbeRole::CVOutput);
+    report_i2c_probe(I2CProbeRole::CVOutput);
+
     tft_print((char*)"..setup cv output..\n");
     setup_cv_output_parameter_inputs();
     Debug_printf(F("after setup_cv_output_parameter_inputs(), free RAM is %u\n"), freeRam());
+
+    tft_print((char*)"..strobing CV outputs..\n");
+    strobe_cv_outputs();
   #endif
   #if defined(ENABLE_SCREEN) && defined(ENABLE_PARAMETERS)
     tft_print((char*)"..setup parameter menu..\n");
@@ -225,6 +250,16 @@ void setup() {
 
   Serial.begin(115200);
   Serial.setTimeout(0);
+  Serial_printf(
+    "Reset source: SRC_SRSR=%08lX, USB watchdog=%s\n",
+    (unsigned long)SRC_SRSR,
+    #if defined(ENABLE_USB_WATCHDOG)
+      "enabled"
+    #else
+      "disabled"
+    #endif
+  );
+  Serial_flush();
   #ifdef ENABLE_SERIAL_OUTPUT_QUEUE
     foundling::serial_output().begin();
   #endif
@@ -510,6 +545,10 @@ void setup() {
     myTimer.begin(checkClock, 250); 
   #endif
 
+  #ifdef PARAMETERS_UPDATED_IN_ISR
+    parameter_timer.begin(parameter_repeating_callback, 250); //TIME_BETWEEN_CV_INPUT_UPDATES/1000.0);
+  #endif
+
   #if defined(ENABLE_USB_WATCHDOG)
     WDT_timings_t watchdog_config;
     watchdog_config.timeout = 8;
@@ -762,7 +801,8 @@ void loop() {
       //delay(1000); Serial_println("exiting sleep after menu->display"); Serial_flush();
     #endif
 
-    //#ifdef ENABLE_CV_INPUT
+
+    #ifndef PARAMETERS_UPDATED_IN_ISR
       //ATOMIC_BLOCK(ATOMIC_RESTORESTATE)
       {
         //if (!screen_was_drawn) {
@@ -779,7 +819,7 @@ void loop() {
           //parameter_manager->update_mixers();
         }
       }
-    //#endif
+    #endif
   }
 
   // only update from main loop if we're paused, so that we can still see effect of manual updating of gates etc
@@ -909,14 +949,6 @@ void do_tick(uint32_t in_ticks) {
   // early so no sequencer state is advanced until playing is actually true.
   if (!playing)
     return;
-
-  if (storage::scene_changes_applying())
-    return;
-
-  #ifdef ENABLE_SESSION
-    if (session_changes_applying())
-      return;
-  #endif
 
   static uint32_t last_processed_tick = -1337;
   if (last_processed_tick == in_ticks) {
