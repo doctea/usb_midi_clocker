@@ -37,10 +37,10 @@
 
 extern bool debug_flag, debug_stress_scene_load;
 
-class DebugPanel : public MenuItem {
+class SystemDebugPanel : public MenuItem {
     public:
-        DebugPanel() : MenuItem("Debug") {
-            this->flags.selectable = false;
+        SystemDebugPanel() : MenuItem("Debug") {
+            // this->flags.selectable = false;
         }
 
         virtual int display(Coord pos, bool selected, bool opened) override {
@@ -48,7 +48,17 @@ class DebugPanel : public MenuItem {
             tft->setCursor(pos.x,pos.y);
 
             // live stats
-            pos.y = header("Status:", pos, selected, opened);
+            pos.y = header("System Status:", pos, selected, opened);
+
+            // build info
+            tft->println("Build info:");
+            tft->println("  PIO Env: " ENV_NAME);
+            tft->println("  Git info: " COMMIT_INFO);
+            tft->println("  Built at " __TIME__ " on " __DATE__);
+
+            // RAM info
+            tft->println();
+            tft->println("RAM info:");
             tft->printf("  Free RAM: %u bytes\n", freeRam());
 
             #ifdef ARDUINO_TEENSY41
@@ -69,56 +79,6 @@ class DebugPanel : public MenuItem {
                 }
             #endif
 
-            tft->printf("  Uptime: %02luh %02lum %02lus\n", time/60/60, (time/60)%60, (time)%60);
-            tft->printf("  Tick:   %lu\n", ticks);
-
-            #ifdef USE_UCLOCK
-                tft->printf("  uClock int depth: %u\n", uClock.getIntOverflowCounter());
-                tft->printf("  uClock ext depth: %u\n", uClock.getExtOverflowCounter());
-            #endif
-            
-            tft->print("  USB host serial: ");
-            tft->print(Serial?"connected\n":"not connected\n");
-
-            // build info
-            tft->println("Build info:");
-            tft->println("  PIO Env: " ENV_NAME);
-            tft->println("  Git info: " COMMIT_INFO);
-            tft->println("  Built at " __TIME__ " on " __DATE__);
-
-            #ifdef ENABLE_GATES_MCP23S17
-                tft->printf("  MCP23S17 version: %s\n", (char*)MCP23S17_LIB_VERSION);
-            #endif
-            #ifdef ENABLE_CV_INPUT
-                tft->printf("  ADS1X15  version: %s", (char*)ADS1X15_LIB_VERSION);
-                tft->printf(" @ 0x%2x", ENABLE_CV_INPUT);
-                #ifdef ENABLE_CV_INPUT_2
-                    tft->printf(",0x%2x\n", ENABLE_CV_INPUT_2);
-                #endif
-                tft->println();
-            #endif
-            #ifdef ENABLE_CV_OUTPUT
-                // loop over the cvoutput_configs array
-                for (size_t i = 0 ; i < cvoutput_configs_size ; i++) {
-                    if (i==0) {
-                        tft->printf("  DAC8574  version: %-6s", (char*)DAC8574_LIB_VERSION);
-                    } else {
-                        tft->print ("\n                          ");
-                    }
-                    cvoutput_config_t config = cvoutput_configs[i];
-                    tft->printf("@ 0x%2x ext %i", config.address, config.dac_extended_address);
-                }
-                tft->println();
-            #endif
-
-            tft->println("\nSetup stats:");
-            #ifdef ENABLE_PARAMETERS
-                tft->printf("  Parameters: %i   Mod sources: %i\n", 
-                    parameter_manager->available_parameters->size(),
-                    parameter_manager->available_inputs->size()
-                );
-            #endif
-
             #ifdef ENABLE_STORAGE
                 SL_TreeCounts sl_counts = sl_count_tree(SL_ROOT);
                 tft->printf("  Save tree: %u nodes %u settings ~%lu KB\n", sl_counts.nodes, sl_counts.settings, (unsigned long)sl_counts.bytes/1024);
@@ -126,6 +86,80 @@ class DebugPanel : public MenuItem {
 
             return tft->getCursorY();
         }
+};
+
+class DevicesDebugPanel : public MenuItem {
+    public:
+    DevicesDebugPanel() : MenuItem("Devices") {
+        // this->flags.selectable = false;
+    }
+
+    virtual int display(Coord pos, bool selected, bool opened) override {
+        // Implement the display logic for the DevicesDebugPanel here
+        
+        unsigned long time = millis()/1000;
+        tft->println("Devices:");
+
+        tft->print("  USB host serial: ");
+        tft->print(Serial?"connected\n":"not connected\n");
+
+        #ifdef ENABLE_GATES_MCP23S17
+            tft->printf("  MCP23S17 version: %s\n", (char*)MCP23S17_LIB_VERSION);
+            // todo: show the configured MCP23S17 devices and their addresses
+        #endif
+
+        #ifdef ENABLE_CV_INPUT
+            tft->printf("  ADS1X15  version: %s", (char*)ADS1X15_LIB_VERSION);
+            tft->printf(" @ 0x%2x", ENABLE_CV_INPUT);
+            #ifdef ENABLE_CV_INPUT_2
+                tft->printf(",0x%2x\n", ENABLE_CV_INPUT_2);
+            #endif
+            tft->println();
+        #endif
+
+        #ifdef ENABLE_CV_OUTPUT
+            // loop over the cvoutput_configs array
+            for (size_t i = 0 ; i < cvoutput_configs_size ; i++) {
+                if (i==0) {
+                    tft->printf("  DAC8574  version: %-6s", (char*)DAC8574_LIB_VERSION);
+                } else {
+                    tft->print ("\n                          ");
+                }
+                cvoutput_config_t config = cvoutput_configs[i];
+                tft->printf("@ 0x%2x ext %i", config.address, config.dac_extended_address);
+            }
+            tft->println();
+        #endif
+
+        return tft->getCursorY();
+    }
+};
+
+class StatusDebugPanel : public MenuItem {
+    public:
+    StatusDebugPanel() : MenuItem("Status") {
+        // this->flags.selectable = false;
+    }
+
+    virtual int display(Coord pos, bool selected, bool opened) override {
+        // Implement the display logic for the StatusDebugPanel here
+
+        unsigned long time = millis()/1000;
+
+        tft->println("Stats:");
+
+        tft->printf("  Uptime: %02luh %02lum %02lus\n", time/60/60, (time/60)%60, (time)%60);
+        tft->printf("  Tick:   %lu\n", ticks);
+
+        #ifdef ENABLE_PARAMETERS
+            tft->printf("  Parameters: %i   Mod sources: %i\n", 
+                parameter_manager->available_parameters->size(),
+                parameter_manager->available_inputs->size()
+            );
+        #endif
+
+        return tft->getCursorY(); 
+    }
 };
 
 
@@ -141,7 +175,7 @@ void setup_debug_menu() {
     #endif
 
     // -- Set up the Behaviours/USB debug page
-    menu->add_page("Behaviours/USB", TFT_CYAN, false, "Debug");
+    menu->add_page("Behaviours/USB", TFT_CYAN, true, "Debug");
 
     #ifdef ENABLE_USB
         USBDevicesPanel *usbdevices_panel = new USBDevicesPanel();
@@ -161,7 +195,7 @@ void setup_debug_menu() {
     #endif
 
     // -- Set up the general debug page
-    menu->add_page("Debug", TFT_CYAN, false, "Debug");
+    menu->add_page("Debug", TFT_CYAN, true, "Debug");
     menu->remember_opened_page();
 
     ActionConfirmItem *reset_control = new ActionConfirmItem("RESET TEENSY?", reset_teensy);
@@ -180,7 +214,9 @@ void setup_debug_menu() {
     #endif
     menu->add(bar);
 
-    menu->add(new DebugPanel());
+    menu->add(new SystemDebugPanel());
+    menu->add(new StatusDebugPanel());
+    menu->add(new DevicesDebugPanel());
 
     SubMenuItemBar *crashreport_bar = new SubMenuItemBar("CrashReport");
     crashreport_bar->add(new ActionItem("Dump log", storage::dump_crashreport_log));
