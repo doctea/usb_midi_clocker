@@ -1,4 +1,5 @@
 #include <Arduino.h>
+#include "session_controller.h"
 #include "settings_root.h"	// defines SettingsRoot; also pulls in storage.h, project.h, behaviour_manager.h
 #include "storage.h"				// idempotent re-include (pragma once)
 #include "project.h"				// idempotent
@@ -482,6 +483,9 @@ bool load_scene(int project_number, uint8_t scene_number, savestate *output, boo
 				Serial_printf(F("Snapshot %i:%i has %u unresolved settings; not applying.\n"), project_number, scene_number, (unsigned)preview.unresolved);
 				ok = false;
 			} else {
+				#ifdef ENABLE_SESSION
+					session_controller.invalidate_baseline();
+				#endif
 				ATOMIC_BLOCK(ATOMIC_RESTORESTATE) {
 					scene_changes_apply_active = true;
 				}
@@ -518,6 +522,9 @@ bool undo_last_scene_load() {
 		}
 		if (!lock_acquired) return false;
 
+		#ifdef ENABLE_SESSION
+			if (scene_undo.size() != 0) session_controller.invalidate_baseline();
+		#endif
 		ATOMIC_BLOCK(ATOMIC_RESTORESTATE) {
 			scene_changes_apply_active = true;
 		}
@@ -530,6 +537,9 @@ bool undo_last_scene_load() {
 			scene_changes_apply_active = false;
 			global_load_lock = false;
 		}
+		#ifdef ENABLE_SESSION
+			if (ok) session_accept_loaded_state();
+		#endif
 		return ok;
 	#endif
 	return false;
@@ -610,6 +620,9 @@ void setup_saveloadlib() {
 	// Wire the save tree into Project so Project::save_project_settings() can
 	// call sl_save_to_file without needing to know the full SettingsRoot type.
 	project->save_tree = settings_root;
+	#ifdef ENABLE_SESSION
+		setup_session_targets(settings_root);
+	#endif
 }
 
 SettingsRoot *settings_root;

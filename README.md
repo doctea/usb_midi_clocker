@@ -18,6 +18,84 @@ Uses a TFT screen and a rotary encoder and buttons to control options.  Saves to
 
 Developer documentation: [MIDI note routing and quantisation](docs/midi-note-routing.md).
 
+## Session (capture prototype)
+
+Storage/arranger builds expose **Session** in the Project page group. Its ten
+Scene rows reference the existing arranger sections, with eight initially
+unassigned lanes. Select Scene/Lane, then open **Lane target** to browse individual
+Euclidean or Turing patterns or the whole **Euclidean Behaviour**. Select commits
+and closes the picker; Back cancels. The whole Behaviour includes its sequencer
+and output settings. A pattern and its containing Behaviour cannot be assigned
+to different lanes. Locked uses the pattern's existing lock, or all pattern locks
+for the whole Behaviour.
+
+Assign a lane, choose **Accept Lane Baseline**, then tweak and select **Capture**.
+Baseline and capture both work during playback. Each samples the target's saved
+settings in one foreground pass; they do not stop the clock, but settings that
+change during that brief pass may be sampled at slightly different instants.
+The baseline action visits only the selected lane's target. Capture stores only
+eligible state changes from that baseline, excluding lock flags and system
+settings. Assigning a lane after a tweak does not silently make that tweak its
+baseline. A `C` cell has captured
+content, `A` marks the active clip, and `!` means the saved target no longer
+matches the lane. Peek Entry/Part
+inspects the diff, and Undo Capture retains the last eight captures/overwrites.
+Capture and baselines share a 1 MiB, PSRAM-preferred allocation budget; failure
+retains existing captured content. Project changes clear the RAM Session.
+
+For APC40 assignment, open **Behaviours > Euclidian Rhythms > Learn lane assignment**
+and confirm. Press the transport **Record** button to arm, then a **Track Select**
+button to assign that lane. The Record LED is solid while waiting to arm and blinks
+while armed. On success, Session opens on the assigned lane. On overlap, the
+request stays armed so you can try another lane.
+
+Parameter learn and lane learn are mutually exclusive. Starting one replaces the
+other. Back or leaving the learn control cancels the request, including opening
+Session with the APC40 **Session** button. Pressing Record again while lane learn
+is armed also cancels it. Play still pauses/resumes.
+
+On the Session tab with no learn request, **Track Select** focuses a lane, the
+**clip pads** focus cells, and **Bank Up/Down** switches between scenes 1-5 and
+6-10. Press **Record** to capture an empty cell while playing or paused.
+Overwriting and undoing still use the menu. Off the Session tab the usual APC40 mappings apply,
+including the recording flag when no learn is pending.
+
+While paused, focus a captured cell and select **Playback > Launch Clip**.
+Switching clips restores the outgoing clip's keys that the incoming clip does
+not set. **Playback > Stop Lane** restores the active clip's keys from the
+accepted baseline, regardless of the focused scene. Locks and unrelated keys
+are left alone. Recall that cannot prepare all its writes leaves the lane
+unchanged. Stop a lane before reassigning it or replacing its active capture.
+
+Clips are RAM-only. Quantized live launch, clip-pad launch/LED feedback,
+APCMini Session mode, and clip persistence are not implemented.
+Legacy Snapshot/arranger actions remain separate and their existing live-load
+timing limitations are not fixed by this slice. Successful paused Snapshot
+recall refreshes the baseline and clears active clip markers; live recall
+invalidates the baseline until it is rebuilt. Use **Accept Lane Baseline** with
+no active clips to refresh the selected lane's reference.
+
+Focused checks: `node test/session_host_test.js` and
+`node test/apc40mkii_host_test.js --session`. For device validation, build the
+usual `pcb_studio`/`pcb_go` environment, open Session and assign a lane. Accept
+its baseline while playing, then capture clip A with a pattern tweak, restore
+that setting manually, and capture clip B with a different tweak. Pause and launch A, then
+B, and check that A's setting returns to baseline. Stop the lane and check that
+B's setting returns too. Confirm capture works during playback; Launch and Stop
+remain paused-only pending clock-boundary validation.
+
+### Next implementation steps
+
+1. **Quantized launch while playing.** Hand prepared work to a defined clock
+  boundary. Measure MIDI clock, note ordering and shuffle on hardware before
+  enabling live launch; no file I/O, parsing or allocation at the boundary.
+2. **Launch controls and feedback.** Map pads and scene launch gestures, add
+  queued/playing/empty feedback and lane Stop, then bring up APCMini on the
+  same Session actions. Keep the menu as a complete fallback.
+3. **Project persistence.** Save assignments and clips by stable target ID.
+  Verify baseline compatibility on load and leave missing or incompatible
+  targets unavailable rather than silently retargeting them.
+
 ## CV output MIDI modes and calibration
 
 Each CV channel's **Pooled** selector has three modes:

@@ -23,6 +23,9 @@
 #include "usb/multi_usb_handlers.h"
 #include "clock.h"
 #include "transport_state.h"
+#ifdef ENABLE_SESSION
+    #include "session_controller.h"
+#endif
 #include <APC40Controller.h>
 #include <APC40Transport.h>
 #include <APC40Constants.h>
@@ -261,8 +264,116 @@ class DeviceBehaviour_APC40MKII : virtual public DeviceBehaviourUSBBase, virtual
 
         void synchronize_transport_state() {
             this->apc_controller.setPlayState(playing);
+            #ifdef ENABLE_SESSION
+                if (session_controller.learn_target()) {
+                    this->apc_controller.setRecordState(!session_controller.learn_armed() ||
+                        (static_cast<uint32_t>(millis() - session_learn_started) / 250) % 2 == 0);
+                    return;
+                }
+            #endif
             this->apc_controller.setRecordState(transport_state.record_enabled);
         }
+
+        #ifdef ENABLE_SESSION
+            uint32_t session_learn_started = 0;
+            uint8_t track_select_held = 0;
+            uint8_t track_select_consumed = 0;
+            uint64_t session_grid_held = 0;
+            uint64_t session_grid_consumed = 0;
+
+            // APC pad/track actions are Session gestures only while Session owns the surface.
+            bool session_focus_enabled() const {
+                if (!session_page_selected() || session_controller.learn_target()) return false;
+                #ifdef ENABLE_PARAMETERS_MIDI_LEARN
+                    if (parameter_manager->is_midi_learn_active()) return false;
+                #endif
+                return true;
+            }
+
+            // Maps 5 Scene rows x 8 lanes; bank controls move the selected five-row window.
+            bool handle_session_grid(uint8_t channel, uint8_t note, bool pressed) {
+                if (channel != 1) return false;
+                constexpr uint8_t rows = 5;
+                constexpr uint8_t lanes = SessionController::lane_count;
+                constexpr uint8_t pad_count = rows * lanes;
+                uint8_t control;
+                if (note <= APC40MKII::scene::CLIP_LAUNCH_1_8) control = note;
+                else if (note == APC40MKII::device::NOTE_BUTTON_BANK_SELECT_UP) control = pad_count;
+                else if (note == APC40MKII::device::NOTE_BUTTON_BANK_SELECT_DOWN) control = pad_count + 1;
+                else return false;
+
+                const uint64_t mask = uint64_t{1} << control;
+                const bool consumed = (session_grid_consumed & mask) != 0;
+                if (!pressed) {
+                    session_grid_held &= ~mask;
+                    session_grid_consumed &= ~mask;
+                    return consumed;
+                }
+                const bool focusing = session_focus_enabled();
+                if (session_grid_held & mask) return consumed || focusing;
+                session_grid_held |= mask;
+                if (!focusing) return false;
+
+                session_grid_consumed |= mask;
+                const int scene = session_controller.selected_scene();
+                if (control < pad_count) {
+                    const int row = rows - 1 - control / lanes;
+                    session_controller.focus(scene / rows * rows + row, control % lanes);
+                } else {
+                    const int next = scene + (control == pad_count ? -rows : rows);
+                    if (next >= 0 && next < SessionController::scene_count)
+                        session_controller.focus(next, session_controller.selected_lane());
+                }
+                return true;
+            }
+
+            // In learn mode a track button assigns the queued target to that lane.
+            bool handle_session_track_select(uint8_t channel, uint8_t note, bool pressed) {
+                if (
+                    note != APC40MKII::tracks::BUTTON_SELECTOR 
+                    || channel < 1 
+                    || channel > SessionController::lane_count
+                ) return false;
+
+                const uint8_t lane = channel - 1;
+                const uint8_t mask = 1u << lane;
+                const bool consumed = (track_select_consumed & mask) != 0;
+
+                if (!pressed) {
+                    track_select_held &= ~mask;
+                    track_select_consumed &= ~mask;
+                    return consumed;
+                }
+                const bool learning = session_controller.learn_armed();
+                const bool focusing = session_focus_enabled();
+
+                if (track_select_held & mask) 
+                    return consumed || learning || focusing;
+                track_select_held |= mask;
+                    
+                if (!learning && !focusing) 
+                    return false;
+
+                track_select_consumed |= mask;
+                if (!learning) {
+                    session_controller.focus(session_controller.selected_scene(), lane);
+                    return true;
+                }
+                
+                const auto result = session_controller.learn_lane(lane);
+                session_report_status(
+                    result == SessionController::Result::Ok ? 
+                        "Lane assigned" :
+                        "Target belongs to another lane", result == SessionController::Result::Ok
+                    );
+                if (result == SessionController::Result::Ok) request_session_page();
+                this->synchronize_transport_state();
+                #ifdef ENABLE_PARAMETERS_MIDI_LEARN
+                    this->synchronize_midi_learn_state();
+                #endif
+                return true;
+            }
+        #endif
 
         #ifdef ENABLE_PARAMETERS_MIDI_LEARN
             uint32_t midi_learn_revision = 0;
@@ -303,7 +414,7 @@ class DeviceBehaviour_APC40MKII : virtual public DeviceBehaviourUSBBase, virtual
 
         void set_record_enabled(bool enabled) {
             transport_state.record_enabled = enabled;
-            this->apc_controller.setRecordState(enabled);
+            this->synchronize_transport_state();
         }
 
         APC40LogicalKnobParameterInput *get_track_knob_input(APC40TrackKnobBank bank, uint8_t track) const {
@@ -433,11 +544,51 @@ class DeviceBehaviour_APC40MKII : virtual public DeviceBehaviourUSBBase, virtual
                     clock_continue();
                 this->apc_controller.setPlayState(playing);
             };
+            // Record is learn-arm/cancel during lane learn, otherwise empty-cell capture on Session.
             this->apc_controller.onRecordPressed = [this] {
+                #ifdef ENABLE_SESSION
+                    if (session_controller.learn_target()) {
+                        if (session_controller.learn_armed()) {
+                            session_controller.cancel_target_learn();
+                            session_report_status("Lane learn cancelled", true);
+                        } else {
+                            session_controller.arm_target_learn();
+                            session_learn_started = millis();
+                            session_report_status("Press Track Select", true);
+                        }
+                        this->synchronize_transport_state();
+                        #ifdef ENABLE_PARAMETERS_MIDI_LEARN
+                            this->synchronize_midi_learn_state();
+                        #endif
+                        return;
+                    }
+                #endif
+                #if defined(ENABLE_SESSION) && defined(ENABLE_PARAMETERS_MIDI_LEARN)
+                    this->synchronize_midi_learn_state();
+                    if (parameter_manager->is_midi_learn_active()) {
+                        this->apc_controller.setMIDILearnDeviceState(!this->apc_controller.midiLearnDeviceState);
+                        return;
+                    }
+                #endif
+                #ifdef ENABLE_SESSION
+                    if (session_page_selected()) {
+                        request_session_capture(false);
+                        return;
+                    }
+                #endif
                 this->set_record_enabled(!transport_state.record_enabled);
             };
+            // SESSION cancels learn and requests the menu page; it does not launch a Clip.
             this->apc_controller.onSessionPressed = [this] {
-                #ifdef ENABLE_PARAMETERS_MIDI_LEARN
+                #ifdef ENABLE_SESSION
+                    session_controller.cancel_target_learn();
+                    #ifdef ENABLE_PARAMETERS_MIDI_LEARN
+                        parameter_manager->stop_midi_learn();
+                        this->synchronize_midi_learn_state();
+                    #endif
+                    this->synchronize_transport_state();
+                    request_session_page();
+                #elif defined(ENABLE_PARAMETERS_MIDI_LEARN)
                     this->synchronize_midi_learn_state();
                     this->apc_controller.setMIDILearnDeviceState(!this->apc_controller.midiLearnDeviceState);
                 #endif
@@ -445,8 +596,15 @@ class DeviceBehaviour_APC40MKII : virtual public DeviceBehaviourUSBBase, virtual
                     this->on_session_pressed();
             };
             #ifdef ENABLE_PARAMETERS_MIDI_LEARN
+                #ifdef ENABLE_SESSION
+                    this->apc_controller.setMIDILearnTransportButton(APC40Controller::MIDILearnTransportButton::Record);
+                #endif
                 this->apc_controller.setMillisProvider([] { return millis(); });
                 this->apc_controller.onLearnCandidate = [this](const APC40ControlEvent& event) {
+                    #ifdef ENABLE_SESSION
+                        if (event.control.kind == APC40ControlKind::Button
+                                && event.control.index == APC40MKII::transport::NOTE_BUTTON_SESSION) return false;
+                    #endif
                     const bool assigned = parameter_manager->propose_midi_learn(
                         this->apc_control_inputs.resolve(event.control)
                     );
@@ -510,6 +668,12 @@ class DeviceBehaviour_APC40MKII : virtual public DeviceBehaviourUSBBase, virtual
         }
 
         virtual void disconnect_device() override {
+            #ifdef ENABLE_SESSION
+                track_select_held = track_select_consumed = 0;
+                session_grid_held = session_grid_consumed = 0;
+                if (session_controller.cancel_target_learn())
+                    session_report_status("Lane learn cancelled: APC40 disconnected", false);
+            #endif
             #ifdef ENABLE_PROGRESSION
                 this->scene_buttons_held = 0;
             #endif
@@ -524,11 +688,18 @@ class DeviceBehaviour_APC40MKII : virtual public DeviceBehaviourUSBBase, virtual
             #ifdef ENABLE_PARAMETERS_MIDI_LEARN
                 this->synchronize_midi_learn_state();
             #endif
+            #ifdef ENABLE_SESSION
+                if (this->handle_session_track_select(inChannel, inNumber, inVelocity != 0) ||
+                    this->handle_session_grid(inChannel, inNumber, inVelocity != 0)) return;
+            #endif
             #ifdef ENABLE_PROGRESSION
                 bool learning = false;
                 #ifdef ENABLE_PARAMETERS_MIDI_LEARN
                     learning = parameter_manager->is_midi_learn_active() &&
                         this->apc_controller.midiLearnDeviceState;
+                #endif
+                #ifdef ENABLE_SESSION
+                    learning = learning || session_controller.learn_armed();
                 #endif
                 this->handle_scene_button(inChannel, inNumber, inVelocity != 0, learning);
             #endif
@@ -549,6 +720,10 @@ class DeviceBehaviour_APC40MKII : virtual public DeviceBehaviourUSBBase, virtual
         }
 
         virtual void receive_note_off(uint8_t inChannel, uint8_t inNumber, uint8_t inVelocity) override {
+            #ifdef ENABLE_SESSION
+                if (this->handle_session_track_select(inChannel, inNumber, false) ||
+                    this->handle_session_grid(inChannel, inNumber, false)) return;
+            #endif
             #ifdef ENABLE_PROGRESSION
                 this->handle_scene_button(inChannel, inNumber, false, false);
             #endif

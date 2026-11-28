@@ -23,7 +23,8 @@ const modulationRow = fs.readFileSync(path.join(parameters, 'include/mymenu_item
 const lifecycleOnly = process.argv.includes('--learn-lifecycle-only');
 const learnBaseOnly = process.argv.includes('--learn-base');
 const sceneOnly = process.argv.includes('--scene-only');
-const learnEnabled = lifecycleOnly || learnBaseOnly || process.argv.includes('--learn');
+const sessionOnly = process.argv.includes('--session');
+const learnEnabled = lifecycleOnly || learnBaseOnly || sessionOnly || process.argv.includes('--learn');
 const featureProfiles = [
     ['--device-knobs', 'ENABLE_APC40_DEVICE_KNOBS'],
     ['--clip-pads', 'ENABLE_APC40_CLIP_PADS'],
@@ -36,6 +37,9 @@ const extendedEnabled = process.argv.includes('--extended') ||
 const apcInputs = withoutIncludes(path.join(apcLibrary, 'src/APC40ParameterInputs.h'));
 const behaviour = withoutIncludes(path.join(root, 'include/behaviours/behaviour_apc40mkii.h'));
 const transport = withoutIncludes(path.join(root, 'src/behaviours/behaviour_apc40mkii.cpp'));
+const sessionSource = fs.readFileSync(path.join(root, 'src/session_controller.cpp'), 'utf8');
+const setupSessionLearn = sessionSource.match(/static void setup_session_learn\(\) \{[\s\S]*?\n\}/)[0];
+const captureRequest = sessionSource.match(/void request_session_capture\(bool overwrite\) \{[\s\S]*?\n\}/)[0];
 const source = `
 #include <algorithm>
 #include <cassert>
@@ -44,22 +48,27 @@ const source = `
 #include <cstring>
 #include <iostream>
 #include <vector>
+#include "LinkedList.h"
 #include "APC40Controller.h"
 #include "transport_state.h"
+#ifdef ENABLE_SESSION
+    #include "session_controller.h"
+#endif
 using byte = uint8_t;
 #define ENABLE_APC40MKII
 #define ENABLE_PROGRESSION
 #define APC40_ENABLE_PARAMETERS 1
 #define FLASHMEM
+#ifndef F
 #define F(text) text
+#endif
+#ifndef Debug_printf
 #define Debug_printf(...) ((void)0)
+#endif
 template<typename Value> Value constrain(Value value, Value low, Value high) {
     return std::max(low, std::min(value, high));
 }
 enum VALUE_TYPE { UNIPOLAR, BIPOLAR };
-template<typename Value> struct LinkedList : std::vector<Value> {
-    void add(Value value) { this->push_back(value); }
-};
 constexpr int NUM_SONG_SECTIONS = 10;
 struct Arranger {
     int8_t current_section = 0;
@@ -137,6 +146,9 @@ struct MenuItem {
     virtual bool check_needs_redraw_custom(bool, bool) { return false; }
     virtual int renderValue(bool, bool, uint16_t) { return 0; }
     virtual bool action_opened() { return false; }
+    virtual bool button_select() { return false; }
+    virtual bool button_back() { return false; }
+    virtual void on_hidden() {}
     virtual bool wants_fullscreen_overlay_when_opened_in_bar() { return false; }
 };
 struct ParameterSlotControlMixins {
@@ -181,13 +193,16 @@ void test_learn_lifecycle() {
     assert(!control.wants_fullscreen_overlay_when_opened_in_bar());
     control.renderValue(false, false, 20);
     assert(display.text == "L");
-    assert(!control.action_opened() && manager.is_midi_learn_active());
+    assert(control.action_opened() && manager.is_midi_learn_active());
     assert(control.check_needs_redraw_custom(false, false));
     control.renderValue(false, false, 20);
     assert(display.text == "?" && !control.check_needs_redraw_custom(false, false));
-    assert(!control.action_opened() && !manager.is_midi_learn_active());
+    assert(control.button_select() && !manager.is_midi_learn_active());
     assert(control.check_needs_redraw_custom(false, false));
+    assert(control.action_opened() && !control.button_back() && !manager.is_midi_learn_active());
+    assert(control.action_opened());
     target = nullptr;
+    control.on_hidden();
     assert(!control.action_opened() && !manager.is_midi_learn_active());
     target = &first;
     ParameterModSlotMidiLearnControl invalid("Learn", &target, 3);
@@ -288,10 +303,24 @@ struct DeviceBehaviourUSBBase {
     virtual void receive_control_change(byte, byte, byte) {}
     bool is_connected() { return device != nullptr; }
 };
+#ifndef ENABLE_SESSION
 struct SerialMock {
     explicit operator bool() const { return true; }
     template<typename... Args> void printf(const char *, Args...) {}
 } Serial;
+#else
+SerialStub Serial;
+const char* warning_label = "";
+char linebuf[SL_MAX_LINE];
+ISaveableSettingHost* SL_ROOT = nullptr;
+SL_ArenaBase* sl_setting_arena = nullptr;
+char sl_seg_pool[SL_SEG_POOL_SIZE], sl_label_pool[SL_LABEL_POOL_SIZE];
+uint16_t sl_seg_pool_used = 0, sl_label_pool_used = 0;
+SessionController session_controller;
+${setupSessionLearn}
+static const char* session_learn_message = "";
+void session_report_status(const char* message, bool) { session_learn_message = message; }
+#endif
 static float bpm = 120.0f;
 static uint32_t now = 0;
 [[maybe_unused]] static uint32_t millis() { return now; }
@@ -299,11 +328,20 @@ static float get_bpm() { return bpm; }
 static void set_bpm(float value) { bpm = value; }
 TransportState transport_state;
 static bool playing = false;
+#ifdef ENABLE_SESSION
+${captureRequest}
+#endif
 static unsigned stop_calls = 0;
 static unsigned continue_calls = 0;
 static uint32_t song_position = 384;
 static void clock_stop() { ++stop_calls; playing = false; }
 static void clock_continue() { ++continue_calls; playing = true; }
+static unsigned session_page_requests = 0;
+void request_session_page() { ++session_page_requests; }
+#ifdef ENABLE_SESSION
+static bool session_tab_selected = false;
+bool session_page_selected() { return session_tab_selected; }
+#endif
 ${behaviour}
 ${transport}
 static bool close_to(float actual, float expected) {
@@ -331,7 +369,193 @@ public:
     RawScanProbe() : MIDIParameterInputBase((char *)"Probe", "Test") {}
     bool responds_to_cc(byte, byte) override { ++scans; return false; }
 };
+#ifdef APC40_TEST_SESSION_ONLY
+static void test_session_transport() {
+    setup_session_learn();
+    DeviceBehaviour_APC40MKII behaviour;
+    MIDIDeviceBase device;
+    behaviour.device = &device;
+    behaviour.init();
+    FloatParameter target;
+    assert(manager.start_midi_learn(&target, 0));
+    behaviour.loop(0);
+    assert(sent_button(device, APC40MKII::transport::NOTE_BUTTON_RECORD, true));
+    behaviour.receive_note_on(1, APC40MKII::transport::NOTE_BUTTON_SESSION, 127);
+    behaviour.receive_note_on(1, APC40MKII::transport::NOTE_BUTTON_SESSION, 127);
+    assert(session_page_requests == 1 && !manager.is_midi_learn_active());
+    assert(target.assignments == 0 && !behaviour.get_record_enabled());
+    behaviour.receive_note_off(1, APC40MKII::transport::NOTE_BUTTON_SESSION, 0);
+    assert(manager.start_midi_learn(&target, 0));
+    behaviour.receive_note_on(1, APC40MKII::transport::NOTE_BUTTON_RECORD, 127);
+    behaviour.receive_note_on(1, APC40MKII::transport::NOTE_BUTTON_RECORD, 127);
+    assert(manager.is_midi_learn_active() && target.assignments == 0);
+    device.sent.clear();
+    now += 250;
+    behaviour.loop(0);
+    assert(sent_button(device, APC40MKII::transport::NOTE_BUTTON_RECORD, false));
+    behaviour.receive_note_on(1, APC40MKII::transport::NOTE_BUTTON_SESSION, 127);
+    behaviour.receive_control_change(1, APC40MKII::tracks::CC_KNOB_1, 71);
+    assert(session_page_requests == 2 && !manager.is_midi_learn_active() && target.assignments == 0);
+    behaviour.receive_note_off(1, APC40MKII::transport::NOTE_BUTTON_SESSION, 0);
+    behaviour.receive_note_off(1, APC40MKII::transport::NOTE_BUTTON_RECORD, 0);
+    assert(manager.start_midi_learn(&target, 0));
+    device.sent.clear();
+    behaviour.loop(0);
+    assert(sent_button(device, APC40MKII::transport::NOTE_BUTTON_RECORD, true));
+    behaviour.receive_note_on(1, APC40MKII::transport::NOTE_BUTTON_RECORD, 127);
+    behaviour.receive_control_change(1, APC40MKII::tracks::CC_KNOB_1, 72);
+    assert(!manager.is_midi_learn_active());
+    assert(target.connections[0].parameter_input == behaviour.get_track_knob_input(APC40TrackKnobBank::Pan, 0));
+    assert(!behaviour.get_record_enabled());
+    behaviour.receive_note_off(1, APC40MKII::transport::NOTE_BUTTON_RECORD, 0);
+    assert(manager.start_midi_learn(&target, 1));
+    behaviour.loop(0);
+    behaviour.receive_note_on(1, APC40MKII::transport::NOTE_BUTTON_RECORD, 127);
+    behaviour.receive_note_off(1, APC40MKII::transport::NOTE_BUTTON_RECORD, 0);
+    behaviour.receive_note_on(1, APC40MKII::transport::NOTE_BUTTON_RECORD, 127);
+    device.sent.clear();
+    now += 250;
+    behaviour.loop(0);
+    assert(device.sent.empty());
+    behaviour.disconnect_device();
+    behaviour.device = &device;
+    behaviour.init();
+    assert(session_page_requests == 2 && manager.is_midi_learn_active());
+    behaviour.receive_control_change(1, APC40MKII::tracks::CC_KNOB_1, 90);
+    assert(target.assignments == 1);
+    SHStorage<2, 1> group, pattern;
+    group.register_child(&pattern);
+    assert(session_controller.add_target("test", "Test Behaviour", &group));
+    assert(session_controller.add_target("test~pattern", "Test pattern", &pattern));
+    assert(session_controller.assign(0, 1) == SessionController::Result::Ok);
+    assert(!session_controller.queue_target_learn(nullptr) && manager.is_midi_learn_active());
+    assert(session_controller.queue_target_learn(&group));
+    assert(!manager.is_midi_learn_active() && !target.connections[1].midi_learn_active);
+    const auto record = APC40MKII::transport::NOTE_BUTTON_RECORD;
+    const auto select = APC40MKII::tracks::BUTTON_SELECTOR;
+    behaviour.receive_note_on(8, select, 127);
+    assert(!session_controller.lane_target(7));
+    behaviour.receive_note_on(1, record, 127);
+    behaviour.receive_note_on(1, record, 127);
+    assert(session_controller.learn_armed() && !behaviour.get_record_enabled());
+    assert(std::strcmp(session_learn_message, "Press Track Select") == 0);
+    device.sent.clear();
+    now += 250;
+    behaviour.loop(0);
+    assert(sent_button(device, record, false));
+    behaviour.receive_note_on(8, select, 127);
+    assert(!session_controller.lane_target(7));
+    behaviour.receive_note_off(8, select, 0);
+    behaviour.receive_note_on(8, select, 127);
+    assert(session_controller.learn_armed() && !session_controller.lane_target(7));
+    assert(std::strcmp(session_learn_message, "Target belongs to another lane") == 0);
+    assert(session_controller.assign(0, SessionController::unassigned) == SessionController::Result::Ok);
+    behaviour.receive_note_on(8, select, 127);
+    assert(!session_controller.lane_target(7));
+    behaviour.receive_note_on(8, select, 0);
+    behaviour.receive_note_on(8, select, 127);
+    assert(session_controller.lane_target(7)->host == &group && session_controller.selected_lane() == 7);
+    assert(session_page_requests == 3 && !session_controller.learn_target() && !manager.is_midi_learn_active());
+    assert(std::strcmp(session_learn_message, "Lane assigned") == 0);
+    behaviour.receive_note_off(8, select, 0);
+    behaviour.receive_note_off(1, record, 0);
+    assert(session_controller.queue_target_learn(&group));
+    behaviour.receive_note_on(1, record, 127);
+    behaviour.receive_note_off(1, record, 0);
+    behaviour.receive_note_on(1, record, 127);
+    assert(!session_controller.learn_target());
+    behaviour.receive_note_off(1, record, 0);
+    assert(session_controller.queue_target_learn(&group));
+    behaviour.receive_note_on(1, record, 127);
+    assert(session_controller.learn_armed());
+    assert(!manager.start_midi_learn(&target, 3) && session_controller.learn_armed());
+    assert(manager.start_midi_learn(&target, 1) && !session_controller.learn_target());
+    behaviour.receive_control_change(1, APC40MKII::tracks::CC_KNOB_1, 95);
+    assert(target.assignments == 1);
+    behaviour.receive_note_off(1, record, 0);
+    behaviour.receive_note_on(1, record, 127);
+    behaviour.receive_control_change(1, APC40MKII::tracks::CC_KNOB_1, 96);
+    assert(target.assignments == 2 && !manager.is_midi_learn_active());
+    behaviour.receive_note_off(1, record, 0);
+    assert(session_controller.queue_target_learn(&group));
+    behaviour.receive_note_on(1, record, 127);
+    assert(session_controller.learn_armed());
+    behaviour.receive_note_on(1, APC40MKII::transport::NOTE_BUTTON_SESSION, 127);
+    behaviour.receive_note_on(2, select, 127);
+    assert(session_page_requests == 4 && !session_controller.learn_target() && !session_controller.lane_target(1));
+    behaviour.receive_note_off(1, APC40MKII::transport::NOTE_BUTTON_SESSION, 0);
+    behaviour.receive_note_off(2, select, 0);
+    behaviour.receive_note_off(1, record, 0);
+    assert(session_controller.queue_target_learn(&group));
+    behaviour.receive_note_on(1, record, 127);
+    assert(session_controller.learn_armed());
+    behaviour.disconnect_device();
+    assert(!session_controller.learn_target());
+    behaviour.device = &device;
+    behaviour.init();
+    manager.stop_midi_learn();
+    behaviour.receive_note_on(1, record, 127);
+    assert(behaviour.get_record_enabled());
+    assert(session_controller.focus(4, 0));
+    behaviour.receive_note_on(5, select, 127);
+    assert(session_controller.selected_lane() == 0);
+    behaviour.receive_note_off(5, select, 0);
+    session_tab_selected = true;
+    assert(manager.start_midi_learn(&target, 0));
+    behaviour.receive_note_on(5, select, 127);
+    assert(session_controller.selected_lane() == 0);
+    behaviour.receive_note_off(5, select, 0);
+    manager.stop_midi_learn();
+    behaviour.receive_note_on(5, select, 127);
+    assert(session_controller.selected_scene() == 4 && session_controller.selected_lane() == 4);
+    behaviour.receive_note_off(5, select, 0);
+    const auto top_right = APC40MKII::scene::CLIP_LAUNCH_1_8;
+    const auto bottom_left = APC40MKII::scene::CLIP_LAUNCH_5_1;
+    const auto bank_down = APC40MKII::device::NOTE_BUTTON_BANK_SELECT_DOWN;
+    const auto bank_up = APC40MKII::device::NOTE_BUTTON_BANK_SELECT_UP;
+    behaviour.receive_note_on(1, top_right, 127);
+    assert(session_controller.selected_scene() == 0 && session_controller.selected_lane() == 7);
+    behaviour.receive_note_on(1, bank_down, 127);
+    assert(session_controller.selected_scene() == 5 && session_controller.selected_lane() == 7);
+    behaviour.receive_note_on(1, bottom_left, 127);
+    assert(session_controller.selected_scene() == 9 && session_controller.selected_lane() == 0);
+    behaviour.receive_note_off(1, bottom_left, 0);
+    behaviour.receive_note_on(1, top_right, 127);
+    assert(session_controller.selected_scene() == 9);
+    behaviour.receive_note_on(1, top_right, 0);
+    behaviour.receive_note_on(1, top_right, 127);
+    assert(session_controller.selected_scene() == 5 && session_controller.selected_lane() == 7);
+    behaviour.receive_note_off(1, top_right, 0);
+    behaviour.receive_note_off(1, bank_down, 0);
+    behaviour.receive_note_on(1, bank_up, 127);
+    behaviour.receive_note_off(1, bank_up, 0);
+    assert(session_controller.selected_scene() == 0 && session_controller.selected_lane() == 7);
+    assert(arranger->pending_phrase_section == -1 && !session_controller.capture_pending());
+    assert(session_controller.accept_baseline());
+    behaviour.receive_note_off(1, record, 0);
+    playing = true;
+    behaviour.receive_note_on(1, record, 127);
+    assert(std::strcmp(session_learn_message, "Live capture queued") == 0);
+    assert(session_controller.capture_pending());
+    behaviour.receive_note_off(1, record, 0);
+    assert(session_controller.service_capture());
+    assert(session_controller.last_result() == SessionController::Result::NoChanges);
+    playing = false;
+    behaviour.receive_note_on(1, record, 127);
+    assert(session_controller.capture_pending() && behaviour.get_record_enabled());
+    assert(session_controller.service_capture());
+    assert(session_controller.last_result() == SessionController::Result::NoChanges);
+    behaviour.receive_note_on(1, record, 127);
+    assert(!session_controller.capture_pending());
+    session_controller.reset_project();
+}
+#endif
 int main() {
+    #ifdef APC40_TEST_SESSION_ONLY
+        test_session_transport();
+        std::cout << "Session navigation, RECORD learn, hold, blink and reconnect checks passed\\n";
+        return 0;
+    #endif
     #ifndef APC40_TEST_SCENE_ONLY
     test_modulation_row_layout();
     #endif
@@ -859,6 +1083,13 @@ try {
     const filename = path.join(temporary, 'test.cpp');
     const executable = path.join(temporary, process.platform === 'win32' ? 'test.exe' : 'test');
     fs.writeFileSync(filename, source);
+    fs.writeFileSync(path.join(temporary, 'LinkedList.h'), `#pragma once
+#include <vector>
+template<typename Value> struct LinkedList : std::vector<Value> {
+    void add(Value value) { this->push_back(value); }
+    const Value& get(int index) const { return this->at(index); }
+};
+`);
     const implementation = ['APC40Controller.cpp', 'APC40Device.cpp', 'APC40Feedback.cpp', 'APC40BankSet.cpp', 'APCControl.cpp'];
     const compile = spawnSync(process.env.CXX || 'g++', [
         '-std=c++17', '-Wall', '-Wextra', '-Wno-unused-parameter', '-Wno-unknown-pragmas',
@@ -868,8 +1099,11 @@ try {
         ...(extendedEnabled ? ['-DENABLE_APC40_EXTENDED_INPUTS'] : []),
         ...(lifecycleOnly ? ['-DAPC40_TEST_LIFECYCLE_ONLY'] : []),
         ...(sceneOnly ? ['-DAPC40_TEST_SCENE_ONLY'] : []),
+        ...(sessionOnly ? ['-DENABLE_SESSION', '-DAPC40_TEST_SESSION_ONLY'] : []),
         '-fsanitize=undefined', '-fno-sanitize-recover=undefined',
-        '-I', path.join(apcLibrary, 'src'), '-I', path.join(foundling, 'include'),
+        '-I', temporary, '-I', path.join(apcLibrary, 'src'), '-I', path.join(foundling, 'include'),
+        ...(sessionOnly ? ['-I', path.join(libraries, 'saveloadlib/test/native/stubs'),
+            '-I', path.join(libraries, 'saveloadlib/include')] : []),
         '-I', path.join(root, 'include'),
         filename, ...implementation.map(name => path.join(apcLibrary, 'src', name)), '-o', executable
     ], { encoding: 'utf8' });
