@@ -12,6 +12,9 @@
 
 #include "BootConfig.h"
 #include "Config.h"
+#ifdef ENABLE_SESSION
+  #include "session_controller.h"
+#endif
 #include "transport_state.h"
 
 #if defined(GDB_DEBUG) or defined(USB_MIDI16_DUAL_SERIAL)
@@ -23,6 +26,13 @@
 
 #ifdef MENU_ITEM_ARENA
   #include <menu_arena.h>
+  #ifndef MENU_ITEM_ARENA_POOL_SIZE
+    #define MENU_ITEM_ARENA_POOL_SIZE 762144
+  #endif
+#endif
+
+#ifndef VLPP_POOL_SIZE
+  #define VLPP_POOL_SIZE 65536
 #endif
 
 #include "debug.h"
@@ -153,11 +163,11 @@ bool take_cv_clock_tick(uint32_t &observed_at_us);
 
 
 // Buffer in EXTMEM (one slow PSRAM malloc); metadata in fast DTCM
-EXTMEM static char vlpp_pool[65536];           // tune this size
+EXTMEM static char vlpp_pool[VLPP_POOL_SIZE];           // tune this size
 static VLPP_ArenaBase vlpp_arena_obj(vlpp_pool, sizeof(vlpp_pool));
 
 #ifdef MENU_ITEM_ARENA
-EXTMEM static char menu_item_pool[524288];
+EXTMEM static char menu_item_pool[MENU_ITEM_ARENA_POOL_SIZE];
 static MenuItemArena menu_item_arena_obj(menu_item_pool, sizeof(menu_item_pool));
 #endif
 
@@ -356,14 +366,20 @@ void setup() {
   #ifdef ENABLE_STORAGE
     tft_print((char*)"...setup save tree...\n"); Serial_flush();
     debug_free_ram();
+    const uint32_t saveload_setup_start = millis();
     setup_saveloadlib();
+    Serial_printf(F("Session startup: saveload setup %ums\n"),
+        (unsigned)(millis() - saveload_setup_start));
     parameter_manager->save_system_settings_callback = []() -> bool {
       return storage::save_system_settings();
     };
     parameter_manager->load_system_settings_callback = []() -> bool {
       return storage::load_system_settings();
     };
+    const uint32_t system_settings_start = millis();
     storage::load_system_settings();
+    Serial_printf(F("Session startup: system settings %ums\n"),
+        (unsigned)(millis() - system_settings_start));
     debug_free_ram();
     //tft_print((char*)"Finished setting up saveloadlib!"); Serial.flush();
   #endif
@@ -419,7 +435,10 @@ void setup() {
     //tft_clear();
 
     Serial_println(F("About to init menu..")); Serial_flush();
+    const uint32_t menu_start = millis();
     menu->start();
+    Serial_printf(F("Session startup: menu start %ums\n"),
+        (unsigned)(millis() - menu_start));
     Debug_printf(F("after menu->start(), free RAM is %u\n"), freeRam());
     //tft_start();
 
@@ -456,7 +475,10 @@ void setup() {
   // Re-apply project at end of setup: this runs load + behaviour notification
   // after all major systems are initialized, so migration/save-back paths can
   // execute with a fully ready save tree.
+  const uint32_t project_load_start = millis();
   project->loadProjectNumber(project->current_project_number);
+  Serial_printf(F("Session startup: project load %ums\n"),
+      (unsigned)(millis() - project_load_start));
 
   #ifdef USE_UCLOCK
     Serial_println("Starting uClock..."); Serial_flush();
@@ -696,6 +718,9 @@ void loop() {
       && queued_scene_project == project->current_project_number) {
     project->load_scene(queued_scene_number);
   }
+  #ifdef ENABLE_SESSION
+    service_session();
+  #endif
   
   if (!playing || (clock_mode!=CLOCK_INTERNAL || ticked) || (micros() + average_loop_micros) < (last_ticked_at_micros + micros_per_tick)) {
     // hmm actually if we just ticked then we potentially have MORE time to work with than if we havent just ticked..!
@@ -887,6 +912,11 @@ void do_tick(uint32_t in_ticks) {
 
   if (storage::scene_changes_applying())
     return;
+
+  #ifdef ENABLE_SESSION
+    if (session_changes_applying())
+      return;
+  #endif
 
   static uint32_t last_processed_tick = -1337;
   if (last_processed_tick == in_ticks) {
