@@ -164,7 +164,6 @@ namespace storage {
   bool load_scene(int project_number, uint8_t preset_number, savestate *input, bool debug = false);
   void queue_scene_load(int project_number, uint8_t scene_number);
   bool take_queued_scene_load(int& project_number, uint8_t& scene_number);
-  bool undo_last_scene_load();
   bool save_system_settings(bool debug = false);
   bool load_system_settings(bool debug = false);
   FLASHMEM void setup_sd();

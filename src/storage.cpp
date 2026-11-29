@@ -20,8 +20,8 @@
 	#define READ_FILE_BUF_SIZE (131072) // should give us a buffer size of 128k for files
 #endif
 
-#ifndef SCENE_CHANGESET_ARENA_SIZE
-	#define SCENE_CHANGESET_ARENA_SIZE (512 * 1024)
+#ifndef SCENE_LOAD_MAX_OWNERS
+	#define SCENE_LOAD_MAX_OWNERS 2048
 #endif
 
 #ifdef ENABLE_SD
@@ -42,23 +42,14 @@ static volatile int pending_scene_project = 0;
 static volatile uint8_t pending_scene_number = 0;
 
 #ifdef ENABLE_SD
-	alignas(std::max_align_t) EXTMEM static char scene_stage_pool[SCENE_CHANGESET_ARENA_SIZE];
-	alignas(std::max_align_t) EXTMEM static char scene_undo_pool[SCENE_CHANGESET_ARENA_SIZE];
-	static SL_ArenaBase scene_stage_arena(scene_stage_pool, sizeof(scene_stage_pool));
-	static SL_ArenaBase scene_undo_arena(scene_undo_pool, sizeof(scene_undo_pool));
+	EXTMEM static SL_LoadOwnerSlot scene_load_owners[SCENE_LOAD_MAX_OWNERS];
 
-	static void* scene_stage_alloc(size_t size) {
-		return scene_stage_arena.allocate(size, alignof(std::max_align_t));
+	static void scene_before_apply(void* context) {
+		*static_cast<bool*>(context) = true;
+		#ifdef ENABLE_SESSION
+			session_controller.invalidate_baseline();
+		#endif
 	}
-
-	static void* scene_undo_alloc(size_t size) {
-		return scene_undo_arena.allocate(size, alignof(std::max_align_t));
-	}
-
-	static void scene_arena_free(void*) {}
-
-	static SL_ChangeSet staged_scene(SL_SCOPE_SCENE, scene_stage_alloc, scene_arena_free);
-	static SL_ChangeSet scene_undo(SL_SCOPE_SCENE, scene_undo_alloc, scene_arena_free);
 #endif
 
 /**
@@ -446,105 +437,40 @@ bool load_scene(int project_number, uint8_t scene_number, savestate *output, boo
 		if (debug) Serial_printf(F("load_scene(%i,%i) from %s\n"), project_number, scene_number, filename);
 
 		uint32_t micros_start = micros();
-		staged_scene.clear();
-		scene_stage_arena.reset();
-		bool stage_ok = staged_scene.stage_file(filename);
-		bool ok = stage_ok;
-		uint32_t stage_us = micros() - micros_start;
-		uint32_t preview_us = 0;
-		uint32_t invalidate_us = 0;
-		uint32_t apply_us = 0;
-		bool preview_ran = false;
-		bool apply_ran = false;
-		bool undo_complete = true;
-		SL_ChangePreview preview = {0, 0, 0};
-		if (stage_ok || staged_scene.size() != 0) {
-			uint32_t phase_start = micros();
-			preview = staged_scene.preview(SL_ROOT);
-			preview_us = micros() - phase_start;
-			preview_ran = true;
-			if (preview.unresolved != 0) {
-				Serial_printf(F("Snapshot %i:%i has %u unresolved settings; applying the rest.\n"),
-					project_number, scene_number, (unsigned)preview.unresolved);
-			}
-			#ifdef ENABLE_SESSION
-				phase_start = micros();
-				session_controller.invalidate_baseline();
-				invalidate_us = micros() - phase_start;
-			#endif
-			phase_start = micros();
-			scene_undo.clear();
-			scene_undo_arena.reset();
-			bool apply_ok = staged_scene.apply_best_effort(SL_ROOT, scene_undo, undo_complete);
-			ok = stage_ok && apply_ok;
-			if (!undo_complete) {
-				scene_undo.clear();
-				scene_undo_arena.reset();
-			}
-			apply_us = micros() - phase_start;
-			apply_ran = true;
-		}
+		bool apply_attempted = false;
+		SL_LoadReport report = sl_load_best_effort_from_file_into(
+			SL_ROOT,
+			filename,
+			SL_SCOPE_SCENE,
+			scene_load_owners,
+			SCENE_LOAD_MAX_OWNERS,
+			scene_before_apply,
+			&apply_attempted
+		);
+		bool ok = report.read_ok && report.failed == 0;
 		uint32_t total_us = micros() - micros_start;
-		Serial_printf(F("Scene stage: %lu us, %u entries, %u/%u arena bytes.\n"),
-			stage_us, (unsigned)staged_scene.size(), (unsigned)scene_stage_arena.bytes_used(),
-			(unsigned)scene_stage_arena.bytes_capacity());
-		if (preview_ran) {
-			Serial_printf(F("Scene preview: %lu us, %u changed, %u unchanged, %u unresolved.\n"),
-				preview_us, (unsigned)preview.changed, (unsigned)preview.unchanged,
-				(unsigned)preview.unresolved);
-		}
-		if (apply_ran) {
-			Serial_printf(
-				F("Scene invalidate: %lu us; apply: %lu us, %u undo entries, %u/%u arena bytes.\n"),
-				invalidate_us,
-				apply_us,
-				(unsigned)scene_undo.size(),
-				(unsigned)scene_undo_arena.bytes_used(),
-				(unsigned)scene_undo_arena.bytes_capacity()
-			);
-			if (!stage_ok) Serial_println(F("Scene staging incomplete; applied available entries."));
-			if (!undo_complete) Serial_println(F("Scene undo unavailable: insufficient arena space."));
-			if (!ok) Serial_println(F("Scene load partially applied; some settings failed."));
-		}
-		Serial_printf(F("Changeset load for snapshot %i:%i took %lu micros (result: %s).\n"),
-			project_number, scene_number, total_us, ok ? "success" : "failure");
+		Serial_printf(
+			F("Scene load for snapshot %i:%i: %lu us, %u applied, %u unchanged, %u failed, %s read (result: %s).\n"),
+			project_number,
+			scene_number,
+			total_us,
+			(unsigned)report.applied,
+			(unsigned)report.unchanged,
+			(unsigned)report.failed,
+			report.bulk_read ? "bulk" : "streaming",
+			ok ? "success" : "failure"
+		);
+		if (!report.read_ok) Serial_println(F("Scene file missing or read incomplete."));
+		if (report.unresolved) Serial_printf(F("Snapshot %i:%i has %u unresolved settings.\n"),
+			project_number, scene_number, (unsigned)report.unresolved);
+		if (report.owner_capacity_exceeded) Serial_println(F("Scene notification workspace full; some settings were skipped."));
+		if (report.failed) Serial_println(F("Scene load partially applied; some settings failed."));
 
 		ATOMIC_BLOCK(ATOMIC_RESTORESTATE) {
 			global_load_lock = false;
 		}
 		#ifdef ENABLE_SESSION
-			if (apply_ran && !ok) session_accept_loaded_state();
-		#endif
-		return ok;
-	#endif
-	return false;
-}
-
-bool undo_last_scene_load() {
-	#ifdef ENABLE_SD
-		bool lock_acquired = false;
-		ATOMIC_BLOCK(ATOMIC_RESTORESTATE) {
-			if (!global_load_lock) {
-				global_load_lock = true;
-				lock_acquired = true;
-			}
-		}
-		if (!lock_acquired) return false;
-
-		#ifdef ENABLE_SESSION
-			if (scene_undo.size() != 0) session_controller.invalidate_baseline();
-		#endif
-		bool undo_attempted = scene_undo.size() != 0;
-		bool ok = undo_attempted && scene_undo.apply_without_undo(SL_ROOT);
-		if (ok) {
-			scene_undo.clear();
-			scene_undo_arena.reset();
-		}
-		ATOMIC_BLOCK(ATOMIC_RESTORESTATE) {
-			global_load_lock = false;
-		}
-		#ifdef ENABLE_SESSION
-			if (undo_attempted) session_accept_loaded_state();
+			if (apply_attempted && !ok) session_accept_loaded_state();
 		#endif
 		return ok;
 	#endif

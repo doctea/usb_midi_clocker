@@ -51,6 +51,7 @@
   #include "menu.h"
   #include "mymenu/menu_debug.h"
   #include "mymenu/menu_system_settings.h"
+  #include "menu_messages.h"
 #endif
 #ifdef ENABLE_REMOTE_VIEWER
   #include "remote_viewer_serial.h"
@@ -147,6 +148,11 @@ void do_tick(uint32_t ticks);
 #else
   #define DEBUG_MAIN_PRINTLN(X) {}
 #endif
+
+// Helper function required by TimeLib to sync with the hardware RTC
+time_t getTeensy3Time() {
+  return Teensy3Clock.get();
+}
 
 #ifdef ENABLE_TAPTEMPO
   // todo: probably move this elsewhere?  maybe into the midihelpers library to be a 'default tapper'?
@@ -309,11 +315,13 @@ void setup() {
     dump_crashreport_log();
   #endif
 
-
   uint32_t start_millis = millis();
 
   Serial_printf(F("At start of setup(), free RAM is %u\n"), freeRam()); Serial_flush();
   
+  // Tell TimeLib to sync its software clock with the Teensy hardware RTC
+  setSyncProvider(getTeensy3Time);
+
   vlpp_set_arena(&vlpp_arena_obj);   // call BEFORE sl_setup_all() / menus / etc.
 
   conductor = new Conductor();
@@ -418,14 +426,6 @@ void setup() {
     debug_free_ram();
     //tft_print((char*)"Finished setting up saveloadlib!"); Serial.flush();
   #endif
-
-  /*
-  #ifdef ENABLE_SEQUENCER
-    tft_print((char*)"..Sequencer..\n");
-    init_sequence();
-    Debug_printf(F("after init_sequence(), free RAM is %u\n"), freeRam());
-  #endif
-  */
 
   #ifdef USE_UCLOCK
     tft_print((char*)"Initialising uClock..\n");
@@ -538,6 +538,14 @@ void setup() {
   tft_print("Setup (minus waiting 2.5 seconds for USB setup) took ");
   tft_print(String(millis()-start_millis-2500).c_str());
   tft_print("ms\n");
+
+  #ifdef ENABLE_SCREEN
+    char startup[20];
+    snprintf(startup, sizeof(startup), "Startup took %lums", (uint32_t)millis()-start_millis-2500);
+    messages_log_add(startup);
+
+    message_flash(startup, "Startup", GREEN);
+  #endif
 
   Serial_println("Finished setup()!");
 

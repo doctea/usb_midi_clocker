@@ -187,17 +187,40 @@ static bool service_session_recall() {
 // Foreground loop entry: open pages, apply recall, then serialize pending capture work.
 void service_session() {
     bool open_page = false;
+
     ATOMIC_BLOCK(ATOMIC_RESTORESTATE) {
         open_page = session_page_requested;
         session_page_requested = false;
     }
+
     #ifdef ENABLE_SCREEN
-        if (open_page && menu && menu->get_page_index_for_name("Session") >= 0)
-            menu->select_page_by_name("Session");
+        static int16_t previous_session_page_index = -1;
+        if (open_page && menu) {
+            const int16_t session_page_index = menu->get_page_index_for_name("Session");
+            if (session_page_index >= 0) {
+                if (
+                    session_page_index == menu->get_selected_page_index()
+                    && session_page_index == menu->get_opened_page_index()
+                    && previous_session_page_index >= 0
+                    && previous_session_page_index < menu->get_number_pages()
+                ) {
+                    // switch back to the previous page if the session page is currently selected and opened
+                    menu->open_page(previous_session_page_index);
+                    previous_session_page_index = -1;
+                } else {
+                    if (session_page_index != menu->get_selected_page_index()) {
+                        previous_session_page_index = menu->get_selected_page_index();
+                    }
+                    menu->open_page(session_page_index);
+                }
+            }
+        }
     #endif
+
     if (service_session_recall()) return;
     if (!session_controller.capture_pending()) return;
     if (!session_controller.service_capture()) return;
+
     const char* message = "Capture unavailable";
     switch (session_controller.last_result()) {
         case SessionController::Result::Ok: message = playing ? "Live clip captured" : "Clip captured"; break;
@@ -206,7 +229,13 @@ void service_session() {
         case SessionController::Result::Stale: message = "Capture cancelled: target changed"; break;
         default: break;
     }
-    session_report_status(message, session_controller.last_result() == SessionController::Result::Ok
-        || session_controller.last_result() == SessionController::Result::NoChanges);
+
+    session_report_status(
+        message, 
+        (
+            session_controller.last_result() == SessionController::Result::Ok
+            || session_controller.last_result() == SessionController::Result::NoChanges
+        )
+    );
 }
 #endif

@@ -4,6 +4,7 @@
 #include <ctype.h>
 
 #include <debug.h>
+#include <TimeLib.h>
 
 #include "project.h"
 #include "storage.h"
@@ -105,6 +106,48 @@ bool execute_command(const char *command_line) {
     if (strcmp(command, "notes") == 0) {
         execute_midi_note_debug_command(midi_matrix_manager, arg1, arg2);
         return true;
+    } else if (strcmp(command, "gate") == 0) {
+        int bank = atoi(arg1);
+        int gate = 0;
+        char state_text[16] = "";
+        if (sscanf(arg2, "%i %15s", &gate, state_text) != 2) {
+            Serial_println("Usage: gate <bank> <gate> <on|off|pulse>");
+            return true;
+        }
+        if (
+            gate_manager == nullptr
+            || bank < 0
+            || bank >= gate_manager->num_banks
+            || gate_manager->banks[bank] == nullptr
+            || gate < 0
+            || gate >= gate_manager->banks[bank]->num_gates
+        ) {
+            Serial_printf("Invalid gate bank/gate: bank=%i gate=%i\n", bank, gate);
+            return true;
+        }
+
+        bool state = false;
+        if (strcmp(state_text, "on") == 0 || strcmp(state_text, "1") == 0) {
+            state = true;
+        } else if (strcmp(state_text, "off") == 0 || strcmp(state_text, "0") == 0) {
+            state = false;
+        } else if (strcmp(state_text, "pulse") == 0) {
+            gate_manager->send_gate(bank, gate, true);
+            gate_manager->update();
+            delay(20);
+            gate_manager->send_gate(bank, gate, false);
+            gate_manager->update();
+            Serial_printf("Gate pulse: bank=%i gate=%i on=1 off=0\n", bank, gate);
+            return true;
+        } else {
+            Serial_println("Usage: gate <bank> <gate> <on|off|pulse>");
+            return true;
+        }
+
+        gate_manager->send_gate(bank, gate, state);
+        gate_manager->update();
+        Serial_printf("Gate set: bank=%i gate=%i state=%u\n", bank, gate, state ? 1 : 0);
+        return true;
     } else if (strcmp(command, "debug") == 0) {
         if (strcmp(arg1, "on") == 0) {
             pass_debug = true;
@@ -143,7 +186,7 @@ bool execute_command(const char *command_line) {
         reset_teensy(); // This is a Teensy-specific function to reset the device
         return true;
     } else if (strcmp(command, "FLASH") == 0) {
-        asm("bkpt #251"); // run bootloader
+        _reboot_Teensyduino_(); // run bootloader
         return true;
     } else if (strcmp(command, "free_ram") == 0) {
         debug_free_ram();
@@ -268,31 +311,73 @@ bool execute_command(const char *command_line) {
         }
         return true;
     } else if (strcmp(command, "setdebugbehaviour") == 0) {
-        if (arg1[0] == '\0' || arg2[0] == '\0') {
+        if (arg1[0] == '\0') {
             Serial_println("Usage: setdebugbehaviour <label> <on|off> (toggles debug output on/off)");
             return true;
         }
-        DeviceBehaviourUltimateBase* b = behaviour_manager->find_behaviour_for_label(arg1);
-        if (b == nullptr) {
-            Serial_printf("No behaviour found with label '%s'\n", arg1);
-            return true;
+
+        char label[64];
+        char debug_action[16];
+        snprintf(label, sizeof(label), "%s", arg1);
+        debug_action[0] = '\0';
+
+        if (arg2[0] != '\0') {
+            char *action = arg2 + strlen(arg2);
+            while (action > arg2 && isspace((unsigned char)action[-1])) {
+                --action;
+            }
+            *action = '\0';
+
+            char *space = action;
+            while (space > arg2 && !isspace((unsigned char)space[-1])) {
+                --space;
+            }
+
+            snprintf(debug_action, sizeof(debug_action), "%s", space);
+            if (space > arg2) {
+                char *label_remainder = arg2;
+                size_t label_remainder_length = static_cast<size_t>(space - label_remainder);
+                while (
+                    label_remainder_length > 0
+                    && isspace((unsigned char)label_remainder[label_remainder_length - 1])
+                ) {
+                    --label_remainder_length;
+                }
+
+                char remainder[64];
+                if (label_remainder_length >= sizeof(remainder)) {
+                    label_remainder_length = sizeof(remainder) - 1;
+                }
+                memcpy(remainder, label_remainder, label_remainder_length);
+                remainder[label_remainder_length] = '\0';
+
+                if (remainder[0] != '\0') {
+                    size_t label_length = strlen(label);
+                    if (label_length + 1 + label_remainder_length < sizeof(label)) {
+                        snprintf(label + label_length, sizeof(label) - label_length, " %s", remainder);
+                    }
+                }
+            }
         }
-        // set debug on/off for specified behaviour
-        if (arg2[0] == '\0') {
-            Serial_println("Usage: setdebugbehaviour <label> <on|off>");
-            return true;
-        }
+
         bool debug_value;
-        if (strcmp(arg2, "on") == 0) {
+        if (strcmp(debug_action, "on") == 0) {
             debug_value = true;
-        } else if (strcmp(arg2, "off") == 0) {
+        } else if (strcmp(debug_action, "off") == 0) {
             debug_value = false;
         } else {
             Serial_println("Usage: setdebugbehaviour <label> <on|off>");
             return true;
         }
+
+        DeviceBehaviourUltimateBase* b = behaviour_manager->find_behaviour_for_label(label);
+        if (b == nullptr) {
+            Serial_printf("No behaviour found with label '%s'\n", label);
+            return true;
+        }
+
         b->debug = debug_value;
-        Serial_printf("Set debug output for behaviour '%s' to %s\n", arg1, debug_value ? "enabled" : "disabled");
+        Serial_printf("Set debug output for behaviour '%s' to %s\n", label, debug_value ? "enabled" : "disabled");
         return true;
     } else if (strcmp(command, "list") == 0) {
         // list files and filesize on SD card in given project folder
@@ -640,6 +725,7 @@ bool execute_command(const char *command_line) {
         Serial_println("Build date: " __DATE__ " " __TIME__);
         Serial_println("Git commit: " COMMIT_INFO);
         Serial_println("Build env: " ENV_NAME);
+        Serial_printf("RTC datetime: %04i-%02i-%02i %02i:%02i:%02i\n", year(), month(), day(), hour(), minute(), second());
         return true;
 #if defined(USE_UCLOCK) && defined(UCLOCK_ENABLE_TRACE)
     } else if (strcmp(command, "uclocktrace") == 0) {
@@ -707,16 +793,6 @@ bool execute_command(const char *command_line) {
         Serial_println("  == info/status ==");
         Serial_println("    info - show build info");
         Serial_println("    free_ram - Check available RAM");
-        #if defined(ENABLE_CV_INPUT) || defined(ENABLE_CV_OUTPUT)
-            Serial_println("    i2cscan - Scan the whole I2C bus, annotating CV input/output addresses");
-            Serial_println("    i2creset - Reinitialise the I2C bus, re-send CV outputs and re-probe CV devices");
-        #endif
-        #ifdef ENABLE_CV_INPUT
-            Serial_println("    cvread [samples] [interval_ms] - Take fresh readings from every CV input (default 5 samples, 20ms)");
-        #endif
-        #ifdef ENABLE_CV_OUTPUT
-            Serial_println("    cvstrobe [passes] - Sweep each CV output between min and max voltage, then restore (default 5 passes)");
-        #endif
         Serial_println("    ping - Check if the device is responsive");
         Serial_println("    status - Get the current status of the device");
         Serial_println("    reset - Reset the device");
@@ -737,10 +813,22 @@ bool execute_command(const char *command_line) {
         Serial_println("    listbehaviours - List all behaviours with their labels and types");
         Serial_println("    playnote <behaviour_label> <note_number> - Send a Note On message for the given note number to the behaviour with the given label");
         Serial_println("    stopnote <behaviour_label> <note_number> - Send a Note Off message for the given note number to the behaviour with the given label");
-        Serial_println("    setdebug behaviour <behaviour_label> <on|off> - Enable or disable debug output for the behaviour with the given label");
-        Serial_printf("    dintest <1-%i|all> [channel] - Send note 60 + 24 clocks directly to DIN MIDI output(s), one port at a time\n", NUM_MIDI_OUTS);
+        Serial_println("    setdebugbehaviour <behaviour_label> <on|off> - Enable or disable debug output for the behaviour with the given label");
+        Serial_println("  == hardware testing commands ==");
+        #if defined(ENABLE_CV_INPUT) || defined(ENABLE_CV_OUTPUT)
+            Serial_println("    i2cscan - Scan the whole I2C bus, annotating CV input/output addresses");
+            Serial_println("    i2creset - Reinitialise the I2C bus, re-send CV outputs and re-probe CV devices");
+        #endif
+        #ifdef ENABLE_CV_INPUT
+            Serial_println("    cvread [samples] [interval_ms] - Take fresh readings from every CV input (default 5 samples, 20ms)");
+        #endif
+        #ifdef ENABLE_CV_OUTPUT
+            Serial_println("    cvstrobe [passes] - Sweep each CV output between min and max voltage, then restore (default 5 passes)");
+        #endif
+        Serial_println("    gate <bank> <gate> <on|off|pulse> - Directly exercise a gate bank output");
+        Serial_printf ("    dintest <1-%i|all> [channel] - Send note 60 + 24 clocks directly to DIN MIDI output(s), one port at a time\n", NUM_MIDI_OUTS);
         Serial_println("  == debug/crashlog commands ==");
-        Serial_printf("     debug on/off - Enable or disable debug output (currently %s)\n", pass_debug ? "on" : "off");
+        Serial_printf ("     debug on/off - Enable or disable debug output (currently %s)\n", pass_debug ? "on" : "off");
         Serial_println("    notes list|status|on [src|-1] [tgt|-1]|off|clear|dump|held [src|-1] [tgt|-1]|owner <label>");
         Serial_println("    crashlog - Dump the crash report log (if any)");
         Serial_println("    clearcrashlog - Clear the crash report log (if any)");

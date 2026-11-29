@@ -12,6 +12,9 @@ const sessionActions = fs.readFileSync(path.join(root, 'src/session_controller.c
     .match(/void request_session_capture\(bool overwrite\) \{[\s\S]*?(?=\nvoid service_session\()/)[0];
 const loadedStateAction = fs.readFileSync(path.join(root, 'src/session_controller.cpp'), 'utf8')
     .match(/void session_accept_loaded_state\(\) \{[\s\S]*?\n\}/)[0];
+const sessionNavigation = fs.readFileSync(path.join(root, 'src/session_controller.cpp'), 'utf8');
+const sessionPageRequest = sessionNavigation.match(/void request_session_page\(\) \{[\s\S]*?\n\}/)[0];
+const sessionService = sessionNavigation.match(/void service_session\(\) \{[\s\S]*?\n\}/)[0];
 const tickHandlerEntry = fs.readFileSync(path.join(root, 'src/main.cpp'), 'utf8')
     .match(/void do_tick\(uint32_t in_ticks\) \{[\s\S]*?(?=  static uint32_t last_processed_tick)/)[0];
 const seqlibSettings = fs.readFileSync(path.join(libraries, 'seqlib/include/outputs/SeqlibSaveableSettings.h'), 'utf8');
@@ -314,6 +317,7 @@ const menuFixture = `
 #include <algorithm>
 #define ENABLE_SCREEN
 #define ENABLE_SESSION
+#define ATOMIC_BLOCK(mode) if (true)
 #define MENU_PERF_PARTIAL_UPDATES 1
 #define IF_MENU_PERF_PARTIAL_UPDATES(...) __VA_ARGS__
 using std::max;
@@ -413,9 +417,23 @@ struct SubMenuItemBar : MenuItem {
 struct Menu {
     std::string page;
     std::vector<MenuItem*> items;
+    int selected_page_index = 0, opened_page_index = -1, selected_item_index = -1;
+    int before_quickjump_page_index = 2;
+    bool session_page_available = true;
     ~Menu() { for (auto* item : items) delete item; }
     void add_page(const char* label, uint16_t, bool, const char*) { page = label; }
     void add(MenuItem* item) { items.push_back(item); }
+    int get_page_index_for_name(const char* name) {
+        return session_page_available && strcmp(name, "Session") == 0 ? 1 : -1;
+    }
+    int get_selected_page_index() const { return selected_page_index; }
+    int get_opened_page_index() const { return opened_page_index; }
+    int get_number_pages() const { return 4; }
+    void open_page(unsigned int index) {
+        assert(index < static_cast<unsigned int>(get_number_pages()));
+        selected_page_index = opened_page_index = index;
+        selected_item_index = 0;
+    }
     MenuItem* find(const char* label) {
         for (auto* item : items) if (strcmp(item->label, label) == 0) return item;
         return nullptr;
@@ -427,6 +445,59 @@ SessionController session_controller(counted_alloc, std::free);
 void session_report_status(const char* message, bool) { last_message = message; }
 ${loadedStateAction}
 ${sessionActions}
+static volatile bool session_page_requested = false;
+${sessionPageRequest}
+${sessionService}
+static void session_navigation_checks() {
+    assert(menu->get_selected_page_index() == 0);
+    service_session();
+    assert(menu->opened_page_index == -1);
+    menu->selected_page_index = 1;
+    request_session_page();
+    service_session();
+    assert(menu->get_selected_page_index() == 1 && menu->opened_page_index == 1);
+    for (int previous_page : {0, 2, 3}) {
+        menu->open_page(previous_page);
+        request_session_page();
+        assert(menu->get_selected_page_index() == previous_page);
+        service_session();
+        assert(menu->get_selected_page_index() == 1 && menu->opened_page_index == 1);
+        assert(menu->selected_item_index == 0);
+        assert(menu->before_quickjump_page_index == 2);
+        request_session_page();
+        service_session();
+        assert(menu->get_selected_page_index() == previous_page);
+        assert(menu->before_quickjump_page_index == 2);
+    }
+    menu->open_page(0);
+    request_session_page();
+    service_session();
+    menu->opened_page_index = -1;
+    request_session_page();
+    service_session();
+    assert(menu->get_selected_page_index() == 1 && menu->opened_page_index == 1);
+    request_session_page();
+    service_session();
+    assert(menu->get_selected_page_index() == 0);
+    request_session_page();
+    service_session();
+    menu->open_page(2);
+    request_session_page();
+    service_session();
+    request_session_page();
+    service_session();
+    assert(menu->get_selected_page_index() == 2);
+    menu->session_page_available = false;
+    request_session_page();
+    service_session();
+    assert(menu->get_selected_page_index() == 2);
+    menu->session_page_available = true;
+    menu = nullptr;
+    request_session_page();
+    service_session();
+    menu = &test_menu;
+    assert(!session_page_requested);
+}
 uint32_t micros() { return 0; }
 static unsigned processed_ticks = 0;
 ${tickHandlerEntry}
@@ -449,6 +520,7 @@ int main() {
     assert(session_controller.add_target("second", "Second", &second));
     setup_menu_session();
     assert(menu->page == "Session");
+    session_navigation_checks();
     auto* grid = dynamic_cast<SessionGrid*>(menu->find("Scenes / Clips"));
     auto* target = dynamic_cast<SessionTargetControl*>(menu->find("Lane target"));
     auto* focus = dynamic_cast<SubMenuItemBar*>(menu->find("Focus"));
@@ -588,7 +660,7 @@ try {
     if (menuCompile.error || menuCompile.status !== 0) throw menuCompile.error || new Error('Session menu compilation failed');
     const menuRun = spawnSync(binary, [], { stdio: 'inherit' });
     if (menuRun.error || menuRun.status !== 0) throw menuRun.error || new Error('Session menu test failed');
-    console.log('Session model, production page/actions, live capture/recall/Stop, history and TFT bounds checks passed.');
+    console.log('Session model, page toggle/opening, production page/actions, live capture/recall/Stop, history and TFT bounds checks passed.');
 } finally {
     fs.rmSync(temporary, { recursive: true, force: true });
 }

@@ -6,10 +6,11 @@
 #include "mymenu/menu_behaviours.h"
 #include "menuitems_numbers.h"
 #include "submenuitem_bar.h"
-#include "menuitems_listviewer.h"
 #include "menuitems_lambda.h"
 
 #include "storage.h"
+
+#include <TimeLib.h>
 
 #ifdef ENABLE_GATES_MCP23S17
     #include "MCP23S17.h"
@@ -97,7 +98,7 @@ class DevicesDebugPanel : public MenuItem {
     virtual int display(Coord pos, bool selected, bool opened) override {
         // Implement the display logic for the DevicesDebugPanel here
         
-        unsigned long time = millis()/1000;
+        // unsigned long time = millis()/1000;
         tft->println("Devices:");
 
         tft->print("  USB host serial: ");
@@ -142,6 +143,8 @@ class DevicesDebugPanel : public MenuItem {
             }
         #endif
 
+        tft->println();
+
         return tft->getCursorY();
     }
 };
@@ -161,13 +164,28 @@ class StatusDebugPanel : public MenuItem {
 
         tft->printf("  Uptime: %02luh %02lum %02lus\n", time/60/60, (time/60)%60, (time)%60);
         tft->printf("  Tick:   %lu\n", ticks);
+        tft->printf("  RTC datetime: %04i-%02i-%02i %02i:%02i:%02i\n", year(), month(), day(), hour(), minute(), second());
 
         #ifdef ENABLE_PARAMETERS
+            // how many menus and modulation sources are available?
             tft->printf("  Parameters: %i   Mod sources: %i\n", 
                 parameter_manager->available_parameters->size(),
                 parameter_manager->available_inputs->size()
             );
         #endif
+
+        // How many behaviours?
+        tft->printf("  Behaviours: %i (total)\n", behaviour_manager->behaviours->size());
+        tft->printf("    Virtual: %i  \n", behaviour_manager->behaviours_virtual->size());
+        tft->printf("    MIDI-DIN: %i  MIDI-USB: %i\n", behaviour_manager->behaviours_serial->size(), behaviour_manager->behaviours_usb->size());
+        #ifdef ENABLE_USBSERIAL
+            tft->printf("    Serial-USB: %i\n", behaviour_manager->behaviours_usbserial->size());
+        #endif
+
+        // How many menu pages?
+        tft->printf("  Menu pages: %i\n", menu->pages->size());
+
+        tft->println();
 
         return tft->getCursorY(); 
     }

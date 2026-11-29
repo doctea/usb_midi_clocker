@@ -50,6 +50,8 @@ class VirtualBehaviour_SequencerGates : virtual public DeviceBehaviourUltimateBa
       return BehaviourType::virt;
     }
 
+    virtual bool allows_self_routing() override { return true; }
+
     virtual bool is_sequencer_enabled() {
         return this->sequencer_enabled;
     }
@@ -263,7 +265,7 @@ class VirtualBehaviour_SequencerGates : virtual public DeviceBehaviourUltimateBa
     };*/
 
     void initialise_note_to_gate_map() {
-        this->map_note_to_gate = (int8_t*)CALLOC_FUNC(sizeof(int8_t), MIDI_NUM_NOTES+1);
+        this->map_note_to_gate = (int8_t*)CALLOC_FUNC(MIDI_NUM_NOTES+1, sizeof(int8_t));
         //Serial.printf("initialise_note_to_gate_map starting with map_note_to_gate @%p - MIDI_NUM_NOTES is %i\n", this->map_note_to_gate, MIDI_NUM_NOTES);
         for (uint8_t i = 0 ; i < MIDI_NUM_NOTES ; i++) {
             //Serial.printf("initialise_note_to_gate_map setting map for element %i\n", i);
@@ -363,6 +365,26 @@ class VirtualBehaviour_SequencerGates : virtual public DeviceBehaviourUltimateBa
             }
         }
     }
+
+    // virtual void send_resolved_routed_note_on(uint8_t note, uint8_t velocity, uint8_t channel) override {
+    //     if (debug) {
+    //         Serial_printf(
+    //             "%s gate receive: type=resolved on note=%u vel=%u ch=%u\n",
+    //             get_label(), note, velocity, channel
+    //         );
+    //     }
+    //     sendNoteOn(note, velocity, channel);
+    // }
+
+    // virtual void send_resolved_routed_note_off(uint8_t note, uint8_t velocity, uint8_t channel) override {
+    //     if (debug) {
+    //         Serial_printf(
+    //             "%s gate receive: type=resolved off note=%u vel=%u ch=%u\n",
+    //             get_label(), note, velocity, channel
+    //         );
+    //     }
+    //     sendNoteOff(note, velocity, channel);
+    // }
 
     // internal sequencer-y stuff
 
