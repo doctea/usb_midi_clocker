@@ -34,8 +34,10 @@ Baseline and capture both work during playback. Each samples the target's saved
 settings in one foreground pass; they do not stop the clock, but settings that
 change during that brief pass may be sampled at slightly different instants.
 The baseline action visits only the selected lane's target. Capture stores only
-eligible state changes from that baseline, excluding lock flags and system
-settings. Assigning a lane after a tweak does not silently make that tweak its
+eligible state changes from that baseline across scene, project and snapshot
+settings, excluding lock flags and system settings. This includes Euclidean/Turing
+pattern pulses, rotation, duration, tie and other project-scoped performance fields.
+Assigning a lane after a tweak does not silently make that tweak its
 baseline. A `C` cell has captured
 content, `A` marks the active clip, and `!` means the saved target no longer
 matches the lane. Peek Entry/Part
@@ -57,38 +59,59 @@ is armed also cancels it. Play still pauses/resumes.
 On the Session tab with no learn request, **Track Select** focuses a lane, the
 **clip pads** focus cells, and **Bank Up/Down** switches between scenes 1-5 and
 6-10. Press **Record** to capture an empty cell while playing or paused.
-Overwriting and undoing still use the menu. Off the Session tab the usual APC40 mappings apply,
-including the recording flag when no learn is pending.
+Overwriting and undoing still use the menu.
 
-While paused, focus a captured cell and select **Playback > Launch Clip**.
+Off the Session tab, captured clip pads remain live: press a captured pad to launch
+it or press it again to stop that lane. Lane **S/Solo** and **Shift+S** toggle
+Solo/Muted and work as performance controls; the Activator and Clip-Stop buttons
+launch or stop the lane. Lane selection and quantize remain edit/focus features
+of the open Session tab. The APC **Session** transport button remains lit while
+the Session page is open.
+
+Lane, cell and bank selection changes flash the one-based lane/scene numbers and
+assigned target on screen. Held presses and unchanged selections do not repeat
+these messages. Capture, Launch and Stop queue acknowledgements update the status
+and history without occupying flash boxes; completions and errors flash for about
+one second, with errors shown in red.
+
+While playing or paused, focus a captured cell and select **Playback > Launch Clip**.
+Launch and Stop currently apply in the foreground, without clock quantization.
 Switching clips restores the outgoing clip's keys that the incoming clip does
 not set. **Playback > Stop Lane** restores the active clip's keys from the
 accepted baseline, regardless of the focused scene. Locks and unrelated keys
 are left alone. Recall that cannot prepare all its writes leaves the lane
 unchanged. Stop a lane before reassigning it or replacing its active capture.
 
-Clips are RAM-only. Quantized live launch, clip-pad launch/LED feedback,
-APCMini Session mode, and clip persistence are not implemented.
+Clips are RAM-only. Quantized live launch, APCMini Session mode, and clip
+persistence are not implemented. Assigned pattern colours are mapped onto lane
+and captured-pad LEDs. Queued launch and stop requests use the APC40 MkII native
+blink states instead of app-timed LED toggles.
+
+Serial diagnostics: `session status` prints targets, lane modes, active scenes,
+baselines, capture/recall queues and led colours. `session focus <scene> <lane>`,
+`session lane <lane> <normal|solo|mute>`, `session quantize <none|8|4|2|1|1/4|1/8|1/16>`,
+`session capture [scene lane]`, `session launch [scene lane]`, and
+`session stop [lane]` set or queue state for hardware/debug inspection.
 Legacy Snapshot/arranger actions remain separate and their existing live-load
-timing limitations are not fixed by this slice. Successful paused Snapshot
-recall refreshes the baseline and clears active clip markers; live recall
-invalidates the baseline until it is rebuilt. Use **Accept Lane Baseline** with
-no active clips to refresh the selected lane's reference.
+timing limitations are not fixed by this slice. Successful Scene/Snapshot loads
+refresh the baseline and clear active clip markers. Use **Accept Lane Baseline**
+with no active clips to refresh the selected lane's reference.
 
 Focused checks: `node test/session_host_test.js` and
 `node test/apc40mkii_host_test.js --session`. For device validation, build the
 usual `pcb_studio`/`pcb_go` environment, open Session and assign a lane. Accept
 its baseline while playing, then capture clip A with a pattern tweak, restore
-that setting manually, and capture clip B with a different tweak. Pause and launch A, then
+that setting manually, and capture clip B with a different tweak. Launch A, then
 B, and check that A's setting returns to baseline. Stop the lane and check that
-B's setting returns too. Confirm capture works during playback; Launch and Stop
-remain paused-only pending clock-boundary validation.
+B's setting returns too. Check capture, Launch and Stop both playing and paused,
+and verify the selection and result flashes. Menu recall is not yet quantized.
 
 ### Next implementation steps
 
-1. **Quantized launch while playing.** Hand prepared work to a defined clock
-  boundary. Measure MIDI clock, note ordering and shuffle on hardware before
-  enabling live launch; no file I/O, parsing or allocation at the boundary.
+1. **Quantized launch while playing.** Use existing clock-boundary events to
+  request foreground launches without skipping ticks. Measure MIDI clock, note
+  ordering, shuffle and late application on hardware. Keep file I/O, parsing
+  and allocation out of interrupt callbacks.
 2. **Launch controls and feedback.** Map pads and scene launch gestures, add
   queued/playing/empty feedback and lane Stop, then bring up APCMini on the
   same Session actions. Keep the menu as a complete fallback.

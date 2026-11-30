@@ -13,6 +13,8 @@ const sessionActions = fs.readFileSync(path.join(root, 'src/session_controller.c
 const loadedStateAction = fs.readFileSync(path.join(root, 'src/session_controller.cpp'), 'utf8')
     .match(/void session_accept_loaded_state\(\) \{[\s\S]*?\n\}/)[0];
 const sessionNavigation = fs.readFileSync(path.join(root, 'src/session_controller.cpp'), 'utf8');
+const sessionStatus = sessionNavigation.match(/void session_report_status\([^]*?\n\}/)[0];
+const sessionFocus = sessionNavigation.match(/void session_report_focus\([^]*?\n\}/)[0];
 const sessionPageRequest = sessionNavigation.match(/void request_session_page\(\) \{[\s\S]*?\n\}/)[0];
 const sessionService = sessionNavigation.match(/void service_session\(\) \{[\s\S]*?\n\}/)[0];
 const tickHandlerEntry = fs.readFileSync(path.join(root, 'src/main.cpp'), 'utf8')
@@ -269,6 +271,7 @@ int main() {
     output.locked = output.system = 1;
     assert(session.request_capture(0, 0) == SessionController::Result::Ok);
     assert(session.service_capture() && session.last_result() == SessionController::Result::Ok);
+    assert(SessionController::capture_scope & SL_SCOPE_PROJECT);
     assert(session.cell(0, 0)->changes->size() == 2);
     const char* first_line = session.clip_line(0, 0, 0);
     const char* second_line = session.clip_line(0, 0, 1);
@@ -362,6 +365,24 @@ struct Display {
 } display;
 static std::string last_message;
 static void menu_set_last_message(const char* text, uint16_t) { last_message = text; }
+constexpr uint32_t DEFAULT_FLASH_MESSAGE_MS = 1000;
+struct FlashMessage {
+    std::string text, source;
+    uint16_t colour;
+    uint32_t duration;
+};
+static std::vector<FlashMessage> flash_messages;
+static void message_flash(const char* text, const char* source, uint16_t colour, uint32_t duration) {
+    last_message = text;
+    flash_messages.push_back({text, source, colour, duration});
+}
+struct page_t { const char* title; };
+struct MenuJumpLink {
+    page_t* page = nullptr;
+    MenuJumpLink() = default;
+    explicit MenuJumpLink(page_t* page) : page(page) {}
+};
+static page_t first_target_page{"First page"};
 struct MenuItem {
     const char* label;
     Display* tft = &::display;
@@ -376,6 +397,7 @@ struct MenuItem {
     virtual bool button_select() { return false; }
     virtual bool button_back() { return false; }
     virtual void on_hidden() {}
+    virtual MenuJumpLink get_jump_link(bool) { return MenuJumpLink(); }
 };
 template<class Value> struct LambdaNumberControl : MenuItem {
     std::function<void(Value)> setter;
@@ -442,7 +464,8 @@ struct Menu {
 Menu* menu = &test_menu;
 static bool playing = false;
 SessionController session_controller(counted_alloc, std::free);
-void session_report_status(const char* message, bool) { last_message = message; }
+${sessionStatus}
+${sessionFocus}
 ${loadedStateAction}
 ${sessionActions}
 static volatile bool session_page_requested = false;
@@ -516,11 +539,16 @@ int main() {
     Host first, second;
     assert(session_controller.add_target("first", "First long target label with details", &first,
         [](void* host) { return static_cast<Host*>(host)->locked != 0; }, &first,
-        [](void* host, bool value) { static_cast<Host*>(host)->locked = value; }));
+        [](void* host, bool value) { static_cast<Host*>(host)->locked = value; }, 0,
+        [](void*) { return &first_target_page; }));
     assert(session_controller.add_target("second", "Second", &second));
     setup_menu_session();
     assert(menu->page == "Session");
     session_navigation_checks();
+    session_report_focus(false);
+    assert(flash_messages.back().text == "Lane 1\\nUnassigned");
+    assert(flash_messages.back().source == "Session" && flash_messages.back().duration == 1000);
+    assert(flash_messages.back().colour == GREEN);
     auto* grid = dynamic_cast<SessionGrid*>(menu->find("Scenes / Clips"));
     auto* target = dynamic_cast<SessionTargetControl*>(menu->find("Lane target"));
     auto* focus = dynamic_cast<SubMenuItemBar*>(menu->find("Focus"));
@@ -558,9 +586,13 @@ int main() {
     assert(!grid->check_needs_redraw_custom(false, false));
     capture->callback();
     assert(!session_controller.capture_pending() && last_message == "Target / baseline unavailable");
+    assert(flash_messages.back().duration == 1000 && flash_messages.back().colour == RED);
     assert(target->action_opened());
     assert(std::strcmp(target->getFormattedInternalValue(), "Pick: Unassigned") == 0);
+    assert(!target->get_jump_link(false).page && !target->get_jump_link(true).page);   // unassigned: no Go to
     target->internal_value = 0;
+    assert(target->get_jump_link(true).page == &first_target_page);                   // candidate's page
+    assert(!target->get_jump_link(false).page);
     assert(!session_controller.lane_target(0));
     assert(std::strcmp(target->getFormattedValue(), "Unassigned") == 0);
     assert(std::strncmp(target->getFormattedInternalValue(), "Pick: First long", 16) == 0);
@@ -569,6 +601,12 @@ int main() {
     target->internal_value = 0;
     assert(target->button_select());
     assert(session_controller.lane_target(0));
+    assert(target->get_jump_link(false).page == &first_target_page);                  // current target's page
+    target->internal_value = 1;
+    assert(!target->get_jump_link(true).page);                                        // no page registered
+    target->internal_value = 0;
+    session_report_focus(true);
+    assert(flash_messages.back().text == "Scene 1 / Lane 1\\nFirst long target label with details");
     assert(std::strncmp(target->getFormattedValue(), "First long target", 17) == 0);
     assert(std::strncmp(target->getFormattedInternalValue(), "Pick: First long", 16) == 0);
     playing = true;
@@ -588,9 +626,12 @@ int main() {
     first.value = 9;
     capture->callback();
     assert(session_controller.capture_pending() && last_message == "Live capture queued");
+    assert(flash_messages.back().duration == 0);
     const int before = allocations;
     assert(allocations == before);
-    assert(session_controller.service_capture());
+    service_session();
+    assert(!session_controller.capture_pending() && last_message == "Live clip captured");
+    assert(flash_messages.back().duration == 1000 && flash_messages.back().colour == GREEN);
     playing = false;
     assert(session_controller.cell_available(9, 0));
     request_session_capture(false);
@@ -604,12 +645,15 @@ int main() {
     first.tick_check = tick_during_write;
     launch->callback();
     assert(session_controller.recall_pending() && first.value == 1 && last_message == "Launch queued");
+    assert(flash_messages.back().duration == 0);
     fail_allocations = true;
     assert(service_session_recall() && first.value == 1);
     assert(last_message == "Recall failed: setting / memory");
+    assert(flash_messages.back().duration == 1000 && flash_messages.back().colour == RED);
     fail_allocations = false;
     launch->callback();
     assert(service_session_recall() && first.value == 9 && last_message == "Clip active");
+    assert(flash_messages.back().duration == 1000 && flash_messages.back().colour == GREEN);
     assert(first.tick_observed);
     accept_baseline->callback();
     assert(last_message == "Stop active lanes first");
@@ -631,7 +675,9 @@ int main() {
     scene->set_current_value(6);
     first.tick_observed = false;
     stop->callback();
+    assert(last_message == "Stop queued" && flash_messages.back().duration == 0);
     assert(service_session_recall() && first.value == 1 && first.locked == 1 && last_message == "Lane stopped");
+    assert(flash_messages.back().duration == 1000 && flash_messages.back().colour == GREEN);
     assert(playing && first.tick_observed);
     undo->callback();
     assert(!session_controller.cell(9, 0)->changes && last_message == "Capture undone");
@@ -660,7 +706,7 @@ try {
     if (menuCompile.error || menuCompile.status !== 0) throw menuCompile.error || new Error('Session menu compilation failed');
     const menuRun = spawnSync(binary, [], { stdio: 'inherit' });
     if (menuRun.error || menuRun.status !== 0) throw menuRun.error || new Error('Session menu test failed');
-    console.log('Session model, page toggle/opening, production page/actions, live capture/recall/Stop, history and TFT bounds checks passed.');
+    console.log('Session model, flash feedback, page toggle/opening, live capture/recall/Stop, history and TFT bounds checks passed.');
 } finally {
     fs.rmSync(temporary, { recursive: true, force: true });
 }

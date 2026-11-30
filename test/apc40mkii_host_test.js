@@ -40,6 +40,8 @@ const transport = withoutIncludes(path.join(root, 'src/behaviours/behaviour_apc4
 const sessionSource = fs.readFileSync(path.join(root, 'src/session_controller.cpp'), 'utf8');
 const setupSessionLearn = sessionSource.match(/static void setup_session_learn\(\) \{[\s\S]*?\n\}/)[0];
 const captureRequest = sessionSource.match(/void request_session_capture\(bool overwrite\) \{[\s\S]*?\n\}/)[0];
+const recallRequest = sessionSource.match(/void request_session_recall\(bool stop\) \{[\s\S]*?\n\}/)[0];
+const sessionFocus = sessionSource.match(/void session_report_focus\([^]*?\n\}/)[0];
 const source = `
 #include <algorithm>
 #include <cassert>
@@ -319,7 +321,14 @@ uint16_t sl_seg_pool_used = 0, sl_label_pool_used = 0;
 SessionController session_controller;
 ${setupSessionLearn}
 static const char* session_learn_message = "";
-void session_report_status(const char* message, bool) { session_learn_message = message; }
+static std::string session_message;
+static unsigned session_flash_count = 0;
+void session_report_status(const char* message, bool, bool flash) {
+    session_message = message;
+    session_learn_message = session_message.c_str();
+    if (flash) ++session_flash_count;
+}
+${sessionFocus}
 #endif
 static float bpm = 120.0f;
 static uint32_t now = 0;
@@ -330,6 +339,7 @@ TransportState transport_state;
 static bool playing = false;
 #ifdef ENABLE_SESSION
 ${captureRequest}
+${recallRequest}
 #endif
 static unsigned stop_calls = 0;
 static unsigned continue_calls = 0;
@@ -349,6 +359,13 @@ static bool close_to(float actual, float expected) {
 }
 static bool sent_cc(const MIDIDeviceBase &device, uint8_t number, uint8_t value, uint8_t channel = 1) {
     const std::vector<uint8_t> expected = {static_cast<uint8_t>(0xB0 | (channel - 1)), number, value};
+    return std::find(device.sent.begin(), device.sent.end(), expected) != device.sent.end();
+}
+static bool sent_led(const MIDIDeviceBase &device, uint8_t number, uint8_t channel, uint8_t value) {
+    const uint8_t status = value == 0
+        ? static_cast<uint8_t>(0x80 | channel)
+        : static_cast<uint8_t>(0x90 | channel);
+    const std::vector<uint8_t> expected = {status, number, value};
     return std::find(device.sent.begin(), device.sent.end(), expected) != device.sent.end();
 }
 static bool sent_button(const MIDIDeviceBase &device, uint8_t number, bool active) {
@@ -416,7 +433,6 @@ static void test_session_transport() {
     device.sent.clear();
     now += 250;
     behaviour.loop(0);
-    assert(device.sent.empty());
     behaviour.disconnect_device();
     behaviour.device = &device;
     behaviour.init();
@@ -497,31 +513,107 @@ static void test_session_transport() {
     behaviour.receive_note_on(1, record, 127);
     assert(behaviour.get_record_enabled());
     assert(session_controller.focus(4, 0));
+    const unsigned flashes_before_focus = session_flash_count;
     behaviour.receive_note_on(5, select, 127);
     assert(session_controller.selected_lane() == 0);
+    assert(session_flash_count == flashes_before_focus);
     behaviour.receive_note_off(5, select, 0);
     session_tab_selected = true;
+    assert(session_controller.quantize_mode() == SessionController::QuantizeMode::OneBar);
+    const auto lane_select = APC40MKII::tracks::BUTTON_SELECTOR;
+    behaviour.receive_note_on(1, lane_select, 127);
+    assert(session_controller.selected_lane() == 0);
+    device.sent.clear();
+    behaviour.loop(0);
+    assert(sent_led(device, lane_select, 0, 1));
+    behaviour.receive_note_off(1, lane_select, 0);
+    behaviour.receive_note_on(2, lane_select, 127);
+    assert(session_controller.selected_lane() == 1);
+    device.sent.clear();
+    behaviour.loop(0);
+    assert(sent_led(device, lane_select, 1, 1));
+    behaviour.receive_note_off(2, lane_select, 0);
+    behaviour.receive_note_on(1, lane_select, 127);
+    assert(session_controller.selected_lane() == 0);
+    behaviour.receive_note_off(1, lane_select, 0);
+    for (uint8_t index = 0; index < 8; ++index) {
+        const uint8_t note = APC40MKII::device::NOTE_BUTTON_1 + index;
+        device.sent.clear();
+        behaviour.receive_note_on(1, note, 127);
+        assert(session_controller.quantize_mode() == static_cast<SessionController::QuantizeMode>(index));
+        assert(std::strcmp(session_learn_message, SessionController::quantize_label(
+            static_cast<SessionController::QuantizeMode>(index))) == 0);
+        assert(sent_led(device, note, 1, 1));
+        behaviour.receive_note_off(1, note, 0);
+        behaviour.receive_note_on(1, note, 127);
+        assert(session_controller.quantize_mode() == static_cast<SessionController::QuantizeMode>(index));
+        behaviour.receive_note_off(1, note, 0);
+    }
+    device.sent.clear();
+    behaviour.loop(0);
+    assert(sent_led(device, APC40MKII::tracks::BUTTON_SELECTOR, 0, 1));
+    assert(sent_led(device, APC40MKII::tracks::BUTTON_SOLO, 7, 0));
+    const unsigned solo_flash_count = session_flash_count;
+    behaviour.receive_note_on(8, APC40MKII::tracks::BUTTON_SOLO, 127);
+    assert(session_controller.lane_mode(7) == SessionController::LaneMode::Solo);
+    assert(sent_led(device, APC40MKII::tracks::BUTTON_SOLO, 7, 1));
+    assert(session_flash_count == solo_flash_count + 1);
+    behaviour.receive_note_on(8, APC40MKII::tracks::BUTTON_SOLO, 127);
+    assert(session_flash_count == solo_flash_count + 1);
+    behaviour.receive_note_off(8, APC40MKII::tracks::BUTTON_SOLO, 0);
+    behaviour.receive_note_on(1, NOTE_BUTTON_SHIFT, 127);
+    behaviour.receive_note_on(8, APC40MKII::tracks::BUTTON_SOLO, 127);
+    assert(session_controller.lane_mode(7) == SessionController::LaneMode::Muted);
+    assert(sent_led(device, APC40MKII::tracks::BUTTON_SOLO, 7, 2));
+    behaviour.receive_note_off(8, APC40MKII::tracks::BUTTON_SOLO, 0);
+    behaviour.receive_note_off(1, NOTE_BUTTON_SHIFT, 0);
+    behaviour.receive_note_on(1, APC40MKII::tracks::BUTTON_ACTIVATOR, 127);
+    assert(!session_controller.recall_pending());
+    behaviour.receive_note_off(1, APC40MKII::tracks::BUTTON_ACTIVATOR, 0);
+    behaviour.receive_note_on(1, APC40MKII::scene::BUTTON_CLIP_STOP, 127);
+    assert(!session_controller.recall_pending());
+    behaviour.receive_note_off(1, APC40MKII::scene::BUTTON_CLIP_STOP, 0);
+    device.sent.clear();
+    session_tab_selected = false;
+    behaviour.receive_note_on(1, APC40MKII::scene::CLIP_LAUNCH_5_1, 127);
+    assert(session_controller.recall_pending() == false);
+    behaviour.receive_note_off(1, APC40MKII::scene::CLIP_LAUNCH_5_1, 0);
+    session_tab_selected = true;
+    const unsigned flashes_before_focus_after_quantize = session_flash_count;
     assert(manager.start_midi_learn(&target, 0));
     behaviour.receive_note_on(5, select, 127);
     assert(session_controller.selected_lane() == 0);
+    assert(session_flash_count == flashes_before_focus_after_quantize);
     behaviour.receive_note_off(5, select, 0);
     manager.stop_midi_learn();
     behaviour.receive_note_on(5, select, 127);
     assert(session_controller.selected_scene() == 4 && session_controller.selected_lane() == 4);
+    assert(session_flash_count == flashes_before_focus_after_quantize + 1);
+    assert(session_message == "Lane 5\\nUnassigned");
+    behaviour.receive_note_on(5, select, 127);
+    assert(session_flash_count == flashes_before_focus_after_quantize + 1);
     behaviour.receive_note_off(5, select, 0);
+    behaviour.receive_note_on(5, select, 127);
+    behaviour.receive_note_off(5, select, 0);
+    assert(session_flash_count == flashes_before_focus_after_quantize + 1);
     const auto top_right = APC40MKII::scene::CLIP_LAUNCH_1_8;
     const auto bottom_left = APC40MKII::scene::CLIP_LAUNCH_5_1;
     const auto bank_down = APC40MKII::device::NOTE_BUTTON_BANK_SELECT_DOWN;
     const auto bank_up = APC40MKII::device::NOTE_BUTTON_BANK_SELECT_UP;
     behaviour.receive_note_on(1, top_right, 127);
     assert(session_controller.selected_scene() == 0 && session_controller.selected_lane() == 7);
+    assert(session_flash_count == flashes_before_focus_after_quantize + 2);
+    assert(session_message == "Scene 1 / Lane 8\\nTest Behaviour");
     behaviour.receive_note_on(1, bank_down, 127);
     assert(session_controller.selected_scene() == 5 && session_controller.selected_lane() == 7);
+    assert(session_flash_count == flashes_before_focus_after_quantize + 3);
+    assert(session_message == "Scene 6 / Lane 8\\nTest Behaviour");
     behaviour.receive_note_on(1, bottom_left, 127);
     assert(session_controller.selected_scene() == 9 && session_controller.selected_lane() == 0);
     behaviour.receive_note_off(1, bottom_left, 0);
     behaviour.receive_note_on(1, top_right, 127);
     assert(session_controller.selected_scene() == 9);
+    assert(session_flash_count == flashes_before_focus_after_quantize + 4);
     behaviour.receive_note_on(1, top_right, 0);
     behaviour.receive_note_on(1, top_right, 127);
     assert(session_controller.selected_scene() == 5 && session_controller.selected_lane() == 7);
@@ -530,6 +622,10 @@ static void test_session_transport() {
     behaviour.receive_note_on(1, bank_up, 127);
     behaviour.receive_note_off(1, bank_up, 0);
     assert(session_controller.selected_scene() == 0 && session_controller.selected_lane() == 7);
+    const unsigned flashes_at_first_bank = session_flash_count;
+    behaviour.receive_note_on(1, bank_up, 127);
+    behaviour.receive_note_off(1, bank_up, 0);
+    assert(session_flash_count == flashes_at_first_bank);
     assert(arranger->pending_phrase_section == -1 && !session_controller.capture_pending());
     assert(session_controller.accept_baseline());
     behaviour.receive_note_off(1, record, 0);
@@ -537,6 +633,7 @@ static void test_session_transport() {
     behaviour.receive_note_on(1, record, 127);
     assert(std::strcmp(session_learn_message, "Live capture queued") == 0);
     assert(session_controller.capture_pending());
+    assert(session_flash_count == flashes_at_first_bank);
     behaviour.receive_note_off(1, record, 0);
     assert(session_controller.service_capture());
     assert(session_controller.last_result() == SessionController::Result::NoChanges);
@@ -553,7 +650,7 @@ static void test_session_transport() {
 int main() {
     #ifdef APC40_TEST_SESSION_ONLY
         test_session_transport();
-        std::cout << "Session navigation, RECORD learn, hold, blink and reconnect checks passed\\n";
+        std::cout << "Session focus flashes, navigation, RECORD learn, hold, blink and reconnect checks passed\\n";
         return 0;
     #endif
     #ifndef APC40_TEST_SCENE_ONLY

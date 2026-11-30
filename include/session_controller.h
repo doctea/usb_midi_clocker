@@ -2,6 +2,8 @@
 
 #include "saveloadlib.h"
 
+struct page_t;  // mymenu page; only passed through, so this header stays display-free
+
 // Owns lane assignments and the RAM-only Scene/Clip state for the Session page.
 // The controller queues small requests; foreground code performs tree reads and writes.
 class SessionController {
@@ -11,7 +13,7 @@ public:
     static constexpr uint8_t target_capacity = 32;
     static constexpr uint8_t unassigned = 255;
     static constexpr uint8_t history_capacity = 8;
-    static constexpr sl_scope_t capture_scope = SL_SCOPE_SCENE | SL_SCOPE_SNAPSHOT;
+    static constexpr sl_scope_t capture_scope = SL_SCOPE_SCENE | SL_SCOPE_PROJECT | SL_SCOPE_SNAPSHOT;
 
     // Stable app-level description of one saveable settings subtree.
     struct Target {
@@ -21,12 +23,21 @@ public:
         bool (*is_locked)(void*) = nullptr;
         void (*set_locked)(void*, bool) = nullptr;
         void* context = nullptr;
+        uint16_t led_colour = 0;
+        page_t* (*menu_page)(void*) = nullptr;     // the target's own page, for "Go to" (menu_jump.h)
+    };
+
+    enum class LaneMode : uint8_t {
+        Normal,
+        Solo,
+        Muted
     };
 
     // Lane assignment and the Clip currently applied to that lane.
     struct Lane {
         uint8_t target = unassigned;
         uint8_t active_scene = unassigned;
+        LaneMode mode = LaneMode::Normal;
     };
 
     // One Scene/lane cell contains a diff, never a copy of the whole target.
@@ -37,6 +48,17 @@ public:
 
     enum class Result : uint8_t {
         Ok, Invalid, Overlap, Unavailable, Busy, Occupied, NoChanges, ResourceFailure, Stale
+    };
+
+    enum class QuantizeMode : uint8_t {
+        None,
+        EightBars,
+        FourBars,
+        TwoBars,
+        OneBar,
+        Quarter,
+        Eighth,
+        Sixteenth
     };
 
 private:
@@ -72,6 +94,7 @@ private:
     bool baseline_ready_ = false;
     bool baseline_valid_[target_capacity] = {};
     Result last_result_ = Result::Unavailable;
+    QuantizeMode quantize_mode_ = QuantizeMode::OneBar;
     uint32_t revision_ = 0;
 
     SL_SnapshotSet* make_changeset() {
@@ -166,6 +189,29 @@ public:
     uint8_t selected_scene() const { return scene_; }
     uint8_t selected_lane() const { return lane_; }
     uint32_t revision() const { return revision_; }
+    QuantizeMode quantize_mode() const { return quantize_mode_; }
+    bool set_quantize_mode(QuantizeMode mode) {
+        if (static_cast<uint8_t>(mode) > static_cast<uint8_t>(QuantizeMode::Sixteenth))
+            return false;
+        if (quantize_mode_ != mode) {
+            quantize_mode_ = mode;
+            ++revision_;
+        }
+        return true;
+    }
+    static const char* quantize_label(QuantizeMode mode) {
+        switch (mode) {
+            case QuantizeMode::None: return "Quantize: NONE";
+            case QuantizeMode::EightBars: return "Quantize: 8 bars";
+            case QuantizeMode::FourBars: return "Quantize: 4 bars";
+            case QuantizeMode::TwoBars: return "Quantize: 2 bars";
+            case QuantizeMode::OneBar: return "Quantize: 1 bar";
+            case QuantizeMode::Quarter: return "Quantize: 1/4";
+            case QuantizeMode::Eighth: return "Quantize: 1/8";
+            case QuantizeMode::Sixteenth: return "Quantize: 1/16";
+            default: return "Quantize: NONE";
+        }
+    }
     bool baseline_ready() const { return baseline_ready_; }
     bool lane_baseline_ready(uint8_t lane) const {
         return 
@@ -176,8 +222,38 @@ public:
     bool capture_pending() const { return capture_pending_; }
     bool recall_pending() const { return recall_lane_ != unassigned; }
     bool stop_pending() const { return recall_pending() && recall_scene_ == unassigned; }
+    uint8_t queued_scene() const { return recall_pending() ? recall_scene_ : unassigned; }
+    uint8_t queued_lane() const { return recall_pending() ? recall_lane_ : unassigned; }
     uint8_t active_scene(uint8_t lane) const {
         return lane < lane_count ? lanes_[lane].active_scene : unassigned;
+    }
+    LaneMode lane_mode(uint8_t lane) const {
+        return lane < lane_count ? lanes_[lane].mode : LaneMode::Normal;
+    }
+    bool set_lane_mode(uint8_t lane, LaneMode mode) {
+        if (lane >= lane_count)
+            return false;
+        if (lanes_[lane].mode == mode)
+            return true;
+        lanes_[lane].mode = mode;
+        ++revision_;
+        return true;
+    }
+    bool lane_solo_active() const {
+        for (const Lane& lane : lanes_) {
+            if (lane.mode == LaneMode::Solo)
+                return true;
+        }
+        return false;
+    }
+    bool lane_available(uint8_t lane) const {
+        return lane < lane_count
+            && lanes_[lane].target < target_count_
+            && lanes_[lane].mode != LaneMode::Muted;
+    }
+    bool lane_launch_available(uint8_t lane) const {
+        if (!lane_available(lane)) return false;
+        return !lane_solo_active() || lanes_[lane].mode == LaneMode::Solo;
     }
     bool has_active_clips() const {
         for (const Lane& lane : lanes_)
@@ -223,6 +299,11 @@ public:
 
     const Target* target(uint8_t index) const {
         return index < target_count_ ? &targets_[index] : nullptr;
+    }
+
+    uint16_t lane_led_colour(uint8_t lane) const {
+        const Target* selected = lane_target(lane);
+        return selected ? selected->led_colour : 0;
     }
 
     const Target* lane_target(uint8_t lane) const {
@@ -283,9 +364,17 @@ public:
         return selected && selected->is_locked && selected->is_locked(selected->context);
     }
 
-    bool add_target(const char* id, const char* label, ISaveableSettingHost* host,
-            bool (*is_locked)(void*) = nullptr, void* context = nullptr,
-            void (*set_locked)(void*, bool) = nullptr) {
+    // Adds a new target to the session controller with optional locking and menu page callbacks. Returns true if successful.
+    bool add_target(
+        const char* id, 
+        const char* label, 
+        ISaveableSettingHost* host,
+        bool (*is_locked)(void*) = nullptr, 
+        void* context = nullptr,
+        void (*set_locked)(void*, bool) = nullptr, 
+        uint16_t led_colour = 0,
+        page_t* (*menu_page)(void*) = nullptr
+    ) {
         if (!id || !*id || !label || !*label || !host || strlen(id) >= sizeof(Target::id)
                 || strlen(label) >= sizeof(Target::label)) return false;
         for (uint8_t index = 0; index < target_count_; ++index) {
@@ -302,6 +391,8 @@ public:
         added.is_locked = is_locked;
         added.set_locked = set_locked;
         added.context = context;
+        added.led_colour = led_colour;
+        added.menu_page = menu_page;
         baseline_ready_ = false;
         clear_recall_state();
         ++revision_;
@@ -351,12 +442,18 @@ public:
                 destroy_changeset(cell.changes);
                 cell.target = unassigned;
             }
-        for (CaptureHistory& history : history_) destroy_changeset(history.previous.changes);
+        for (CaptureHistory& history : history_) {
+            destroy_changeset(history.previous.changes);
+        }
         history_next_ = history_size_ = 0;
         for (SL_SnapshotSet*& baseline : baselines_) destroy_changeset(baseline);
         memset(baseline_valid_, 0, sizeof(baseline_valid_));
-        for (Lane& lane : lanes_) lane.target = unassigned;
+        for (Lane& lane : lanes_) {
+            lane.target = unassigned;
+            lane.mode = LaneMode::Normal;
+        }
         scene_ = lane_ = 0;
+        quantize_mode_ = QuantizeMode::OneBar;
         last_result_ = Result::Unavailable;
         ++revision_;
     }
@@ -570,6 +667,7 @@ void session_accept_loaded_state();
 void service_session();
 void request_session_page();
 bool session_page_selected();
-void session_report_status(const char* message, bool success);
+void session_report_status(const char* message, bool success, bool flash = true);
+void session_report_focus(bool include_scene);
 void request_session_capture(bool overwrite);
 void request_session_recall(bool stop);

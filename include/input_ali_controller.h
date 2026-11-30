@@ -19,6 +19,7 @@
 
 #ifdef ENABLE_CONTROLLER_KEYBOARD
     #include "USBHost_t36.h"
+    #include "menu_button_hold.h"
 
     #ifdef ENABLE_SCREEN
         void toggle_autoadvance(bool on = false);
@@ -43,6 +44,11 @@
     #define KEYD_ESC       27
     #define KEYD_HASH      92
     #define KEYD_BACKSPACE 127
+
+    // Queue codes for menu-panel gestures, so press/release reach the menu in order.
+    // A release is queued as (key | KEY_RELEASED_FLAG); Back's long press as KEYD_MENU_BACK_LONG.
+    #define KEY_RELEASED_FLAG    0x40000
+    #define KEYD_MENU_BACK_LONG  0x40001
 
     #define MOD_LCTRL      1
     #define MOD_LSHIFT     2
@@ -106,43 +112,67 @@
     volatile bool held = false;
     uint32_t last_retriggered = 0;  
 
-    uint32_t back_held_at = 0;
+    // Back (C4) behaves like the panel's Back button: short press acts on release, a long
+    // press (QuickJump) fires once while held.  The knob click is the encoder push: its
+    // press and release are both delivered so hold+turn gestures work.
+    MenuBackHoldTracker ali_back;
+    bool ali_push_down[2] = {};     // [0] small knob click, [1] big knob click
 
     constexpr uint32_t ALI_BUTTON_DEBOUNCE_MILLIS = 30;
 
-    bool ali_button_press_is_bounce(int key, uint32_t now) {
-        int index;
-        if (key >= KEYPAD_A_1 && key <= KEYPAD_C_4 && key != KEYPAD_C_1) {
-            index = key - KEYPAD_A_1;
-        } else if (key == KNOB_SMALL_2_CLICK) {
-            index = 12;
-        } else if (key == KNOB_BIG_CLICK) {
-            index = 13;
-        } else {
-            return false;
-        }
+    // debounce state per physical button; -1 = not debounced
+    int ali_button_index(int key) {
+        if (key >= KEYPAD_A_1 && key <= KEYPAD_C_4 && key != KEYPAD_C_1) return key - KEYPAD_A_1;
+        if (key == KNOB_SMALL_2_CLICK) return 12;
+        if (key == KNOB_BIG_CLICK) return 13;
+        return -1;
+    }
+    uint32_t ali_last_pressed_at[14] = {};
+    bool ali_pressed_before[14] = {};
 
-        static uint32_t last_pressed_at[14] = {};
-        static bool pressed_before[14] = {};
-        if (pressed_before[index] && now - last_pressed_at[index] < ALI_BUTTON_DEBOUNCE_MILLIS) {
+    bool ali_button_press_is_bounce(int key, uint32_t now) {
+        const int index = ali_button_index(key);
+        if (index < 0) return false;
+        if (ali_pressed_before[index] && now - ali_last_pressed_at[index] < ALI_BUTTON_DEBOUNCE_MILLIS) {
             return true;
         }
-        last_pressed_at[index] = now;
-        pressed_before[index] = true;
+        ali_last_pressed_at[index] = now;
+        ali_pressed_before[index] = true;
         return false;
+    }
+    // The keypad also bounces on release: ignore a release inside the accepted press's
+    // debounce window, otherwise a bounce would end a hold the moment it started.
+    bool ali_button_release_is_bounce(int key, uint32_t now) {
+        const int index = ali_button_index(key);
+        return index >= 0 && ali_pressed_before[index] && now - ali_last_pressed_at[index] < ALI_BUTTON_DEBOUNCE_MILLIS;
+    }
+
+    void ali_release_push(int key) {
+        bool &down = ali_push_down[key == KNOB_BIG_CLICK ? 1 : 0];
+        if (!down) return;
+        down = false;
+        keyboard_queue->push({KEYD_ENTER | KEY_RELEASED_FLAG, keyboard1.getModifiers()});
+    }
+    void ali_release_back(uint32_t now) {
+        const MenuBackHoldTracker::Release release = ali_back.release(now);
+        if (release == MenuBackHoldTracker::RELEASE_SHORT)
+            keyboard_queue->push({KEYD_LEFT, keyboard1.getModifiers()});
+        else if (release == MenuBackHoldTracker::RELEASE_LONG)
+            keyboard_queue->push({KEYD_MENU_BACK_LONG, keyboard1.getModifiers()});
     }
 
     void OnRelease(int key) {
         // Serial.printf("at millis()=%lu, OnRelease key=%04x \n", millis(), key);
-        
-        switch (key) {
-            case KEYPAD_C_4:
-                /*if (back_held_at > 0 && millis() - back_held_at >= LONGPRESS_MILLIS) {
-                    keyboard_queue->push({'-', keyboard1.getModifiers()});
-                    back_held_at = 0;
-                }*/
-                back_held_at = 0;
-                break;
+        const uint32_t now = millis();
+        if (!ali_button_release_is_bounce(key, now)) {
+            switch (key) {
+                case KNOB_BIG_CLICK: case KNOB_SMALL_2_CLICK:
+                    ali_release_push(key);
+                    break;
+                case KEYPAD_C_4:
+                    ali_release_back(now);
+                    break;
+            }
         }
         held = false;
     }
@@ -164,6 +194,8 @@
                 keyboard_queue->push({KEYD_DOWN, keyboard1.getModifiers()});
                 break;
             case KNOB_BIG_CLICK: case KNOB_SMALL_2_CLICK:
+                ali_release_push(key);  // a release lost to the bounce filter: close it first
+                ali_push_down[key == KNOB_BIG_CLICK ? 1 : 0] = true;
                 keyboard_queue->push({KEYD_ENTER, keyboard1.getModifiers()});
                 break;
             // midi panic hard
@@ -182,8 +214,9 @@
                 keyboard_queue->push({KEYD_HASH, keyboard1.getModifiers()});
                 break;
             case KEYPAD_C_4:
-                back_held_at = millis();
-                keyboard_queue->push({KEYD_LEFT, keyboard1.getModifiers()});
+                if (ali_back.is_down())
+                    ali_release_back(millis());     // a release lost to the bounce filter
+                ali_back.press(millis());          // acts on release (short) or while held (long)
                 break;
             #ifdef ENABLE_TAPTEMPO
                 case KEYPAD_C_1:
@@ -279,8 +312,10 @@
             case KEYD_ESC       :
             case KEYD_LEFT      : 
             case KEYD_BACKSPACE : Debug_println(F("LEFT"));           menu->button_back(); break;
-            case KEYD_RIGHT     : Debug_println(F("RIGHT")); 
-            case KEYD_ENTER     : Debug_println(F("selecting"));      menu->button_select(); menu->button_select_released(); break;
+            case KEYD_RIGHT     : Debug_println(F("RIGHT"));
+            case KEYD_ENTER     : Debug_println(F("selecting"));      menu->button_select(); break;
+            case KEYD_ENTER | KEY_RELEASED_FLAG : menu->button_select_released(); break;
+            case KEYD_MENU_BACK_LONG : Debug_println(F("back held"));  menu->button_back_hold(); break;
             case KEYD_HASH      : Debug_println(F("right-button"));   menu->button_right(); break;
             case KEYD_TAB       :
                 // switch menu page
@@ -398,10 +433,8 @@
 
     void process_key_buffer() {
         ATOMIC_BLOCK(ATOMIC_RESTORESTATE) {
-            if (back_held_at > 0 && millis() - back_held_at >= LONGPRESS_MILLIS) {
-                keyboard_queue->push({'-', keyboard1.getModifiers()});
-                back_held_at = 0;
-            }
+            if (ali_back.poll(millis()))
+                keyboard_queue->push({KEYD_MENU_BACK_LONG, keyboard1.getModifiers()});
             while (keyboard_queue->isReady()) { // was if
                 keypress_t *current = keyboard_queue->pop();
                 process_key(current->key, current->modifiers);       

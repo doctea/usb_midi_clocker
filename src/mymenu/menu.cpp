@@ -180,6 +180,19 @@ void setup_menu(bool button_high_state) {
 
     menu->set_messages_log(&message_log);
 
+    #if ENABLE_MENU_CONTEXT_HELP
+        // Footer showing what each physical input does right now.  Groups are placed in the
+        // panel's physical left-to-right order: pushable encoder | Back | Select.
+        #ifdef PIN_BUTTON_C
+            menu->set_context_help_anchors(0, 38, 76);
+        #else
+            menu->set_context_help_anchors(0, 50, -1);
+        #endif
+        menu->set_context_help(true);
+        Serial_printf("Context help footer: %i px reserved; screen %ix%i, usable height %i\n",
+            tft->get_bottom_inset(), tft->width(), tft->full_height(), tft->height());
+    #endif
+
     menu->add_pinned(new LoopMarkerPanel(LOOP_LENGTH_TICKS, PPQN));  // pinned position indicator
 
     setup_menu_transport();

@@ -7,6 +7,9 @@
 #include "behaviours/behaviour_turingmachine.h"
 #include "bpm.h"
 #include "arranger.h"
+#ifdef ENABLE_SCREEN
+    #include "menu.h"
+#endif
 #ifdef ENABLE_PARAMETERS_MIDI_LEARN
     #include "ParameterManager.h"
 #endif
@@ -78,7 +81,14 @@ static void add_session_pattern(ISaveableSettingHost* root, BasePattern* pattern
     snprintf(label, sizeof(label), "%s %u %.24s", group, index + 1, output ? output : "Pattern");
     session_controller.add_target(path, label, pattern,
         [](void* context) { return static_cast<BasePattern*>(context)->is_locked(); }, pattern,
-        [](void* context, bool locked) { static_cast<BasePattern*>(context)->set_locked(locked); });
+        [](void* context, bool locked) { static_cast<BasePattern*>(context)->set_locked(locked); },
+        #ifdef ENABLE_SCREEN
+            pattern->get_colour(),
+            [](void* context) { return static_cast<BasePattern*>(context)->menu_page; }
+        #else
+            0
+        #endif
+    );
 }
 
 #ifdef ENABLE_PARAMETERS_MIDI_LEARN
@@ -107,7 +117,17 @@ void setup_session_targets(ISaveableSettingHost* root) {
                     }, behaviour_euclidianrhythms,
                     [](void* context, bool locked) {
                         static_cast<VirtualBehaviour_EuclidianRhythms*>(context)->set_all_patterns_locked(locked);
-                    });
+                    }
+                    #ifdef ENABLE_SCREEN
+                        , behaviour_euclidianrhythms->get_endpoint_owner_colour()
+                        , [](void* context) -> page_t* {
+                            const int16_t index = static_cast<VirtualBehaviour_EuclidianRhythms*>(context)->routing_page_index;
+                            return index >= 0 ? menu->get_page(index) : nullptr;
+                        }
+                    #else
+                        , 0
+                    #endif
+                );
             }
             for (uint8_t index = 0; index < behaviour_euclidianrhythms->get_lock_target_count(); ++index)
                 add_session_pattern(root, behaviour_euclidianrhythms->get_lock_target(index), "Euclid", index);
@@ -139,11 +159,42 @@ bool session_page_selected() {
     #endif
 }
 
-void session_report_status(const char* message, bool success) {
-    #ifdef ENABLE_SCREEN
-        menu_set_last_message(message, success ? GREEN : RED);
-    #endif
+void session_report_status(const char* message, bool success, bool flash) {
+	#ifdef ENABLE_SCREEN
+        message_flash(
+            message,
+            "Session",
+            success ? GREEN : RED,
+            flash ? DEFAULT_FLASH_MESSAGE_MS : 0
+        );
+	#endif
     Serial_println(message);
+}
+
+void session_report_focus(bool include_scene) {
+    const uint8_t lane = session_controller.selected_lane();
+    const auto* target = session_controller.lane_target(lane);
+    const char* label = target ? target->label : "Unassigned";
+    char message[96];
+    if (include_scene) {
+        snprintf(
+            message,
+            sizeof(message),
+            "Scene %u / Lane %u\n%.39s",
+            (unsigned)session_controller.selected_scene() + 1,
+            (unsigned)lane + 1,
+            label
+        );
+    } else {
+		snprintf(
+			message,
+			sizeof(message),
+			"Lane %u\n%.39s",
+			(unsigned)lane + 1,
+			label
+		);
+	}
+	session_report_status(message, true);
 }
 
 // Controller-facing Capture request: validates immediately and queues foreground work.
@@ -157,7 +208,8 @@ void request_session_capture(bool overwrite) {
         case SessionController::Result::Occupied: message = "Use menu to overwrite clip"; break;
         default: break;
     }
-    session_report_status(message, result == SessionController::Result::Ok);
+    bool ok = result == SessionController::Result::Ok;
+    session_report_status(message, ok, !ok);
 }
 
 // Launch/Stop requests queue foreground work.
@@ -168,7 +220,8 @@ void request_session_recall(bool stop) {
     const char* message = stop ? "No active clip to stop" : "Clip / baseline unavailable";
     if (result == SessionController::Result::Busy) message = "Session action already queued";
     if (result == SessionController::Result::Ok) message = stop ? "Stop queued" : "Launch queued";
-    session_report_status(message, result == SessionController::Result::Ok);
+    bool ok = result == SessionController::Result::Ok;
+    session_report_status(message, ok, !ok);    
 }
 
 static bool service_session_recall() {

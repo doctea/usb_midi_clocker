@@ -427,12 +427,12 @@ void setup_behaviour_manager() {
                 record_behaviour_menu_profile(behaviour->get_label(), behaviour_elapsed_us);
             #endif
 
-            // add page to behaviour quickjump, so long as isn't itself
-            if (started_page < menu->get_selected_page()) {
-                // todo: figure out a better way of adding the correct page to the quickjump
-                quickjump->add_page(menu->get_selected_page());
-                //quickjump->add_page(started_page+1);
-                //started_page = menu->get_selected_page();
+            // add the behaviour's "Go to" page (normally its first page) to the behaviour quickjump;
+            // behaviours that made no page are skipped
+            if (behaviour->routing_page_index >= 0) {
+                page_t *behaviour_page = menu->get_page(behaviour->routing_page_index);
+                if (behaviour_page != nullptr && behaviour_page != started_page)
+                    quickjump->add_page(behaviour_page);
             }
             Serial_printf("...created, free ram is now %u\n", freeRam());
             //started_page = menu->get_selected_page();
@@ -510,15 +510,6 @@ void setup_behaviour_manager() {
     // create the menuitems relating to a behaviour's parameters and saveableparameters
     //FLASHMEM
     void DeviceBehaviourManager::create_single_behaviour_menu_items(Menu *menu, DeviceBehaviourUltimateBase *behaviour) {
-            Serial_printf(F("\tDeviceBehaviourManager::make_menu_items: calling make_menu_items on behaviour '%s'...\n"), behaviour->get_label()); Serial_flush(); 
-            //debug_free_ram();
-            const unsigned int first_custom_page = menu->pages->size();
-            MenuItemList *menuitems = behaviour->make_menu_items();
-            // Some behaviours create their own pages instead of returning menu items.
-            if (behaviour->routing_page_index < 0 && menu->pages->size() > first_custom_page)
-                behaviour->routing_page_index = first_custom_page;
-            Serial_printf(F("\tDeviceBehaviourManager::make_menu_items: done calling make_menu_items on behaviour '%s'\n"), behaviour->get_label()); Serial_flush(); 
-
             // primary endpoints registered without an owner (eg via a non-behaviour wrapper) belong to this behaviour
             if (midi_matrix_manager != nullptr) {
                 if (behaviour->source_id >= 0 && midi_matrix_manager->get_source_owner(behaviour->source_id) == nullptr)
@@ -529,27 +520,44 @@ void setup_behaviour_manager() {
             // nullptr when the behaviour owns no matrix endpoints
             MenuItem *routing_panel = make_midi_routing_panel(behaviour);
 
+            // The behaviour's own page (separator, routing panel, returned items, parameters).
+            // Created BEFORE make_menu_items() whenever we already know it's needed, so it comes
+            // ahead of any pages the behaviour builds itself (eg Euclidian's pattern pages).
+            // (Inserting it in front afterwards would shift page indices already stored, eg QuickJump's.)
             uint16_t group_colour = C_WHITE;
-            if (
-                menuitems->size()>0 || 
-                (behaviour->has_parameters() && behaviour->show_dedicated_parameters_page()) ||
-                routing_panel != nullptr
-            ) {
+            int own_page = -1;
+            auto create_own_page = [&]() {
                 group_colour = behaviour->colour = menu->get_next_colour();
-
                 // todo: get the page group from the behaviour itself, so that can group multiple behaviours together
-                int page_idx = menu->add_page(behaviour->get_label(), group_colour, behaviour->is_page_scrollable(), "Behaviours");
-
-                // Owner page index: every endpoint owned by this behaviour (not just the
-                // primary source_id/target_id) resolves its jump target through this
-                behaviour->routing_page_index = page_idx;
-
-                // add a separator bar
-                SeparatorMenuItem *separator = new SeparatorMenuItem(behaviour->get_label());
-                menu->add(separator, group_colour);
-
+                own_page = menu->add_page(behaviour->get_label(), group_colour, behaviour->is_page_scrollable(), "Behaviours");
+                menu->add(new SeparatorMenuItem(behaviour->get_label()), group_colour);
                 if (routing_panel != nullptr)
                     menu->add(routing_panel, group_colour);
+            };
+            const bool dedicated_parameters = behaviour->has_parameters() && behaviour->show_dedicated_parameters_page();
+            if (routing_panel != nullptr || dedicated_parameters)
+                create_own_page();
+
+            Serial_printf(F("\tDeviceBehaviourManager::make_menu_items: calling make_menu_items on behaviour '%s'...\n"), behaviour->get_label()); Serial_flush();
+            //debug_free_ram();
+            const unsigned int first_custom_page = menu->pages->size();
+            MenuItemList *menuitems = behaviour->make_menu_items();
+            const bool made_custom_pages = menu->pages->size() > first_custom_page;
+            Serial_printf(F("\tDeviceBehaviourManager::make_menu_items: done calling make_menu_items on behaviour '%s'\n"), behaviour->get_label()); Serial_flush();
+
+            if (own_page < 0 && menuitems->size() > 0)
+                create_own_page();      // only returned items: the page goes after any custom pages, as before
+            else if (own_page >= 0 && made_custom_pages)
+                menu->select_page(own_page);    // back to our page for the returned items and parameters
+
+            // "Go to" this behaviour (routing panels, Session...) lands on its FIRST page, unless the
+            // behaviour chose one itself by setting routing_page_index in make_menu_items().
+            // Every endpoint owned by this behaviour resolves its jump target through this.
+            if (behaviour->routing_page_index < 0) {
+                if (own_page >= 0 && (!made_custom_pages || own_page < (int)first_custom_page))
+                    behaviour->routing_page_index = own_page;
+                else if (made_custom_pages)
+                    behaviour->routing_page_index = first_custom_page;
             }
 
             if (menuitems->size()>0) {

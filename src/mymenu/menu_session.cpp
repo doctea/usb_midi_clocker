@@ -11,6 +11,39 @@
 static int peek_entry = 1;
 static int peek_part = 1;
 
+static uint16_t session_lane_colour(uint16_t lane_colour, uint16_t fallback) {
+    if (lane_colour != 0)
+        return lane_colour;
+    return fallback;
+}
+
+static uint16_t session_grid_text_colour(
+    uint16_t lane_colour,
+    bool active,
+    bool captured,
+    bool available
+) {
+    if (active)
+        return session_lane_colour(lane_colour, GREEN);
+    if (captured) {
+        return available ? session_lane_colour(lane_colour, GREEN) : RED;
+    }
+    return C_WHITE;
+}
+
+static const char* session_grid_mark(
+    bool active,
+    bool captured,
+    bool available,
+    bool lane_assigned
+) {
+    if (active)
+        return "A";
+    if (captured)
+        return available ? "C" : "!";
+    return lane_assigned ? "-" : "?";
+}
+
 // Resolves the focused Scene/lane cell and returns one paged line for the peek display.
 static const char* selected_clip_line() {
     const auto* cell = session_controller.cell(
@@ -70,7 +103,13 @@ public:
         for (uint8_t lane = 0; lane < SessionController::lane_count; ++lane) {
             const int column = pos.x + label_width + lane * cell_width;
             tft->setCursor(column + 3, pos.y);
-            colours(false, session_controller.lane_locked(lane) ? RED : C_WHITE, BLACK);
+            colours(
+                false,
+                session_controller.lane_locked(lane)
+                    ? RED
+                    : session_lane_colour(session_controller.lane_led_colour(lane), C_WHITE),
+                BLACK
+            );
             tft->printf("%u", lane + 1);
         }
         pos.y += 12;
@@ -82,17 +121,23 @@ public:
             tft->printf("%u", scene + 1);
             for (uint8_t lane = 0; lane < SessionController::lane_count; ++lane) {
                 const int column = pos.x + label_width + lane * cell_width;
-                const bool focused = scene == session_controller.selected_scene() &&
-                    lane == session_controller.selected_lane();
+                const bool focused = (scene == session_controller.selected_scene()) && lane == session_controller.selected_lane();
                 const auto* cell = session_controller.cell(scene, lane);
                 const bool captured = cell && cell->changes;
                 const bool available = session_controller.cell_available(scene, lane);
                 const bool active = session_controller.active_scene(lane) == scene;
                 tft->fillRect(column, top, cell_width - 2, row_height - 2, BLACK);
-                tft->drawRect(column, top, cell_width - 2, row_height - 2, focused ? GREEN : C_WHITE);
+                const uint16_t lane_colour = session_controller.lane_led_colour(lane);
+                tft->drawRect(column, top, cell_width - 2, row_height - 2,
+                    session_lane_colour(lane_colour, focused ? GREEN : C_WHITE));
                 tft->setCursor(column + 3, top + 4);
-                colours(false, captured ? (available ? GREEN : RED) : C_WHITE, BLACK);
-                tft->print(active ? "A" : captured ? (available ? "C" : "!") : (session_controller.lane_target(lane) ? "-" : "?"));
+                colours(false, session_grid_text_colour(lane_colour, active, captured, available));
+                tft->print(session_grid_mark(
+                    active,
+                    captured,
+                    available,
+                    session_controller.lane_target(lane) != nullptr
+                ));
             }
         }
         return pos.y + 5 * row_height;
@@ -192,8 +237,8 @@ public:
         colours(false, C_WHITE, BLACK);
         tft->setCursor(pos.x, pos.y);
         const int width = max(1, (tft->width() - pos.x) / max(1, tft->currentCharacterWidth()));
-        
-        char* prompt = nullptr;
+
+        const char* prompt = nullptr;
         if (!confirmed_) {
             prompt = "Learn this target?";
         } else if (!owns_learn()) {
@@ -279,6 +324,13 @@ public:
 
     const char* getFormattedInternalValue() override {
         return format_target(this->get_internal_value(), "Pick: ");
+    }
+
+    // Select: go to the page of the highlighted target (opened) or the lane's current one
+    MenuJumpLink get_jump_link(bool opened) override {
+        const int value = opened ? this->get_internal_value() : get_current_value();
+        const auto* target = value >= 0 ? session_controller.target(static_cast<uint8_t>(value)) : nullptr;
+        return MenuJumpLink(target && target->menu_page ? target->menu_page(target->context) : nullptr);
     }
 };
 

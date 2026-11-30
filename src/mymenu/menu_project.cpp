@@ -24,6 +24,14 @@
     // ObjectMultiToggleControl *project_multi_recall_options = nullptr;
     ObjectMultiToggleControl *project_multi_autoadvance = nullptr;
 
+    #if ENABLE_MENU_CONTEXT_HELP
+        // Load/Save act on the *selected* project number, which can differ from the loaded one,
+        // so name it in the help footer.
+        static void project_target_help(MenuItem *, const MenuHelpContext &, MenuHelpBuilder &help) {
+            help.set_context("Project %i", project->getSelectedProjectNumber());
+        }
+    #endif
+
     void setup_menu_project() {
         
         menu->add_page("Project", C_WHITE, true, "Project");
@@ -51,8 +59,14 @@
             1024,
             true
         ));
-        project_bar->add(new LambdaActionConfirmItem("Load", [=]() -> void { project->loadProjectNumber(project->getSelectedProjectNumber()); }));
-        project_bar->add(new LambdaActionConfirmItem("Save", [=]() -> void { project->save_project_settings(project->getSelectedProjectNumber());}));
+        LambdaActionConfirmItem *project_load = new LambdaActionConfirmItem("Load", [=]() -> void { project->loadProjectNumber(project->getSelectedProjectNumber()); });
+        LambdaActionConfirmItem *project_save = new LambdaActionConfirmItem("Save", [=]() -> void { project->save_project_settings(project->getSelectedProjectNumber());});
+        #if ENABLE_MENU_CONTEXT_HELP
+            project_load->set_help(project_target_help);
+            project_save->set_help(project_target_help);
+        #endif
+        project_bar->add(project_load);
+        project_bar->add(project_save);
         menu->add(project_bar);
 
         // ----

@@ -265,6 +265,7 @@ class DeviceBehaviour_APC40MKII : virtual public DeviceBehaviourUSBBase, virtual
         void synchronize_transport_state() {
             this->apc_controller.setPlayState(playing);
             #ifdef ENABLE_SESSION
+                this->apc_controller.setSessionState(session_page_selected());
                 if (session_controller.learn_target()) {
                     this->apc_controller.setRecordState(!session_controller.learn_armed() ||
                         (static_cast<uint32_t>(millis() - session_learn_started) / 250) % 2 == 0);
@@ -280,8 +281,270 @@ class DeviceBehaviour_APC40MKII : virtual public DeviceBehaviourUSBBase, virtual
             uint8_t track_select_consumed = 0;
             uint64_t session_grid_held = 0;
             uint64_t session_grid_consumed = 0;
+            uint8_t quantize_held = 0;
+            uint8_t quantize_led_mode = 255;
+            uint8_t lane_solo_held = 0;
+            uint8_t lane_action_held = 0;
+            bool session_shift_held = false;
+            uint32_t session_surface_revision = 0;
+            int16_t session_surface_scene = -1;
+            int16_t session_surface_lane = -1;
 
             // APC pad/track actions are Session gestures only while Session owns the surface.
+            void update_quantize_leds(bool force = false) {
+                if (!apc_controller.device.isConnected()) return;
+
+                const auto mode = session_controller.quantize_mode();
+                const uint8_t mode_index = static_cast<uint8_t>(mode);
+
+                if (!force && quantize_led_mode == mode_index) return;
+
+                for (uint8_t index = 0; index < 8; ++index) {
+                    apc_controller.feedback.setButtonLED(
+                        APC40MKII::device::NOTE_BUTTON_1 + index,
+                        1,
+                        index == mode_index ? 1 : 0
+                    );
+                }
+                quantize_led_mode = mode_index;
+            }
+
+            bool handle_session_quantize(uint8_t channel, uint8_t note, bool pressed) {
+                if (
+                    channel != 1
+                    || note < APC40MKII::device::NOTE_BUTTON_1
+                    || note > APC40MKII::device::NOTE_BUTTON_8
+                    || !session_focus_enabled()
+                ) return false;
+
+                const uint8_t index = note - APC40MKII::device::NOTE_BUTTON_1;
+                const uint8_t mask = 1u << index;
+                if (!pressed) {
+                    const bool consumed = (quantize_held & mask) != 0;
+                    quantize_held &= ~mask;
+                    return consumed;
+                }
+                if (quantize_held & mask) return true;
+                quantize_held |= mask;
+
+                const auto mode = static_cast<SessionController::QuantizeMode>(index);
+                if (session_controller.quantize_mode() == mode) {
+                    update_quantize_leds(true);
+                    return true;
+                }
+                if (!session_controller.set_quantize_mode(mode)) return true;
+                update_quantize_leds(true);
+                session_report_status(SessionController::quantize_label(mode), true);
+                return true;
+            }
+
+            uint8_t target_led_colour(uint8_t lane) const {
+                const uint16_t rgb565 = session_controller.lane_led_colour(lane);
+                if (rgb565 == 0) return 0;
+                const uint8_t red = (rgb565 >> 11) & 31u;
+                const uint8_t green = (rgb565 >> 5) & 63u;
+                const uint8_t blue = rgb565 & 31u;
+                if (red >= 18 && red >= green / 2 && red >= blue * 2) return 2;
+                if (green >= 24 && green >= red * 2) return 1;
+                return 3;
+            }
+
+            uint8_t target_led_velocity(uint8_t lane) const {
+                const uint16_t rgb565 = session_controller.lane_led_colour(lane);
+                if (rgb565 == 0) return 21;
+                const uint8_t red = ((rgb565 >> 11) & 31u) * 255u / 31u;
+                const uint8_t green = ((rgb565 >> 5) & 63u) * 255u / 63u;
+                const uint8_t blue = (rgb565 & 31u) * 255u / 31u;
+                static const uint8_t velocities[] = {4,5,8,9,12,13,17,18,21,22,25,26,29,33,34,37,40,44,48,52,57,58};
+                static const uint8_t reds[] = {255,255,255,255,255,255,136,84,76,0,76,76,76,76,0,76,76,76,255,255,255,30};
+                static const uint8_t greens[] = {76,0,189,189,255,255,255,255,255,255,255,255,195,195,169,136,76,76,76,76,255,30};
+                static const uint8_t blues[] = {76,0,108,108,76,76,76,76,76,76,94,85,183,255,255,255,255,255,255,255,255,30};
+                uint32_t best = 0xffffffffu;
+                uint8_t best_velocity = 21;
+                for (uint8_t index = 0; index < sizeof(velocities); ++index) {
+                    const int dr = (int)red - reds[index];
+                    const int dg = (int)green - greens[index];
+                    const int db = (int)blue - blues[index];
+                    const uint32_t distance = (uint32_t)(dr * dr + dg * dg + db * db);
+                    if (distance < best) {
+                        best = distance;
+                        best_velocity = velocities[index];
+                    }
+                }
+                return best_velocity;
+            }
+
+            void update_session_surface_leds(bool force = false) {
+                const uint32_t revision = session_controller.revision();
+                const int16_t scene = session_controller.selected_scene();
+                const int16_t lane = session_controller.selected_lane();
+                if (
+                    !force
+                    && revision == session_surface_revision
+                    && scene == session_surface_scene
+                    && lane == session_surface_lane
+                ) return;
+                if (!apc_controller.device.isConnected()) return;
+
+                const uint8_t scene_bank = static_cast<uint8_t>(scene / 5 * 5);
+                for (uint8_t lane_index = 0; lane_index < SessionController::lane_count; ++lane_index) {
+                    const uint8_t channel = lane_index;
+                    const uint8_t target_colour = target_led_colour(lane_index);
+                    apc_controller.feedback.setButtonLED(
+                        APC40MKII::tracks::BUTTON_SELECTOR,
+                        channel,
+                        lane_index == lane
+                            ? (target_colour != 0 ? target_colour : 1)
+                            : (session_controller.lane_available(lane_index) ? (target_colour != 0 ? target_colour : 2) : 0)
+                    );
+                    const auto lane_mode = session_controller.lane_mode(lane_index);
+                    uint8_t solo_colour = 0;
+                    if (lane_mode == SessionController::LaneMode::Solo) solo_colour = 1;
+                    else if (lane_mode == SessionController::LaneMode::Muted) solo_colour = 2;
+                    apc_controller.feedback.setButtonLED(
+                        APC40MKII::tracks::BUTTON_SOLO,
+                        channel,
+                        solo_colour
+                    );
+                    apc_controller.feedback.setButtonLED(
+                        APC40MKII::tracks::BUTTON_ACTIVATOR,
+                        channel,
+                        session_controller.active_scene(lane_index) == SessionController::unassigned ? 0 : 1
+                    );
+                    const bool queued_stop = session_controller.stop_pending()
+                        && session_controller.queued_lane() == lane_index;
+                    if (queued_stop)
+                        apc_controller.feedback.setButtonBlink(APC40MKII::scene::BUTTON_CLIP_STOP, channel, 2);
+                    else
+                        apc_controller.feedback.setButtonLED(
+                            APC40MKII::scene::BUTTON_CLIP_STOP,
+                            channel,
+                            session_controller.active_scene(lane_index) == SessionController::unassigned ? 0 : 2
+                        );
+                }
+
+                for (uint8_t row = 0; row < 5; ++row) {
+                    const uint8_t actual_scene = scene_bank + row;
+                    for (uint8_t lane_index = 0; lane_index < SessionController::lane_count; ++lane_index) {
+                        const uint8_t note = 32 - row * 8 + lane_index;
+                        const bool queued_launch = session_controller.recall_pending()
+                            && !session_controller.stop_pending()
+                            && session_controller.queued_scene() == actual_scene
+                            && session_controller.queued_lane() == lane_index;
+                        if (queued_launch) {
+                            apc_controller.feedback.setClipBlink(note, 2);
+                            continue;
+                        }
+                        if (session_controller.active_scene(lane_index) == actual_scene)
+                            apc_controller.feedback.setButtonLED(note, 0, 5);
+                        else if (session_controller.cell_available(actual_scene, lane_index))
+                            apc_controller.feedback.setButtonLED(note, 0, target_led_velocity(lane_index));
+                        else if (lane_index == lane && actual_scene == scene)
+                            apc_controller.feedback.setButtonLED(note, 0, 13);
+                        else
+                            apc_controller.feedback.setButtonLED(note, 0, 0);
+                    }
+                }
+
+                session_surface_revision = revision;
+                session_surface_scene = scene;
+                session_surface_lane = lane;
+            }
+
+            bool handle_session_lane_solo(uint8_t channel, uint8_t note, bool pressed) {
+                if (
+                    channel < 1
+                    || channel > SessionController::lane_count
+                    || note != APC40MKII::tracks::BUTTON_SOLO
+                ) return false;
+
+                const uint8_t lane = channel - 1;
+                const uint8_t mask = 1u << lane;
+                if (!pressed) {
+                    const bool consumed = (lane_solo_held & mask) != 0;
+                    lane_solo_held &= ~mask;
+                    return consumed;
+                }
+                if (lane_solo_held & mask) return true;
+                lane_solo_held |= mask;
+
+                const SessionController::LaneMode previous = session_controller.lane_mode(lane);
+                SessionController::LaneMode next = SessionController::LaneMode::Normal;
+                if (session_shift_held) {
+                    next = previous == SessionController::LaneMode::Muted
+                        ? SessionController::LaneMode::Normal
+                        : SessionController::LaneMode::Muted;
+                } else {
+                    next = previous == SessionController::LaneMode::Solo
+                        ? SessionController::LaneMode::Normal
+                        : SessionController::LaneMode::Solo;
+                }
+                session_controller.set_lane_mode(lane, next);
+
+                char message[32];
+                if (next == SessionController::LaneMode::Solo)
+                    snprintf(message, sizeof(message), "Lane %u solo", (unsigned)lane + 1);
+                else if (next == SessionController::LaneMode::Muted)
+                    snprintf(message, sizeof(message), "Lane %u mute", (unsigned)lane + 1);
+                else
+                    snprintf(message, sizeof(message), "Lane %u normal", (unsigned)lane + 1);
+                session_report_status(message, true);
+                update_session_surface_leds(true);
+                return true;
+            }
+
+            bool handle_session_lane_action(uint8_t channel, uint8_t note, bool pressed) {
+                if (
+                    channel < 1
+                    || channel > SessionController::lane_count
+                    || (note != APC40MKII::tracks::BUTTON_ACTIVATOR
+                        && note != APC40MKII::scene::BUTTON_CLIP_STOP)
+                ) return false;
+
+                const uint8_t lane = channel - 1;
+                const uint8_t mask = 1u << lane;
+                if (!pressed) {
+                    const bool consumed = (lane_action_held & mask) != 0;
+                    lane_action_held &= ~mask;
+                    return consumed;
+                }
+                if (lane_action_held & mask) return true;
+                lane_action_held |= mask;
+
+                if (note == APC40MKII::scene::BUTTON_CLIP_STOP) {
+                    if (session_controller.active_scene(lane) == SessionController::unassigned) {
+                        session_report_status("Lane inactive", false, true);
+                    } else {
+                        request_session_recall(true);
+                    }
+                    return true;
+                }
+
+                const uint8_t active = session_controller.active_scene(lane);
+                if (active != SessionController::unassigned) {
+                    request_session_recall(true);
+                } else if (
+                    session_controller.lane_launch_available(lane)
+                    && session_controller.cell_available(session_controller.selected_scene(), lane)
+                ) {
+                    request_session_recall(false);
+                } else {
+                    session_report_status(
+                        session_controller.lane_mode(lane) == SessionController::LaneMode::Muted
+                            ? "Lane muted"
+                            : "Clip unavailable", false, true);
+                }
+                return true;
+            }
+
+            bool handle_session_shift(uint8_t channel, uint8_t note, bool pressed) {
+                if (channel != 1 || note != NOTE_BUTTON_SHIFT)
+                    return false;
+                if (pressed) session_shift_held = true;
+                else session_shift_held = false;
+                return true;
+            }
+
             bool session_focus_enabled() const {
                 if (!session_page_selected() || session_controller.learn_target()) return false;
                 #ifdef ENABLE_PARAMETERS_MIDI_LEARN
@@ -293,29 +556,67 @@ class DeviceBehaviour_APC40MKII : virtual public DeviceBehaviourUSBBase, virtual
             // Maps 5 Scene rows x 8 lanes; bank controls move the selected five-row window.
             bool handle_session_grid(uint8_t channel, uint8_t note, bool pressed) {
                 if (channel != 1) return false;
+
                 constexpr uint8_t rows = 5;
                 constexpr uint8_t lanes = SessionController::lane_count;
                 constexpr uint8_t pad_count = rows * lanes;
                 uint8_t control;
-                if (note <= APC40MKII::scene::CLIP_LAUNCH_1_8) control = note;
-                else if (note == APC40MKII::device::NOTE_BUTTON_BANK_SELECT_UP) control = pad_count;
-                else if (note == APC40MKII::device::NOTE_BUTTON_BANK_SELECT_DOWN) control = pad_count + 1;
-                else return false;
+                
+                if (note <= APC40MKII::scene::CLIP_LAUNCH_1_8) 
+                    control = note;
+                else if (note == APC40MKII::device::NOTE_BUTTON_BANK_SELECT_UP) 
+                    control = pad_count;
+                else if (note == APC40MKII::device::NOTE_BUTTON_BANK_SELECT_DOWN) 
+                    control = pad_count + 1;
+                else 
+                    return false;
 
                 const uint64_t mask = uint64_t{1} << control;
+
                 const bool consumed = (session_grid_consumed & mask) != 0;
                 if (!pressed) {
                     session_grid_held &= ~mask;
                     session_grid_consumed &= ~mask;
                     return consumed;
                 }
+
                 const bool focusing = session_focus_enabled();
                 if (session_grid_held & mask) return consumed || focusing;
                 session_grid_held |= mask;
-                if (!focusing) return false;
+
+                if (!focusing) {
+                    if (control >= pad_count) return false;
+
+                    session_grid_consumed |= mask;
+
+                    const int row = rows - 1 - control / lanes;
+                    const uint8_t lane = control % lanes;
+                    const uint8_t scene_bank = static_cast<uint8_t>(session_controller.selected_scene() / rows * rows);
+                    const uint8_t target_scene = scene_bank + row;
+
+                    if (target_scene >= SessionController::scene_count) 
+                        return true;
+
+                    if (session_controller.active_scene(lane) == target_scene) {
+                        request_session_recall(true);
+                    } else if (
+                        session_controller.lane_launch_available(lane)
+                        && session_controller.cell_available(target_scene, lane)
+                    ) {
+                        request_session_recall(false);
+                    } else {
+                        session_report_status(
+                            session_controller.lane_mode(lane) == SessionController::LaneMode::Muted
+                                ? "Lane muted" : "Clip unavailable", false, true);
+                    }
+
+                    return true;
+                }
 
                 session_grid_consumed |= mask;
                 const int scene = session_controller.selected_scene();
+                const uint8_t previous_lane = session_controller.selected_lane();
+
                 if (control < pad_count) {
                     const int row = rows - 1 - control / lanes;
                     session_controller.focus(scene / rows * rows + row, control % lanes);
@@ -324,6 +625,12 @@ class DeviceBehaviour_APC40MKII : virtual public DeviceBehaviourUSBBase, virtual
                     if (next >= 0 && next < SessionController::scene_count)
                         session_controller.focus(next, session_controller.selected_lane());
                 }
+                if (
+					scene != session_controller.selected_scene()
+					|| previous_lane != session_controller.selected_lane()
+				) {
+					session_report_focus(true);
+				}
                 return true;
             }
 
@@ -347,16 +654,20 @@ class DeviceBehaviour_APC40MKII : virtual public DeviceBehaviourUSBBase, virtual
                 const bool learning = session_controller.learn_armed();
                 const bool focusing = session_focus_enabled();
 
-                if (track_select_held & mask) 
+                if (track_select_held & mask)
                     return consumed || learning || focusing;
                 track_select_held |= mask;
-                    
-                if (!learning && !focusing) 
+
+                if (!learning && !focusing)
                     return false;
 
                 track_select_consumed |= mask;
                 if (!learning) {
+                    const uint8_t previous_lane = session_controller.selected_lane();
                     session_controller.focus(session_controller.selected_scene(), lane);
+                    if (previous_lane != session_controller.selected_lane()) {
+						session_report_focus(false);
+					}
                     return true;
                 }
                 
@@ -650,6 +961,11 @@ class DeviceBehaviour_APC40MKII : virtual public DeviceBehaviourUSBBase, virtual
             this->synchronize_transport_state();
             this->apc_transport.set_device(this->device);
             this->apc_controller.init();
+
+            #ifdef ENABLE_SESSION
+                update_quantize_leds(true);
+                update_session_surface_leds(true);
+            #endif
             #ifdef ENABLE_PROGRESSION
                 this->update_scene_launch_leds(true);
             #endif
@@ -657,6 +973,10 @@ class DeviceBehaviour_APC40MKII : virtual public DeviceBehaviourUSBBase, virtual
 
         virtual void loop(uint32_t ticks) override {
             DeviceBehaviourUSBBase::loop(ticks);
+            #ifdef ENABLE_SESSION
+                update_quantize_leds();
+                update_session_surface_leds();
+            #endif
             #ifdef ENABLE_PROGRESSION
                 this->update_scene_launch_leds();
             #endif
@@ -671,6 +991,14 @@ class DeviceBehaviour_APC40MKII : virtual public DeviceBehaviourUSBBase, virtual
             #ifdef ENABLE_SESSION
                 track_select_held = track_select_consumed = 0;
                 session_grid_held = session_grid_consumed = 0;
+                quantize_held = 0;
+                quantize_led_mode = 255;
+                lane_solo_held = 0;
+                lane_action_held = 0;
+                session_shift_held = false;
+                session_surface_revision = 0;
+                session_surface_scene = -1;
+                session_surface_lane = -1;
                 if (session_controller.cancel_target_learn())
                     session_report_status("Lane learn cancelled: APC40 disconnected", false);
             #endif
@@ -688,10 +1016,17 @@ class DeviceBehaviour_APC40MKII : virtual public DeviceBehaviourUSBBase, virtual
             #ifdef ENABLE_PARAMETERS_MIDI_LEARN
                 this->synchronize_midi_learn_state();
             #endif
+
             #ifdef ENABLE_SESSION
-                if (this->handle_session_track_select(inChannel, inNumber, inVelocity != 0) ||
-                    this->handle_session_grid(inChannel, inNumber, inVelocity != 0)) return;
+                if (   this->handle_session_quantize(inChannel, inNumber, inVelocity != 0) 
+                    || this->handle_session_shift(inChannel, inNumber, inVelocity != 0) 
+                    || this->handle_session_lane_solo(inChannel, inNumber, inVelocity != 0) 
+                    || this->handle_session_lane_action(inChannel, inNumber, inVelocity != 0) 
+                    || this->handle_session_track_select(inChannel, inNumber, inVelocity != 0) 
+                    || this->handle_session_grid(inChannel, inNumber, inVelocity != 0)
+                ) return;
             #endif
+            
             #ifdef ENABLE_PROGRESSION
                 bool learning = false;
                 #ifdef ENABLE_PARAMETERS_MIDI_LEARN
@@ -721,8 +1056,13 @@ class DeviceBehaviour_APC40MKII : virtual public DeviceBehaviourUSBBase, virtual
 
         virtual void receive_note_off(uint8_t inChannel, uint8_t inNumber, uint8_t inVelocity) override {
             #ifdef ENABLE_SESSION
-                if (this->handle_session_track_select(inChannel, inNumber, false) ||
-                    this->handle_session_grid(inChannel, inNumber, false)) return;
+                if (this->handle_session_quantize(inChannel, inNumber, false) 
+                    || this->handle_session_shift(inChannel, inNumber, false) 
+                    || this->handle_session_lane_solo(inChannel, inNumber, false) 
+                    || this->handle_session_lane_action(inChannel, inNumber, false) 
+                    || this->handle_session_track_select(inChannel, inNumber, false) 
+                    || this->handle_session_grid(inChannel, inNumber, false)
+                ) return;
             #endif
             #ifdef ENABLE_PROGRESSION
                 this->handle_scene_button(inChannel, inNumber, false, false);

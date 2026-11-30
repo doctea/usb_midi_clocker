@@ -415,8 +415,8 @@ class MIDIOwnerRoutesSource : public ActionListSource {
                     // endpoint row, also acts as the 'add' button for new routes
                     
                     format_menu_line(
-                        out, 
-                        size-1,
+                        out,
+                        size,
                         inbound ? midi_routing_text::target_role(*matrix, e.endpoint)
                                 : midi_routing_text::source_role(*matrix, e.endpoint), 
                         "[ + Add.. ] "
