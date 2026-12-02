@@ -8,7 +8,6 @@ Build first (pio run -e desktop), then, with the remote viewer's requirements in
 Uses a fresh temporary SD folder and port 7787, so it won't touch sd_card_files or a sim
 already running on 7777.  Exits non-zero on the first failed check.
 """
-import os
 import shutil
 import subprocess
 import sys
@@ -18,7 +17,6 @@ from pathlib import Path
 
 CLOCKER = Path(__file__).resolve().parents[2]
 EXE = CLOCKER / ".pio/build/desktop/firmware_desktop.exe"
-MINGW_BIN = r"C:\msys64\ucrt64\bin"
 sys.path.insert(0, str(CLOCKER.parent / "my_libraries/mymenu/remote_viewer"))
 import viewer  # noqa: E402
 
@@ -29,13 +27,11 @@ class Sim:
     """One run of the sim, with a viewer connection that only gets frames when asked."""
 
     def __init__(self, sd_dir, log_path):
-        env = dict(os.environ)
-        env["PATH"] = MINGW_BIN + os.pathsep + env["PATH"]
         self.log_path = Path(log_path)
         self.log_file = open(self.log_path, "wb")
         self.proc = subprocess.Popen(
             [str(EXE), "--sd", str(sd_dir), "--port", str(PORT)],
-            stdout=self.log_file, stderr=subprocess.STDOUT, env=env, cwd=str(CLOCKER),
+            stdout=self.log_file, stderr=subprocess.STDOUT, cwd=str(CLOCKER),
         )
         deadline = time.time() + 60
         while "Welcome to" not in self.log():

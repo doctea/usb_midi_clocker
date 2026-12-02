@@ -6,11 +6,12 @@ It's for quick testing of menus, the sequencer, save/load and so on.
 ## Build and run
 
 You need MinGW gcc from MSYS2 (`pacman -S mingw-w64-ucrt-x86_64-gcc`).
-It must be on PATH while building and running:
+It must be on PATH while building.
+The exe has the MinGW runtime linked in, so it runs on its own:
 
 ```
 PATH=/c/msys64/ucrt64/bin:$PATH pio run -e desktop
-PATH=/c/msys64/ucrt64/bin:$PATH .pio/build/desktop/firmware_desktop.exe
+.pio/build/desktop/firmware_desktop.exe
 ```
 
 Options:
