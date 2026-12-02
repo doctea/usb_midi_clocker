@@ -280,6 +280,7 @@ void setup() {
   // "frame depth" = _estack - SP   = bytes already consumed by setup()'s prologue (runtime).
   // If static free is low the build script (scripts/check_stack.py) should already have warned;
   // this line ensures the number is always visible in the serial log for post-mortem analysis.
+  #ifdef __arm__
   {
     extern unsigned long _estack, _ebss;
     uint32_t _sp;
@@ -295,6 +296,7 @@ void setup() {
       Serial_printf("*** CAUTION: stack headroom is low (%u bytes) ***\n", static_free);
     Serial_flush();
   }
+  #endif
   
   if (CrashReport) {
     #ifdef WAIT_FOR_SERIAL

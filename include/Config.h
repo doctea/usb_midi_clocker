@@ -108,7 +108,9 @@
     #endif
 #endif
 
-#define ENABLE_USB          // USB host behaviours
+#ifndef DESKTOP_SIM
+	#define ENABLE_USB          // USB host behaviours (the desktop sim has no USB host)
+#endif
 #define ENABLE_CV_GATE_OUTPUT    // clock and sequencer outputs
 
 #ifdef ENABLE_USB
@@ -135,7 +137,9 @@
 #ifdef PCB_STUDIO
     #define ENABLE_LOOPER
     #define ENABLE_LOOPER_PIANOROLL // enable piano roll looper display
-    #define ENABLE_WORKSHOP_COMPUTER
+    #ifdef ENABLE_USB
+        #define ENABLE_WORKSHOP_COMPUTER    // a USB device
+    #endif
 #endif
 
 // enable MIDI looping for drumkit - experimental

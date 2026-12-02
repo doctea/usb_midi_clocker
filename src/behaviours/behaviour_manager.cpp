@@ -3,6 +3,8 @@
 #include "behaviours/behaviour_manager.h"
 
 #include "behaviours/behaviour_apcmini.h"
+#include "behaviours/behaviour_gate_clocks.h"
+#include "behaviours/behaviour_gate_sequencer.h"
 #include "behaviours/behaviour_apc40mkii.h"
 #include "behaviours/behaviour_bamble.h"
 #include "behaviours/behaviour_beatstep.h"
@@ -79,8 +81,10 @@ void behaviour_manager_kill_all_current_notes () {
 
 //FLASHMEM
 void setup_behaviour_manager() {
-    { extern unsigned long _estack; uint32_t _sp; asm volatile("mov %0, sp" : "=r"(_sp)); Serial_printf("setup_behaviour_manager() frame depth from _estack: %u bytes\n", (uint32_t)&_estack - _sp); Serial_flush(); }
-    behaviour_manager = DeviceBehaviourManager::getInstance();
+    #ifdef __arm__
+        { extern unsigned long _estack; uint32_t _sp; asm volatile("mov %0, sp" : "=r"(_sp)); Serial_printf("setup_behaviour_manager() frame depth from _estack: %u bytes\n", (uint32_t)&_estack - _sp); Serial_flush(); }
+    #endif
+    behaviour_manager =DeviceBehaviourManager::getInstance();
 
     #ifdef ENABLE_PROGRESSION
         behaviour_progression = new VirtualBehaviour_Progression();

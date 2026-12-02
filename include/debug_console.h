@@ -12,6 +12,7 @@
     #include "session_controller.h"
 #endif
 #include "midi/midi_note_debug_console.h"
+#include "interfaces/interfaces.h"
 #ifdef ENABLE_USB
     #include <USBHost_t36.h>
     #include "usb/multi_usb_handlers.h"

@@ -7,6 +7,7 @@ int psram_clocked_at = 88; // in MHz
 
 // thanks to beermat again (and originally KurtE) for this code
 // at 198mhz this runs and gives an approx 25% FPS speed up - from ~14fps up to ~19fps!
+#ifdef __arm__
 const float flexspi2_clock_speeds[4] = {396.0f, 720.0f, 664.62f, 528.0f};
 FLASHMEM void setPSRamSpeed(int mhz) {
   //See what the closest setting might be:
@@ -35,8 +36,11 @@ FLASHMEM void setPSRamSpeed(int mhz) {
 
   psram_clocked_at = flexspi2_clock_speeds[clk_save] / (divider_save + 1); // save the clock speed for later use
 }
+#endif
 
 
 void setup_psram_overclock() {
-  setPSRamSpeed(PSRAM_SPEED);
+  #ifdef __arm__
+    setPSRamSpeed(PSRAM_SPEED);
+  #endif
 }

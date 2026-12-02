@@ -16,6 +16,8 @@
 #include "midi/midi_mapper_matrix_manager.h"
 
 #include "behaviour_apcmini.h"  // so that we can use apcmini for UI
+#include "midi/midi_apcmini.h"          // APCMINI_* buttons and colours, needed even when ENABLE_APCMINI is off
+#include "midi/midi_apcmini_display.h"
 
 #include "mymenu/menuitems_scale.h"
 #include "mymenu/menuitems_notedisplay.h"

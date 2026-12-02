@@ -5,6 +5,7 @@
     #include "behaviours/behaviour_cvoutput.h"
 #endif
 
+#ifdef ENABLE_CV_OUTPUT
 cvoutput_config_t cvoutput_configs[] = {
     /*#ifdef ENABLE_CV_OUTPUT_1
         { ENABLE_CV_OUTPUT, ENABLE_CV_OUTPUT_EXTENDED_ADDRESS, ENABLE_CV_OUTPUT_1_GATE_BANK, ENABLE_CV_OUTPUT_1_GATE_BANK_OFFSET, ENABLE_CV_OUTPUT_CALIBRATION_INPUT_NAMES },
@@ -27,6 +28,7 @@ cvoutput_config_t cvoutput_configs[] = {
 };
 
 unsigned int cvoutput_configs_size = sizeof(cvoutput_configs)/sizeof(cvoutput_config_t);
+#endif
 
 #ifdef ENABLE_CV_OUTPUT
     // restore an output to its current modulated value, the same way CVOutputParameter does when it is unlocked

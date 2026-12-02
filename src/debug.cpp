@@ -1,11 +1,27 @@
 #include <Arduino.h>
 
 #include "debug.h"
-#if defined(ARDUINO_TEENSY41)
+#if defined(ARDUINO_TEENSY41) && !defined(DESKTOP_SIM)
   #include <smalloc.h>
 #endif
 
-#if defined(__arm__) && defined(CORE_TEENSY)
+#if defined(DESKTOP_SIM)
+  // desktop sim: memory isn't scarce or measurable in the same way, so report fixed figures
+  int freeRam() {
+    return 512 * 1024;
+  }
+  int freeExtRam(bool recount) {
+    return 8 * 1024 * 1024;
+  }
+  void debug_free_ram() {
+    Serial_println(F("debug_free_ram: not measured in the desktop sim"));
+  }
+  void reset_teensy() {
+    Serial_println(F("Restart requested: the desktop sim exits instead.")); Serial_flush();
+    exit(0);
+  }
+
+#elif defined(__arm__) && defined(CORE_TEENSY)
   extern unsigned long _heap_start;
   extern unsigned long _heap_end;
   extern char *__brkval;
