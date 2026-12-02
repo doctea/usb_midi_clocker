@@ -20,13 +20,11 @@ uint32_t millis() {
 }
 
 void yield() {
-	desktop_serial_poll();
 }
 
 void delay(uint32_t milliseconds) {
 	const uint32_t started = millis();
 	while (millis() - started < milliseconds) {
-		desktop_serial_poll();
 		std::this_thread::sleep_for(std::chrono::milliseconds(1));
 	}
 }

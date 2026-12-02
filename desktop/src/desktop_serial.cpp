@@ -22,6 +22,11 @@ static SOCKET listen_socket = INVALID_SOCKET;
 static SOCKET client_socket = INVALID_SOCKET;
 static std::deque<uint8_t> input_buffer;
 
+// Room for a few full frames, so a viewer that is a little behind loses nothing.
+static const int send_buffer_bytes = 1 << 20;
+// The viewer stopped reading and the send buffer stayed full: output is being dropped.
+static bool client_congested = false;
+
 // ---------------------------------------------------------------------------
 // stdout echo, with frame data filtered out.
 // A frame is: "==START-FRAME==" [w:2][h:2][enc:1][size:4] [size bytes] "==END-FRAME=="
@@ -108,17 +113,17 @@ static void drop_client(const char *reason) {
 	fflush(stdout);
 }
 
-void desktop_serial_begin(uint16_t port) {
+bool desktop_serial_begin(uint16_t port) {
 	WSADATA wsa_data;
 	if (WSAStartup(MAKEWORD(2, 2), &wsa_data) != 0) {
 		fprintf(stderr, "[desktop] WSAStartup failed\n");
-		return;
+		return false;
 	}
 
 	listen_socket = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
 	if (listen_socket == INVALID_SOCKET) {
 		fprintf(stderr, "[desktop] socket() failed: %d\n", WSAGetLastError());
-		return;
+		return false;
 	}
 
 	sockaddr_in address = {};
@@ -133,13 +138,14 @@ void desktop_serial_begin(uint16_t port) {
 		fprintf(stderr, "[desktop] can't listen on port %u: error %d\n", port, WSAGetLastError());
 		closesocket(listen_socket);
 		listen_socket = INVALID_SOCKET;
-		return;
+		return false;
 	}
 
 	u_long non_blocking = 1;
 	ioctlsocket(listen_socket, FIONBIO, &non_blocking);
 	fprintf(stdout, "[desktop] Serial is listening on localhost:%u\n", port);
 	fflush(stdout);
+	return true;
 }
 
 void desktop_serial_poll() {
@@ -154,6 +160,8 @@ void desktop_serial_poll() {
 		ioctlsocket(client_socket, FIONBIO, &non_blocking);
 		int no_delay = 1;
 		setsockopt(client_socket, IPPROTO_TCP, TCP_NODELAY, (const char*)&no_delay, sizeof(no_delay));
+		setsockopt(client_socket, SOL_SOCKET, SO_SNDBUF, (const char*)&send_buffer_bytes, sizeof(send_buffer_bytes));
+		client_congested = false;
 		fprintf(stdout, "\n[desktop] viewer connected\n");
 		fflush(stdout);
 	}
@@ -177,26 +185,34 @@ void desktop_serial_poll() {
 	}
 }
 
+// Like the Teensy's USB serial: if the viewer stops reading, output is lost but the
+// connection stays up.  The viewer resyncs on the next frame marker.
+// A short wait lets a viewer that is only slightly behind catch up.  Once the buffer has
+// stayed full, output is dropped straight away until there is room again, so a stalled
+// viewer can't slow the firmware down.
 static void send_to_client(const uint8_t *data, size_t size) {
-	const uint32_t give_up_after_ms = 500;
+	const long catch_up_wait_ms = 20;
 	size_t sent = 0;
 	while (client_socket != INVALID_SOCKET && sent < size) {
 		int result = send(client_socket, (const char*)data + sent, (int)(size - sent), 0);
 		if (result > 0) {
 			sent += (size_t)result;
+			client_congested = false;
 			continue;
 		}
 		if (WSAGetLastError() != WSAEWOULDBLOCK) {
 			drop_client("write error");
 			return;
 		}
-		// the viewer is behind: wait for room, but not forever
 		fd_set writable;
 		FD_ZERO(&writable);
 		FD_SET(client_socket, &writable);
-		timeval timeout = { 0, (long)give_up_after_ms * 1000 };
+		timeval timeout = { 0, client_congested ? 0 : catch_up_wait_ms * 1000 };
 		if (select(0, nullptr, &writable, nullptr, &timeout) <= 0) {
-			drop_client("viewer stopped reading");
+			if (!client_congested) {
+				fprintf(stdout, "\n[desktop] viewer isn't reading: dropping output until it does\n");
+				client_congested = true;
+			}
 			return;
 		}
 	}
@@ -205,14 +221,14 @@ static void send_to_client(const uint8_t *data, size_t size) {
 // ---------------------------------------------------------------------------
 // DesktopSerial
 // ---------------------------------------------------------------------------
+// These only look at what desktop_serial_poll() has already received.  New bytes arrive
+// once per loop, before loop() runs, as the remote viewer code expects: it must see a
+// command before the debug console's reader does.
 int DesktopSerial::available() {
-	desktop_serial_poll();
 	return (int)input_buffer.size();
 }
 
 int DesktopSerial::read() {
-	if (input_buffer.empty())
-		desktop_serial_poll();
 	if (input_buffer.empty())
 		return -1;
 	uint8_t byte = input_buffer.front();
@@ -221,8 +237,6 @@ int DesktopSerial::read() {
 }
 
 int DesktopSerial::peek() {
-	if (input_buffer.empty())
-		desktop_serial_poll();
 	if (input_buffer.empty())
 		return -1;
 	return input_buffer.front();

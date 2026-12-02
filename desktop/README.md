@@ -18,6 +18,9 @@ Options:
 - `--sd DIR`: folder that stands in for the SD card (default `sd_card_files`).
 
 The log goes to the console.
+Only one sim can use a port at a time; a second one says so and exits.
+
+If it crashes, it prints the fault and an `addr2line` command that names the file and line.
 
 ## See the screen
 
@@ -28,6 +31,32 @@ python ../my_libraries/mymenu/remote_viewer/viewer.py socket://localhost:7777
 ```
 
 Knob, push, Back and Select work the same as with the real unit.
+`--auto-sweep-pages` and `--headless` work too.
+
+## Debug console
+
+The firmware's text console (`help` lists the commands) is on the same port.
+The viewer has no way to type into it, so connect a terminal instead:
+
+```
+python -m serial.tools.miniterm socket://localhost:7777
+```
+
+Useful commands include `save proj 0`, `load snapshot 0` and `tempo 133`.
+Only one connection at a time: connecting the terminal disconnects the viewer.
+
+## Smoke test
+
+`desktop/tools/sim_smoke_test.py` boots the sim on port 7787 with a temporary SD folder. It checks:
+- viewer frames;
+- knob input;
+- that the files saved after save, restart, load and save again match the first save.
+
+```
+python desktop/tools/sim_smoke_test.py
+```
+
+It needs the viewer's Python packages (`pip install -r ../my_libraries/mymenu/remote_viewer/requirements.txt`).
 
 ## What's real and what isn't
 

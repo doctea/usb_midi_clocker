@@ -17,6 +17,8 @@
 
 static const uint16_t default_port = 7777;
 
+void desktop_install_crash_handler();	// desktop_crash.cpp
+
 int main(int argc, char **argv) {
 	uint16_t port = default_port;
 	const char *sd_folder = "sd_card_files";
@@ -32,9 +34,11 @@ int main(int argc, char **argv) {
 
 	// no buffering surprises when piping the log to a file
 	setvbuf(stdout, nullptr, _IONBF, 0);
+	desktop_install_crash_handler();
 
 	desktop_sd_set_root(sd_folder);
-	desktop_serial_begin(port);
+	if (!desktop_serial_begin(port))
+		return 1;
 
 	setup();
 	for (;;) {

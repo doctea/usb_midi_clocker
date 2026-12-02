@@ -51,5 +51,5 @@ class HardwareSerial : public Stream {
 extern HardwareSerial Serial1, Serial2, Serial3, Serial4, Serial5, Serial6, Serial7, Serial8;
 
 // desktop/src/desktop_serial.cpp: called once per main-loop pass to accept/read the socket
-void desktop_serial_begin(uint16_t port);
+bool desktop_serial_begin(uint16_t port);	// false if the port can't be opened
 void desktop_serial_poll();

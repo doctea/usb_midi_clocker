@@ -19,16 +19,18 @@ class BehavioursPanel : /*virtual*/ public MenuItem {
 
             #define MAX_LENGTH 100
             char buf[MAX_LENGTH];
-            unsigned int i = 0;
-            for (auto* usb_behaviour : *behaviour_manager->behaviours_usb) {
-                tft->setTextColor(usb_behaviour->colour, BLACK);
-                if (usb_behaviour->is_connected())
-                    snprintf(buf, MAX_LENGTH, standard_format_connected, i, usb_behaviour->device->product(), usb_behaviour->get_indicator());
-                else
-                    snprintf(buf, MAX_LENGTH, standard_format_disconnected, i, usb_behaviour->get_label());
-                tft->printf(buf);
-                ++i;
-            }
+            #ifdef ENABLE_USB   // behaviours_usb is only allocated with USB host enabled
+                unsigned int i = 0;
+                for (auto* usb_behaviour : *behaviour_manager->behaviours_usb) {
+                    tft->setTextColor(usb_behaviour->colour, BLACK);
+                    if (usb_behaviour->is_connected())
+                        snprintf(buf, MAX_LENGTH, standard_format_connected, i, usb_behaviour->device->product(), usb_behaviour->get_indicator());
+                    else
+                        snprintf(buf, MAX_LENGTH, standard_format_disconnected, i, usb_behaviour->get_label());
+                    tft->printf(buf);
+                    ++i;
+                }
+            #endif
             
             #ifdef ENABLE_USBSERIAL
                 pos.y = tft->getCursorY();
