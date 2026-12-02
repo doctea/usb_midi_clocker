@@ -54,8 +54,10 @@ class ILI9341_t3n : public Print {
 
 	// setup / hardware: nothing to do
 	void begin(uint32_t = 0, uint32_t = 0) { ensure_framebuffer(); }
+	// Matches the doctea fork of the driver, where rotation 1 stays portrait (240x320)
+	// to suit the newer board revision.  Only rotation 3 swaps width and height.
 	void setRotation(uint8_t rotation) {
-		if (rotation & 1) {
+		if (rotation % 4 == 3) {
 			screen_width = ILI9341_TFTHEIGHT;
 			screen_height = ILI9341_TFTWIDTH;
 		} else {

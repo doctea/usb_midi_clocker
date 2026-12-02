@@ -107,7 +107,7 @@ def main():
     try:
         check(int(sim.caps.get("pages", 0)) > 50, f"viewer hello: {sim.caps.get('pages')} pages")
         frame = sim.frame()
-        check(frame.shape[:2] == (240, 320), "frame is 320x240")
+        check(frame.shape[:2] == (320, 240), "frame is 240x320 (portrait, like the hardware)")
         check(frame.reshape(-1, frame.shape[2]).std(axis=0).max() > 0, "frame isn't blank")
 
         first = sim.page_title()
