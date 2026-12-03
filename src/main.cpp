@@ -708,7 +708,7 @@ void loop() {
   #endif
   //static unsigned long last_ticked_at_micros = 0;
 
-  #ifdef ENABLE_USB
+  #ifdef ENABLE_PC_USB_MIDI
     // Bound device-MIDI latency before the expensive UI/CV/behaviour work.
     RECORD_USB_PHASE(PCUSBRead);
     read_usb_from_computer();

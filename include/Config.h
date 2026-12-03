@@ -111,6 +111,10 @@
 #ifndef DESKTOP_SIM
 	#define ENABLE_USB          // USB host behaviours (the desktop sim has no USB host)
 #endif
+#if defined(ENABLE_USB) || defined(DESKTOP_SIM)
+	#define ENABLE_PC_USB_MIDI          // MIDI to/from the computer (usbMIDI; the sim maps it to Windows MIDI ports)
+	#define ENABLE_PC_MIDI_BEHAVIOUR    // "PC MIDI" behaviour: clock and configurable CCs out to the computer
+#endif
 #define ENABLE_CV_GATE_OUTPUT    // clock and sequencer outputs
 
 #ifdef ENABLE_USB

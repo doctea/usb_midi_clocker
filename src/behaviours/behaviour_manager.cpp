@@ -40,6 +40,7 @@
 
 #include "behaviours/behaviour_midibassproxy.h"
 #include "behaviours/behaviour_arpeggiator.h"
+#include "behaviours/behaviour_pcmidi.h"
 
 #include "behaviours/behaviour_euclidianrhythms.h"
 #include "behaviours/behaviour_turingmachine.h"
@@ -265,6 +266,11 @@ void setup_behaviour_manager() {
 
     behaviour_arpeggiator = new VirtualBehaviour_Arpeggiator();
     behaviour_manager->registerBehaviour(behaviour_arpeggiator);
+
+    #ifdef ENABLE_PC_MIDI_BEHAVIOUR
+        behaviour_pcmidi = new VirtualBehaviour_PCMIDI();
+        behaviour_manager->registerBehaviour(behaviour_pcmidi);
+    #endif
 
     #ifdef ENABLE_CRAFTSYNTH_USB
         Serial_println(F("about to register DeviceBehaviour_CraftSynth...")); Serial_flush();
