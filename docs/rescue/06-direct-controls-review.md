@@ -55,3 +55,21 @@ The agent also left a comment wondering whether lock should still allow modulati
 - **Tests:** more Python/JS host tests were added (foundling, seqlib, mymenu). They do compile the real classes, so they're better than the old regex-extraction ones. Still worth deciding how you want tests done from here, per inventory item B15.
 
 **You:**
+
+---
+
+## 4. Leftover Session hooks in seqlib and saveloadlib (added 2026-12-03)
+
+These were left in place when the Session prototype was removed. Nothing in the app uses them now.
+
+- **saveloadlib:** in-memory snapshots of a settings branch (`capture_host`), applying them all-or-nothing (`apply_strict`), plus diff/transition helpers. All of it came in your "snapshotting diffs" commit `b577971`, which you listed as a keeper (A6).
+- **seqlib:** "prepare, then commit" support for the pattern **output selector** and the **Turing note array**, so they can be snapshotted and restored in memory.
+
+**Recommendation: keep it all.** It's exactly what clips need:
+- "keep a good bit" = snapshot the lane;
+- launch = apply all-or-nothing;
+- revert = a snapshot of what the launch replaced.
+
+It already handles Turing notes. Only the diff/transition helpers were specific to the old baseline design. They're harmless, and can be trimmed later if clips end up not using them.
+
+**You:**
