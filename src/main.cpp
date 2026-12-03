@@ -17,6 +17,9 @@
 
 #include "BootConfig.h"
 #include "Config.h"
+#ifdef ENABLE_SESSION
+  #include "session/session_lanes.h"
+#endif
 #include "transport_state.h"
 
 #if defined(GDB_DEBUG) or defined(USB_MIDI16_DUAL_SERIAL)
@@ -762,6 +765,9 @@ void loop() {
       && queued_scene_project == project->current_project_number) {
     project->load_scene(queued_scene_number);
   }
+  #ifdef ENABLE_SESSION
+    session_loop();
+  #endif
 
   if (!playing || (clock_mode!=CLOCK_INTERNAL || ticked) || (micros() + average_loop_micros) < (last_ticked_at_micros + micros_per_tick)) {
     // hmm actually if we just ticked then we potentially have MORE time to work with than if we havent just ticked..!

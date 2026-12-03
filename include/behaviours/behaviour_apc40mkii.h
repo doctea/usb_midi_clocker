@@ -43,6 +43,9 @@
 #ifdef ENABLE_PROGRESSION
     #include "arranger.h"
 #endif
+#ifdef ENABLE_SESSION
+    #include "session/session_lanes.h"
+#endif
 
 // use parameter library adapter to handle cc events
 #include "midi/midi_cc_source.h"
@@ -135,6 +138,39 @@ class DeviceBehaviour_APC40MKII : virtual public DeviceBehaviourUSBBase, virtual
                         arranger->queue_phrase_section(section);
                 }
                 update_scene_launch_leds(true);
+            }
+        #endif
+
+        #ifdef ENABLE_SESSION
+            uint32_t drawn_lane_revision = 0;
+            bool lane_leds_drawn = false;
+
+            // Track Select LEDs show which lane is selected (these LEDs can only be on or off)
+            void update_lane_select_leds(bool force = false) {
+                if (!this->apc_controller.device.isConnected())
+                    return;
+                if (!force && this->lane_leds_drawn && this->drawn_lane_revision == session_lanes.revision())
+                    return;
+                for (uint8_t lane = 0; lane < SessionLanes::lane_count; ++lane) {
+                    uint8_t state = 0;
+                    if (lane == session_lanes.selected())
+                        state = 1;
+                    this->apc_controller.feedback.setButtonLED(APC40MKII::tracks::BUTTON_SELECTOR, lane, state);
+                }
+                this->drawn_lane_revision = session_lanes.revision();
+                this->lane_leds_drawn = true;
+            }
+
+            // Track Select N selects lane N (incoming channels are 1-based)
+            void handle_track_select(uint8_t channel, uint8_t note, bool pressed) {
+                if (
+                    note != APC40MKII::tracks::BUTTON_SELECTOR
+                    || channel < 1
+                    || channel > SessionLanes::lane_count
+                    || !pressed
+                )
+                    return;
+                session_lanes.select(channel - 1);
             }
         #endif
 
@@ -638,6 +674,9 @@ class DeviceBehaviour_APC40MKII : virtual public DeviceBehaviourUSBBase, virtual
             #ifdef ENABLE_PROGRESSION
                 this->update_scene_launch_leds(true);
             #endif
+            #ifdef ENABLE_SESSION
+                this->update_lane_select_leds(true);
+            #endif
         }
 
         virtual void loop(uint32_t ticks) override {
@@ -648,6 +687,9 @@ class DeviceBehaviour_APC40MKII : virtual public DeviceBehaviourUSBBase, virtual
             #endif
             #ifdef ENABLE_PROGRESSION
                 this->update_scene_launch_leds();
+            #endif
+            #ifdef ENABLE_SESSION
+                this->update_lane_select_leds();
             #endif
             this->synchronize_transport_state();
             #ifdef ENABLE_PARAMETERS_MIDI_LEARN
@@ -663,6 +705,9 @@ class DeviceBehaviour_APC40MKII : virtual public DeviceBehaviourUSBBase, virtual
         virtual void disconnect_device() override {
             #ifdef ENABLE_PROGRESSION
                 this->scene_buttons_held = 0;
+            #endif
+            #ifdef ENABLE_SESSION
+                this->lane_leds_drawn = false;
             #endif
             #ifdef APC40_HAS_NOTE_INPUTS
                 this->apc_control_inputs.release_note_inputs();
@@ -684,6 +729,9 @@ class DeviceBehaviour_APC40MKII : virtual public DeviceBehaviourUSBBase, virtual
                         this->apc_controller.midiLearnDeviceState;
                 #endif
                 this->handle_scene_button(inChannel, inNumber, inVelocity != 0, learning);
+            #endif
+            #ifdef ENABLE_SESSION
+                this->handle_track_select(inChannel, inNumber, inVelocity != 0);
             #endif
             this->apc_transport.receiveMidiMessage(0x90, inChannel, inNumber, inVelocity);
             #ifdef APC40_HAS_NOTE_INPUTS
