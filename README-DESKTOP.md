@@ -2,6 +2,7 @@
 
 Run the clocker as a Windows program and see its screen in the remote viewer.
 More detail is in [desktop/README.md](desktop/README.md).
+For people trying the demo exe, with no build needed: [QUICKSTART-DESKTOP.md](QUICKSTART-DESKTOP.md).
 
 Commands are for PowerShell, run from this folder (`usb_teensy_clocker`).
 
