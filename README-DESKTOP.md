@@ -19,9 +19,11 @@ Commands are for PowerShell, run from this folder (`usb_teensy_clocker`).
 ## Build
 
 ```
-$env:PATH = "C:\msys64\ucrt64\bin;$env:PATH"
 ~\.platformio\penv\Scripts\pio.exe run -e desktop
 ```
+
+Or pick the `desktop` env in VS Code's PlatformIO bar and press Build.
+The build finds MinGW in `C:\msys64\ucrt64\bin` itself; set `MINGW_BIN` if it's somewhere else.
 
 Close the sim first if it's running, or the build fails with "Access is denied".
 
