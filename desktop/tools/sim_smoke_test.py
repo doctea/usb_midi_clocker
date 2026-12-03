@@ -26,11 +26,11 @@ PORT = 7787
 class Sim:
     """One run of the sim, with a viewer connection that only gets frames when asked."""
 
-    def __init__(self, sd_dir, log_path):
+    def __init__(self, sd_dir, log_path, extra_args=()):
         self.log_path = Path(log_path)
         self.log_file = open(self.log_path, "wb")
         self.proc = subprocess.Popen(
-            [str(EXE), "--sd", str(sd_dir), "--port", str(PORT)],
+            [str(EXE), "--sd", str(sd_dir), "--port", str(PORT), *extra_args],
             stdout=self.log_file, stderr=subprocess.STDOUT, cwd=str(CLOCKER),
         )
         deadline = time.time() + 60
@@ -116,6 +116,9 @@ def main():
         check(second != first, f"knob right moves to the next page ({first} -> {second})")
         sim.key("d")
         check(sim.page_title() == first, "knob left moves back")
+
+        sim.console("listbehaviours")
+        check("PC MIDI" in sim.log(), "the PC MIDI behaviour is there")
 
         sim.console("tempo 133")
         sim.console("save proj 0")

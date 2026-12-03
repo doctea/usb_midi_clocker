@@ -2,8 +2,8 @@
 //
 // Every send*() funnels into send() / sendSysEx(), and incoming messages go through
 // receive(), which sets getType()/getData1()... and calls the setHandle*() callbacks.
-// Stage 1: nothing is connected, so sends are dropped and read() finds nothing.
-// Stage 2 (PC MIDI) subclasses this and overrides send(), sendSysEx() and read().
+// The base class drops sends and reads nothing; usb_midi_class (below) overrides
+// send(), sendSysEx() and read() to use Windows MIDI ports.
 #pragma once
 
 #include <cstdint>
@@ -273,5 +273,12 @@ class DesktopMIDIPort {
 };
 
 // Teensy's own USB MIDI device link to the computer (the DAW).
-class usb_midi_class : public DesktopMIDIPort {};
+// In the sim it's one Windows MIDI In port and one Out port (desktop_midi_winmm.cpp);
+// all four USB cables share them.
+class usb_midi_class : public DesktopMIDIPort {
+	public:
+	void send(uint8_t type, uint8_t data1, uint8_t data2, uint8_t channel, uint8_t cable = 0) override;
+	void sendSysEx(uint32_t length, const uint8_t *data, bool has_term = false, uint8_t cable = 0) override;
+	bool read(uint8_t channel = 0) override;
+};
 extern usb_midi_class usbMIDI;

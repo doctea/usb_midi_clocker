@@ -47,7 +47,29 @@ python ..\my_libraries\mymenu\remote_viewer\viewer.py socket://localhost:7777
 
 The knob, push, Back and Select controls work as on the real unit.
 
+## MIDI
+
+The sim's "PC USB" MIDI (what the real unit sends to and gets from the computer) goes to Windows MIDI ports.
+To connect it to a DAW or other app, use a loopback port: a virtual cable between two programs.
+
+1. Make loopback ports. Either:
+   - Windows 11 with Windows MIDI Services already has "Default App Loopback (A)" and "(B)": what goes out on A comes in on B, and the other way round.
+     The sim uses A for In and Out; the other app uses B.
+   - Or install [loopMIDI](https://www.tobias-erichsen.de/software/loopmidi.html) and make two ports, e.g. "clocker out" and "clocker in".
+     The sim's Out goes to "clocker out" and the other app listens on it; the other app sends to "clocker in", which is the sim's In.
+2. In the viewer, open the **PC MIDI ports** page and pick the In and Out ports. The choice is saved.
+3. Don't let the sim's Out loop back into its own In, or it hears its own clock and Start.
+
+What goes over it:
+- **Notes and CCs:** route them in the MIDI matrix with the "PC USB In" sources and the "PC : Host" targets.
+- **Clock out:** on the **PC MIDI** behaviour page (Clock out on/off, divider). It's on by default in the sim.
+- **CC outputs:** the PC MIDI page has 8 CC parameters (CC number and channel are settable). Like other parameters, they can be modulated.
+- **Clock in:** send Start and clock from the other app, and the sim switches to external clock.
+- SysEx isn't supported.
+
 ## Options
 
 - `--port 7778`: use another port (then use `socket://localhost:7778` in the viewer).
 - `--sd D:\some\folder`: keep the saves somewhere else.
+- `--list-midi`: list the Windows MIDI ports and exit.
+- `--midi-in NAME` / `--midi-out NAME`: use these MIDI ports this time, instead of the saved choice.
