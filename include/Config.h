@@ -28,9 +28,6 @@
 #ifdef ENABLE_ARRANGER
     #define ENABLE_PROGRESSION
 #endif
-#if defined(ENABLE_STORAGE) && defined(ENABLE_ARRANGER)
-    #define ENABLE_SESSION
-#endif
 #if defined(ENABLE_PROGRESSION) && defined(ENABLE_SCALES)
     #define ENABLE_APCMINI_PROGRESSIONS
 #else

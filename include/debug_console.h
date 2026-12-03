@@ -8,9 +8,6 @@
 
 #include "project.h"
 #include "storage.h"
-#ifdef ENABLE_SESSION
-    #include "session_controller.h"
-#endif
 #include "midi/midi_note_debug_console.h"
 #ifdef ENABLE_USB
     #include <USBHost_t36.h>
@@ -109,137 +106,6 @@ bool execute_command(const char *command_line) {
     if (strcmp(command, "notes") == 0) {
         execute_midi_note_debug_command(midi_matrix_manager, arg1, arg2);
         return true;
-#ifdef ENABLE_SESSION
-    } else if (strcmp(command, "session") == 0) {
-        const char* subcommand = arg1;
-        if (*subcommand == '\0' || strcmp(subcommand, "status") == 0 || strcmp(subcommand, "show") == 0) {
-            Serial_printf("Session scene=%u lane=%u quantize=%s revision=%lu\n",
-                (unsigned)session_controller.selected_scene() + 1,
-                (unsigned)session_controller.selected_lane() + 1,
-                SessionController::quantize_label(session_controller.quantize_mode()),
-                (unsigned long)session_controller.revision());
-            Serial_printf("targets=%u capture_pending=%u recall_pending=%u\n",
-                (unsigned)session_controller.target_count(),
-                session_controller.capture_pending() ? 1u : 0u,
-                session_controller.recall_pending() ? 1u : 0u);
-            for (uint8_t lane = 0; lane < SessionController::lane_count; ++lane) {
-                const auto* target = session_controller.lane_target(lane);
-                const char* mode = session_controller.lane_mode(lane) == SessionController::LaneMode::Solo ? "solo" :
-                    (session_controller.lane_mode(lane) == SessionController::LaneMode::Muted ? "mute" : "normal");
-                const uint8_t active = session_controller.active_scene(lane);
-                Serial_printf("lane %u target=%s active_scene=%u mode=%s baseline=%u led=0x%04X\n",
-                    (unsigned)lane + 1,
-                    target ? target->label : "unassigned",
-                    active == SessionController::unassigned ? 0u : (unsigned)active + 1u,
-                    mode,
-                    session_controller.lane_baseline_ready(lane) ? 1u : 0u,
-                    (unsigned)session_controller.lane_led_colour(lane));
-            }
-            for (uint8_t target = 0; target < session_controller.target_count(); ++target) {
-                const auto* item = session_controller.target(target);
-                if (item) Serial_printf("target %u id=%s label=%s led=0x%04X\n",
-                    (unsigned)target + 1, item->id, item->label, (unsigned)item->led_colour);
-            }
-            for (uint8_t lane = 0; lane < SessionController::lane_count; ++lane) {
-                uint8_t clips = 0;
-                for (uint8_t scene = 0; scene < SessionController::scene_count; ++scene)
-                    if (session_controller.cell_available(scene, lane)) ++clips;
-                if (clips) Serial_printf("lane %u captured_clips=%u\n", (unsigned)lane + 1, (unsigned)clips);
-            }
-            if (session_controller.recall_pending()) {
-                Serial_printf("queue lane=%u scene=%u stop=%u\n",
-                    (unsigned)session_controller.queued_lane() + 1,
-                    session_controller.queued_scene() == SessionController::unassigned
-                        ? 0u : (unsigned)session_controller.queued_scene() + 1u,
-                    session_controller.stop_pending() ? 1u : 0u);
-            }
-            return true;
-        } else if (strcmp(subcommand, "focus") == 0) {
-            int scene = 0, lane = 0;
-            if (sscanf(arg2, "%i %i", &scene, &lane) != 2
-                    || !session_controller.focus((uint8_t)(scene - 1), (uint8_t)(lane - 1))) {
-                Serial_println("Usage: session focus <scene 1-10> <lane 1-8>");
-                return true;
-            }
-            Serial_printf("Session focused scene=%i lane=%i\n", scene, lane);
-            return true;
-        } else if (strcmp(subcommand, "lane") == 0) {
-            int lane = 0;
-            char mode_text[16] = "";
-            if (sscanf(arg2, "%i %15s", &lane, mode_text) != 2
-                    || lane < 1 || lane > SessionController::lane_count) {
-                Serial_println("Usage: session lane <1-8> <normal|solo|mute>");
-                return true;
-            }
-            SessionController::LaneMode mode = SessionController::LaneMode::Normal;
-            if (strcmp(mode_text, "solo") == 0) mode = SessionController::LaneMode::Solo;
-            else if (strcmp(mode_text, "mute") == 0 || strcmp(mode_text, "muted") == 0)
-                mode = SessionController::LaneMode::Muted;
-            else if (strcmp(mode_text, "normal") != 0) {
-                Serial_println("Usage: session lane <1-8> <normal|solo|mute>");
-                return true;
-            }
-            session_controller.set_lane_mode((uint8_t)(lane - 1), mode);
-            Serial_printf("Lane %i mode=%s\n", lane, mode_text);
-            return true;
-        } else if (strcmp(subcommand, "quantize") == 0) {
-            SessionController::QuantizeMode mode = SessionController::QuantizeMode::OneBar;
-            if (strcmp(arg2, "none") == 0) mode = SessionController::QuantizeMode::None;
-            else if (strcmp(arg2, "8") == 0 || strcmp(arg2, "8bar") == 0) mode = SessionController::QuantizeMode::EightBars;
-            else if (strcmp(arg2, "4") == 0 || strcmp(arg2, "4bar") == 0) mode = SessionController::QuantizeMode::FourBars;
-            else if (strcmp(arg2, "2") == 0 || strcmp(arg2, "2bar") == 0) mode = SessionController::QuantizeMode::TwoBars;
-            else if (strcmp(arg2, "1") == 0 || strcmp(arg2, "1bar") == 0) mode = SessionController::QuantizeMode::OneBar;
-            else if (strcmp(arg2, "1/4") == 0 || strcmp(arg2, "quarter") == 0) mode = SessionController::QuantizeMode::Quarter;
-            else if (strcmp(arg2, "1/8") == 0 || strcmp(arg2, "eighth") == 0) mode = SessionController::QuantizeMode::Eighth;
-            else if (strcmp(arg2, "1/16") == 0 || strcmp(arg2, "sixteenth") == 0) mode = SessionController::QuantizeMode::Sixteenth;
-            else {
-                Serial_println("Usage: session quantize <none|8|4|2|1|1/4|1/8|1/16>");
-                return true;
-            }
-            session_controller.set_quantize_mode(mode);
-            Serial_printf("%s\n", SessionController::quantize_label(mode));
-            return true;
-        } else if (strcmp(subcommand, "capture") == 0) {
-            int scene = 0, lane = 0;
-            if (sscanf(arg2, "%i %i", &scene, &lane) != 2) {
-                scene = session_controller.selected_scene() + 1;
-                lane = session_controller.selected_lane() + 1;
-            }
-            if (scene >= 1 && scene <= SessionController::scene_count
-                    && lane >= 1 && lane <= SessionController::lane_count)
-                session_controller.focus((uint8_t)(scene - 1), (uint8_t)(lane - 1));
-            request_session_capture(false);
-            Serial_printf("Capture requested scene=%i lane=%i\n", scene, lane);
-            return true;
-        } else if (strcmp(subcommand, "launch") == 0) {
-            int scene = 0, lane = 0;
-            if (sscanf(arg2, "%i %i", &scene, &lane) != 2) {
-                scene = session_controller.selected_scene() + 1;
-                lane = session_controller.selected_lane() + 1;
-            }
-            if (scene >= 1 && scene <= SessionController::scene_count
-                    && lane >= 1 && lane <= SessionController::lane_count) {
-                session_controller.focus((uint8_t)(scene - 1), (uint8_t)(lane - 1));
-                request_session_recall(false);
-                Serial_printf("Launch requested scene=%i lane=%i\n", scene, lane);
-            } else {
-                Serial_println("Usage: session launch <scene 1-10> <lane 1-8>");
-            }
-            return true;
-        } else if (strcmp(subcommand, "stop") == 0) {
-            int lane = arg2[0] ? atoi(arg2) : (int)session_controller.selected_lane() + 1;
-            if (lane >= 1 && lane <= SessionController::lane_count) {
-                session_controller.focus(session_controller.selected_scene(), (uint8_t)(lane - 1));
-                request_session_recall(true);
-                Serial_printf("Stop requested lane=%i\n", lane);
-            } else {
-                Serial_println("Usage: session stop <lane 1-8>");
-            }
-            return true;
-        }
-        Serial_println("Usage: session <status|focus|lane|quantize|capture|launch|stop>");
-        return true;
-#endif
     } else if (strcmp(command, "gate") == 0) {
         int bank = atoi(arg1);
         int gate = 0;
@@ -932,16 +798,6 @@ bool execute_command(const char *command_line) {
         Serial_println("    reset - Reset the device");
         Serial_println("    FLASH - reset in bootloader/ready-to-flash mode");
         Serial_println("    help - Show this help message");
-#ifdef ENABLE_SESSION
-        Serial_println("  == session commands ==");
-        Serial_println("    session status - Show Session targets, lanes, clips and queued actions");
-        Serial_println("    session focus <scene 1-10> <lane 1-8> - Set Session focus");
-        Serial_println("    session lane <1-8> <normal|solo|mute> - Set lane performance mode");
-        Serial_println("    session quantize <none|8|4|2|1|1/4|1/8|1/16> - Set quantize mode");
-        Serial_println("    session capture [scene lane] - Queue Session capture");
-        Serial_println("    session launch [scene lane] - Queue clip launch");
-        Serial_println("    session stop [lane] - Queue lane stop");
-#endif
         Serial_println("  == saveload/file commands ==");
         Serial_println("    showtree [scopemask] - Show the current settings tree (optional scopemask, outputs to depth 8)");
         Serial_println("    list <project_number> - List files on the SD card for the given project");

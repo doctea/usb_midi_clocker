@@ -3,9 +3,6 @@
 #include "Config.h"
 
 #include "storage.h"
-#ifdef ENABLE_SESSION
-    #include "session_controller.h"
-#endif
 #ifdef ENABLE_LOOPER
 #include "midi/midi_looper.h"
 #endif
@@ -177,9 +174,6 @@ class Project : public SHDynamic<0, 8> {
 
         void loadProjectNumber(int number) {
             if (this->debug) Serial_printf(F("Project#setProjectNumber(%i)...\n"), number);
-            #ifdef ENABLE_SESSION
-                session_controller.reset_project();
-            #endif
             //if (this->current_project_number!=number) {
                 this->current_project_number = number;
                 if (this->debug) Serial_printf(F("Switched to project number %i\n"), this->current_project_number);
@@ -245,12 +239,8 @@ class Project : public SHDynamic<0, 8> {
             if (debug) { Serial_printf(F("load for selected_scene_number %i\n"), selected_scene_number); Serial_flush(); }
             uint32_t micros_start = micros();
             bool result = storage::load_scene(current_project_number, selected_scene_number, &storage::current_state, debug);
-            if (result) {
+            if (result)
                 loaded_scene_number = selected_scene_number;
-                #ifdef ENABLE_SESSION
-                    session_accept_loaded_state();
-                #endif
-            }
             uint32_t micros_end = micros();
             Serial_printf(F("storage::load_scene took %lu microseconds (result: %s).\n"), micros_end - micros_start, result ? "success" : "failure");
             Serial_flush();
@@ -430,9 +420,6 @@ class Project : public SHDynamic<0, 8> {
             snprintf(filename, MAX_FILEPATH, FILEPATH_PROJECT_SETTINGS_FORMAT, project_number);
             Serial_printf(F("load_project_settings(%i) opening %s\n"), project_number, filename);
             sl_scope_t load_scope = SL_SCOPE_PROJECT;
-            #ifdef ENABLE_SESSION
-                session_controller.invalidate_baseline();
-            #endif
             if (this->load_matrix_mappings) {
                 midi_matrix_manager->reset_matrix();  // disconnect before applying routing from file
                 load_scope = (sl_scope_t)(SL_SCOPE_PROJECT | SL_SCOPE_ROUTING);
@@ -442,9 +429,6 @@ class Project : public SHDynamic<0, 8> {
             bool loaded_ok = sl_load_from_file(filename, load_scope);
             if (loaded_ok) {
                 Serial_printf(F("Loaded project settings in %u microseconds.\n"), micros() - micros_start);
-                #ifdef ENABLE_SESSION
-                    session_accept_loaded_state();
-                #endif
             } else {
                 Serial_printf(F("Failed to load project settings from %s (missing or unreadable).\n"), filename);
             }

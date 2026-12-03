@@ -166,15 +166,6 @@ class VirtualBehaviour_TuringMachine : virtual public DeviceBehaviourUltimateBas
         }
     #endif
 
-    uint8_t get_session_target_count() const {
-        return sequencer ? sequencer->get_number_patterns() : 0;
-    }
-
-    SimplePattern* get_session_target(uint8_t index) {
-        return sequencer && index < sequencer->get_number_patterns()
-            ? sequencer->get_pattern(index) : nullptr;
-    }
-
     virtual void setup_saveable_settings() override {
         DeviceBehaviourUltimateBase::setup_saveable_settings();
         // Register sequencer as a child; sl_setup_all will call sequencer->setup_saveable_settings()

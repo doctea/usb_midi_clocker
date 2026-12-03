@@ -11,7 +11,6 @@
 #include "mymenu/menu_looper.h"
 #include "mymenu/menu_midi_matrix.h"
 #include "mymenu/menu_project.h"
-#include "mymenu/menu_session.h"
 #include "mymenu/menu_sequencer.h"
 #include "mymenu/menu_taptempo.h"
 
@@ -202,10 +201,7 @@ void setup_menu(bool button_high_state) {
     #endif
 
     setup_menu_project();
-    #ifdef ENABLE_SESSION
-        setup_menu_session();
-    #endif
-        
+
     #if defined(ENABLE_CLOCKS) || defined(ENABLE_SEQUENCER)
         setup_menu_sequencer();
     #endif
