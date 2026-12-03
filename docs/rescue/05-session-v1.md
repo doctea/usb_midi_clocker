@@ -53,6 +53,14 @@ Keep the EucDrums lock helpers (`get_lock_target()` and friends): the APCMini lo
 - Assignments are saved, so testing is easy.
 - Track Select selects a lane, with LEDs showing which one.
 
+**Status:** written (fd493c6), not yet built. Per-behaviour details for the later steps are drafted in [07-lane-profiles.md](07-lane-profiles.md).
+
+How to try it:
+- **Project > Session** page: set "Lane 1" to Euclidian Rhythms, and so on.
+- **Serial:** `lanes`, `lanes candidates`, `lanes assign 1 1`, `lanes select 2`.
+- **APC40:** press Track Select 1–8. That button lights, and the screen flashes "Lane N: …".
+- **Saving:** save the project, reload it, and check the lanes come back.
+
 ### 3. Lock
 - Record Arm toggles the lane's lock, and its LED shows it (solid; the hardware can't blink Record Arm).
 - The lock hook is implemented for EucDrums, Turing and FlexiArp.
