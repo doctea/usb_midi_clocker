@@ -16,7 +16,7 @@ Fundamentally I guess the aim is to tie together and make useful, in a Eurorack 
 
 Uses a TFT screen and a rotary encoder and buttons to control options.  Saves to SD with functions such as unlimited projects, per-project sequences that store and recall clock divisions and sequencer patterns, a MIDI looper, etc.  Option to auto-advance through these sequences/loops for rudimentary song chaining.
 
-Developer documentation: [MIDI note routing and quantisation](docs/midi-note-routing.md).
+Developer documentation: [MIDI note routing and quantisation](docs/midi-note-routing.md), [Direct controls](docs/direct-controls.md).
 
 ## Session (capture prototype)
 

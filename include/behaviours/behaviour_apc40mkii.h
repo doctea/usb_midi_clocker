@@ -15,6 +15,16 @@
     // #define ENABLE_APC40_GENERAL_BUTTONS
 #endif
 
+#ifdef ENABLE_APC40_EUCLIDEAN_DEVICE_KNOBS
+    #ifndef ENABLE_EUCLIDIAN
+        #error "ENABLE_APC40_EUCLIDEAN_DEVICE_KNOBS requires ENABLE_EUCLIDIAN"
+    #endif
+    // device knobs edit Euclidean base values directly, so they are not also modulation sources
+    #undef ENABLE_APC40_DEVICE_KNOBS
+    #include "behaviours/behaviour_euclidianrhythms.h"
+    #include "menu_direct_control_feedback.h"
+#endif
+
 #ifdef ENABLE_PARAMETERS
     #define APC40_ENABLE_PARAMETERS 1
 #endif
@@ -151,6 +161,92 @@ class DeviceBehaviour_APC40MKII : virtual public DeviceBehaviourUSBBase, virtual
                         this->apc_control_inputs.bind(this->device_knob_inputs[bank][knob]->get_control_id(),
                             this->device_knob_inputs[bank][knob]);
                         #endif
+                    }
+                }
+            }
+        #endif
+
+        #ifdef ENABLE_APC40_EUCLIDEAN_DEVICE_KNOBS
+            DirectControlFeedback device_knob_feedback{"APC40"};
+
+            // device bank N edits patterns 2N and 2N+1; knobs 1-4 and 5-8 are steps, pulses, rotation, duration
+            static EuclidianPattern *get_device_knob_pattern(uint8_t bank, uint8_t knob) {
+                if (behaviour_euclidianrhythms == nullptr || bank >= 8 || knob >= 8)
+                    return nullptr;
+                return behaviour_euclidianrhythms->get_pattern(bank * 2 + knob / 4);
+            }
+
+            static const DirectControl *get_device_knob_control(const EuclidianPattern &pattern, uint8_t knob) {
+                return pattern.get_direct_control(knob % 4);
+            }
+
+            static double get_control_positions(const DirectControl &control, const DirectControlHost &host) {
+                const double step = control.step(host);
+                if (!(step > 0.0))
+                    return 0.0;
+                return std::round((control.maximum(host) - control.minimum(host)) / step);
+            }
+
+            static double device_knob_to_value(const DirectControl &control, const DirectControlHost &host, uint8_t knob_value) {
+                const double positions = get_control_positions(control, host);
+                const double position = std::floor((knob_value * positions + 63.0) / 127.0);
+                if (position >= positions)
+                    return control.maximum(host);
+                return control.minimum(host) + position * control.step(host);
+            }
+
+            static uint8_t value_to_device_knob(const DirectControl &control, const DirectControlHost &host, double value) {
+                const double positions = get_control_positions(control, host);
+                if (!(positions > 0.0))
+                    return 0;
+                double position = std::round((value - control.minimum(host)) / control.step(host));
+                if (!(position > 0.0))
+                    return 0;
+                if (position > positions)
+                    position = positions;
+                return static_cast<uint8_t>(std::floor((position * 127.0 + std::floor(positions / 2.0)) / positions));
+            }
+
+            void handle_device_knob(uint8_t bank, uint8_t knob, uint8_t value) {
+                EuclidianPattern *pattern = get_device_knob_pattern(bank, knob);
+                if (pattern == nullptr) return;
+                const DirectControl *control = get_device_knob_control(*pattern, knob);
+                if (control == nullptr) return;
+                if (control->set(*pattern, device_knob_to_value(*control, *pattern, value)))
+                    this->device_knob_feedback.report_change(*pattern, *control);
+            }
+
+            void report_device_knob_mapping(uint8_t bank) {
+                DirectControlSlot slots[8];
+                for (uint8_t knob = 0; knob < 8; ++knob) {
+                    EuclidianPattern *pattern = get_device_knob_pattern(bank, knob);
+                    if (pattern != nullptr)
+                        slots[knob] = DirectControlSlot(pattern, get_device_knob_control(*pattern, knob));
+                }
+                this->device_knob_feedback.report_mapping(APC40Controller::getDeviceBankName(bank), slots, 8);
+            }
+
+            // only move a ring when its position no longer maps to the model value, so turning isn't fought
+            void update_device_knob_rings() {
+                for (uint8_t bank = 0; bank < 8; ++bank) {
+                    for (uint8_t knob = 0; knob < 8; ++knob) {
+                        EuclidianPattern *pattern = get_device_knob_pattern(bank, knob);
+                        if (pattern == nullptr) continue;
+                        const DirectControl *control = get_device_knob_control(*pattern, knob);
+                        if (control == nullptr) continue;
+                        const double value = control->get(*pattern);
+                        const uint8_t ring = value_to_device_knob(*control, *pattern, value);
+                        const APC40ControlId id {APC40ControlKind::DeviceKnob, bank, knob};
+                        APC40VirtualEncoderState state;
+                        if (!this->apc_controller.getKnobState(id, state)) continue;
+                        if (
+                            state.ringMode == APC40EncoderRingMode::Automatic
+                            && (state.value == ring || device_knob_to_value(*control, *pattern, state.value) == value)
+                        ) continue;
+                        state.value = ring;
+                        state.polarity = APC40EncoderPolarity::Unipolar;
+                        state.ringMode = APC40EncoderRingMode::Automatic;
+                        this->apc_controller.setKnobState(id, state);
                     }
                 }
             }
@@ -947,6 +1043,14 @@ class DeviceBehaviour_APC40MKII : virtual public DeviceBehaviourUSBBase, virtual
             this->apc_controller.onTempoEncoderDelta = [this](int16_t delta) {
                 this->tempo_knob_input->apply_delta(delta);
             };
+            #ifdef ENABLE_APC40_EUCLIDEAN_DEVICE_KNOBS
+                this->apc_controller.onDeviceKnobChanged = [this](uint8_t bank, uint8_t knob, uint8_t value) {
+                    this->handle_device_knob(bank, knob, value);
+                };
+                this->apc_controller.onDeviceBankSelected = [this](uint8_t bank) {
+                    this->report_device_knob_mapping(bank);
+                };
+            #endif
 
             this->apc_controller.onTrackFaderChanged = [this](uint8_t track, uint8_t value) {
                 if (track < 8 && this->track_fader_inputs[track] != nullptr) {
@@ -983,6 +1087,10 @@ class DeviceBehaviour_APC40MKII : virtual public DeviceBehaviourUSBBase, virtual
             this->synchronize_transport_state();
             #ifdef ENABLE_PARAMETERS_MIDI_LEARN
                 this->synchronize_midi_learn_state();
+            #endif
+            #ifdef ENABLE_APC40_EUCLIDEAN_DEVICE_KNOBS
+                this->update_device_knob_rings();
+                this->device_knob_feedback.flush();
             #endif
             this->apc_controller.loop();
         }
