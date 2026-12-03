@@ -10,10 +10,14 @@ Here's how to get it sending drum patterns and MIDI CC to your DAW or other musi
 - **The screen viewer:** the program has no window of its own; you see its screen and use its controls through a small Python app.
   1. Install Python from [python.org](https://www.python.org/downloads/) (tick "Add python.exe to PATH" in the installer).
   2. Download [the viewer](https://github.com/doctea/mymenu/archive/refs/heads/feat/desktop-sim.zip), unzip it, and find the `remote_viewer` folder inside.
-  3. Open a terminal in that folder (in Explorer: right-click the folder → "Open in Terminal") and run:
+  3. Open a terminal in that folder (in Explorer: right-click the folder → "Open in Terminal").
+  4. Make a Python "virtual environment" there. It's a private set of packages for the viewer, so nothing else on your PC is affected. Then install the viewer's packages into it:
      ```
-     pip install -r requirements.txt
+     python -m venv venv
+     venv\Scripts\python -m pip install -r requirements.txt
      ```
+     This only needs doing once. It makes a `venv` folder inside `remote_viewer`.
+     (Using `venv\Scripts\python` directly means you don't need to "activate" the venv, which PowerShell often blocks.)
 
 ## 2. Make a loopback MIDI port
 
@@ -24,21 +28,50 @@ A loopback port is a virtual MIDI cable between two programs on your PC. Use eit
 ## 3. Start it
 
 1. Double-click `firmware_desktop.exe`. A console window opens with its log; leave it open. Windows may warn that it's from an unknown publisher: click "More info", then "Run anyway".
-2. In the `remote_viewer` terminal, run:
+2. In a terminal in the `remote_viewer` folder, run:
    ```
-   python viewer.py socket://localhost:7777
+   venv\Scripts\python viewer.py socket://localhost:7777
    ```
    A window shows the clocker's screen. It's already playing.
 
-**Controls** (the hardware has one knob and two buttons):
+### Controls
+
+The hardware has a knob you can push, plus two buttons: **Back** and **Select**.
+In the viewer, use the keyboard; click the viewer window first so it gets the keys.
 
 | Key | Does |
 |---|---|
-| Left / Right | turn the knob |
-| Enter | push the knob |
-| Backspace | Back |
+| Left / Right (or D / F) | turn the knob |
+| Enter (or B) | push the knob |
+| Backspace (or A) | Back. Hold it to open **QuickJump**, a list of pages to jump to. |
+| N | Select: the extra button. What it does depends on where you are (see below). |
+| [ / ] | previous / next page |
+| Z | double-size window, on/off |
+| S | save a screenshot (a .png in the `remote_viewer` folder) |
+| C | copy the screen to the clipboard |
+| Q | quit the viewer (the clocker keeps running) |
 
-Turning moves between pages. Push to go into a page, then turn to move between items. Push to change an item, turn to pick a value, and push again to set it. Back gets you out again.
+How to move around:
+- Turning moves between pages. Push to go into a page, then turn to move between items.
+- Push to change an item, turn to pick a value, and push again to set it.
+- Back gets you out again.
+
+**The bottom line of the screen** shows what each control does right now:
+
+| Symbol | Control |
+|---|---|
+| ring | turn |
+| filled dot | push |
+| ◀ (left triangle) | Back |
+| ◀ with a line under it | hold Back |
+| ▶ (right triangle) | Select (N) |
+
+**Select (N)** is a shortcut whose job changes with the item. For example:
+- on a page you haven't gone into, it opens the page;
+- in the MIDI matrix, it opens an options panel for the highlighted source or target;
+- on a modulation source, it jumps to that source's page.
+
+When it does something useful, the ▶ hint on the bottom line says what.
 
 ## 4. Pick the MIDI port
 
@@ -53,6 +86,11 @@ The choice is remembered. Leave **MIDI In** as None for now.
 2. Turn until **EucRhythms ch10** is highlighted in the left-hand list, and push.
 3. Turn until **PC : Host : 1** is highlighted in the right-hand list, and push. It's now connected.
 4. Press Back to leave the matrix.
+
+Tip: instead of pushing in step 3, press **Select (N)** with the target highlighted. That opens an options panel for the connection (e.g. "EucRhythms ch10 -> PC : Host : 1").
+- Push on **Connected** to connect or disconnect it.
+- **Paused**, **Channel** and **Quantise** change how notes go through.
+- The **Jump to** rows go to the source's or target's own page.
 
 In your DAW, make a drum instrument track that takes MIDI from the loopback port (port **B** if you used Windows' loopback) on **channel 10**.
 The notes are General MIDI drums: 36 kick, 38 snare, 42 closed hat, and so on.
