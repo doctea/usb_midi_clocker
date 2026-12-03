@@ -117,6 +117,10 @@ class VirtualBehaviour_EuclidianRhythms : virtual public DeviceBehaviourUltimate
             : nullptr;
     }
 
+    EuclidianPattern* get_pattern(uint8_t index) {
+        return static_cast<EuclidianPattern*>(get_lock_target(index));
+    }
+
     void set_all_patterns_locked(bool locked) {
         if (!sequencer) return;
         for (uint8_t i = 0; i < sequencer->get_number_patterns(); ++i)
