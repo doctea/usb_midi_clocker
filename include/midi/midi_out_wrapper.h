@@ -293,7 +293,7 @@ class MIDIOutputWrapper_PC : public MIDIOutputWrapper {
     }
 
     virtual void actual_sendPitchBend(int bend, int8_t channel) override {
-        usbMIDI.sendPitchBend(bend, channel);
+        usbMIDI.sendPitchBend(bend, channel, this->cable_number);
     }
 };
 
