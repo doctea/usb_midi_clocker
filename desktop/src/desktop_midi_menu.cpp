@@ -76,6 +76,8 @@ void desktop_midi_add_menu_page() {
 	input_names = desktop_midi_list_inputs();
 	output_names = desktop_midi_list_outputs();
 
+	// add_page() also selects the new page; go back afterwards, so the sim starts where the firmware does
+	const int previous_page = menu->get_selected_page_index();
 	menu->add_page("PC MIDI ports", C_WHITE, false, "Settings");
 
 	input_selector = new PortSelector(
@@ -106,6 +108,8 @@ void desktop_midi_add_menu_page() {
 
 	menu->add(new LambdaActionItem("Rescan ports", []() -> void { rescan(); }));
 	menu->add(new DesktopMidiHelpItem());
+
+	menu->select_page(previous_page);
 }
 
 #endif
