@@ -30,12 +30,23 @@ What it sends:
 Questions:
 - a. Do the top-row colours look like their names?
   **Saw:**
+  yes - altho not really 'white', is sort of more pale pink, so maybe's that all the hardware can do.
 - b. Rows 2–4: does anything flash, pulse or blink **with the transport stopped**?
   **Saw:**
+  Row 2 all start as one colour then fade to green.
+  Row 3 pulses, at different rates.
+  Row 4 blinks.
 - c. Row 5: does a blink work without a primary colour? What colour is the "off" phase?
   **Saw:**
+  Green blinks, "off" phase is..off?
 - d. Do the Scene Launch buttons show colour and effects like the pads?
   **Saw:**
+  Scene Launch buttons show the same colours and effects as the pads.
+
+**SAW**: row 2,3,4,5, columns 6,7,8, do not light, show as OFF.  is that expected?
+> Yes: rows 2–5 only use columns 1–5 (one per rate).
+
+Results are summarised in `../my_libraries/apc40mkii/VERIFIED_BEHAVIOUR.md`.
 
 ## 2. Track strip buttons: `apc strip <button>`
 
@@ -43,47 +54,47 @@ Each command lights one button on all 8 tracks, with velocities 0, 1, 2, 3, 4, 5
 
 | Command | Button | Saw (tracks 1–8) |
 |---|---|---|
-| `apc strip rec` | Record Arm | |
-| `apc strip solo` | Solo | |
-| `apc strip act` | Activator (number) | |
-| `apc strip sel` | Track Select | |
-| `apc strip stop` | Clip Stop | |
-| `apc strip ab` | A/B (expect off / yellow / orange…) | |
+| `apc strip rec` | Record Arm | 2,3,4,5,6,7,8 light up red, 1 does not at all.|
+| `apc strip solo` | Solo | 2,3,4,5,6,7,8 light up blue, 1 does not at all.|
+| `apc strip act` | Activator (number) | 2,3,4,5,6,7,8 light up orange, 1 does not at all.|
+| `apc strip sel` | Track Select | 2,3,4,5,6,7,8 light up orange, 1 does not at all.|
+| `apc strip stop` | Clip Stop | 2,4,5,6,7,8 light up solid orange. 3 flashes orange. 1 does not light all.|
+| `apc strip ab` | A/B (expect off / yellow / orange…) | 1 does not light. 2 lights yellow. 3,4,5,6,7,8 light up orange. |
 
 ## 3. Other buttons: `apc buttons <velocity>`
 
 This sets the device-section buttons 1–8, Master, Pan/Sends/User, Metronome, Play, Record, Session and Bank all at once.
 
 - `apc buttons 1`: which light up? Does **Bank** have an LED?
-  **Saw:**
+  **Saw:** everything to the right of the "scene launch" column lights up, including bank.  also, 'master' button in the scene launch column lights up.
 - `apc buttons 2`: does anything blink?
-  **Saw:**
+  **Saw:** no
 - `apc buttons 0`: all off again?
-  **Saw:**
+  **Saw:** yes
 
 ## 4. Knob rings: `apc rings <device|track> <style>`
 
 This sets a row of 8 rings to one style, with values from 0 (left knob) to 127 (right knob). Styles: 0 = off, 1 = single, 2 = volume, 3 = pan.
 
 - `apc rings device 1`, then `2`, then `3`, then `0`. Does each match its name?
-  **Saw:**
+  **Saw:** seems good.  anything higher than 3 is same as 1.
 - `apc rings track 2`. Same for the track knobs?
-  **Saw:**
+  **Saw:** yes.
 - After `apc rings device 2`, **turn device knob 1** slightly. Does its ring carry on from where it was set (near zero), or jump?
-  **Saw:**
+  **Saw:** picks up where expected.
 - Press a Device bank button (1–8), then come back. Do the rings keep the probe's values, or reset? (This may redraw; just note it.)
-  **Saw:**
+  **Saw:** rings keep the probe's values after switching banks.
 
 ## 5. Tempo sync: `apc clock on`
 
 Start the transport playing, then `apc clock on`. This sends MIDI clock (and Start) to the APC40. Then run `apc pads` again.
 
 - Rows 2–4: do the effects now move, and in time with the tempo?
-  **Saw:**
+  **Saw:** yes
 - Did anything in test 1b change compared with no clock?
-  **Saw:**
+  **Saw:** no change compared with no clock.
 - `apc strip stop`: does Clip Stop on track 3 blink in time?
-  **Saw:**
+  **Saw:** yes, it blinks in time.
 - `apc clock off` when done.
 
 ## 6. Modes (optional, last): `apc mode <0|1|2>`
