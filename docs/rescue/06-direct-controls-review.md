@@ -33,6 +33,8 @@ The faders and track knobs are unaffected. This matches the "three jobs" split f
 
 **You:**
 
+Yes, this should be the default now when the APC40 is used and these features enabled.  Currently that's only gonna be the pcb_studio build.
+
 ### 2. Turning a knob on a locked pattern
 The seqlib change makes a locked pattern hold off recalculating its rhythm until it's unlocked. Before, the change was simply lost, so this is an improvement. But turning a knob on a locked pattern **flashes the new value while the sound stays the same** until you unlock it.
 
@@ -43,6 +45,14 @@ The agent also left a comment wondering whether lock should still allow modulati
 - (b) Keep the current behaviour, but flash "Locked: applies when unlocked".
 
 **You:**
+
+That was actually me who left that comment. What I think the right behaviour is:-
+- Update the display to reflect the new value, 
+- Should show on feedback (although we should look into indicating that that it is currently locked and not taking effect).
+- Modulation should still apply using *the old pre-lock values*.
+- The seed value, and hence the mutation that gets applied, that is used should remain unchanged while locked.
+- It is possible that we might actually want a couple of different lock types, maybe one that completely locks all modulation and mutation, and and one that still allows modulation but not mutation.
+- If this seems at odds with any of the current features, behaviour and code, then we should investigate and talk about what will be best to implement.
 
 ### 3. Small things
 - **Ring updates:** `update_device_knob_rings()` checks all 64 knobs (8 banks × 8) on every loop, but only the current bank is visible. It's cheap, but could be limited to the current bank. I'll tidy this when the mapping becomes lane-aware.
@@ -55,6 +65,8 @@ The agent also left a comment wondering whether lock should still allow modulati
 - **Tests:** more Python/JS host tests were added (foundling, seqlib, mymenu). They do compile the real classes, so they're better than the old regex-extraction ones. Still worth deciding how you want tests done from here, per inventory item B15.
 
 **You:**
+
+Host-side tests useful for verifying that we are not introducing problems with new code, and for agents to verify their logic and check regressions; they provide a safety net for future changes and help maintain code quality. But we should ensure that we are not wasting effort on tests that do not add value or duplicate coverage unnecessarily.
 
 ---
 
@@ -73,3 +85,7 @@ These were left in place when the Session prototype was removed. Nothing in the 
 It already handles Turing notes. Only the diff/transition helpers were specific to the old baseline design. They're harmless, and can be trimmed later if clips end up not using them.
 
 **You:**
+
+Yes, sounds good to keep as we will need it either now or in the future.
+
+I also have some other thoughts about save/reload file formats, if loading/saving is not very performant.  For example, incremental/background loading could help improve responsiveness and reduce blocking during large save or load operations, or more efficient save formats to reduce overhead. But, unless we start encountering performance bottlenecks while developing this Session system, that remains out of scope for now.

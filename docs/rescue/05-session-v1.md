@@ -14,7 +14,10 @@ What we're actually building, in small steps. Everything else lives in [04-sessi
 
 ## Decided
 
-- **Lane** = one DeviceBehaviour, picked from a short, hand-chosen list (EucDrums, FlexiArp, Turing… to start). 8 lanes.
+- **Lane** = one DeviceBehaviour, picked from a short, hand-chosen list. 8 lanes. The list:
+  - **Generators:** EucDrums, FlexiArp (its patterns *and* its outputs), Turing, Progression.
+  - **Destinations:** Skulpt, Neutron. Neutron is a simple first test case: NoteLimit, Drone and MachineGun.
+- **Device-knob direct editing** (`ENABLE_APC40_EUCLIDEAN_DEVICE_KNOBS`) is the default wherever the APC40 features are enabled (currently `pcb_studio`).
 - **Clip grid** is always available. Clips launch independently of scenes (Ableton-style).
 - **A clip** stores the lane's base values and settings. **Not its modulation mappings.**
 - **Lock** is a small optional hook per behaviour. One lock per lane in v1, but designed so it can grow to several.
@@ -29,7 +32,7 @@ What we're actually building, in small steps. Everything else lives in [04-sessi
 ### 0. APC40 probe (serial console)
 `apc …` commands in the firmware's serial console. Each one sends a single LED or ring message so you can see what the hardware really does, all in one sitting, with no cable swapping. The answers go into a short "verified behaviour" note in the library.
 
-**Status:** written (not yet built). Run through [docs/apc40-probe-checklist.md](../apc40-probe-checklist.md).
+**Status:** done and run on the hardware. Results are in [docs/apc40-probe-checklist.md](../apc40-probe-checklist.md), summarised in `my_libraries/apc40mkii/VERIFIED_BEHAVIOUR.md`.
 
 Questions it answers:
 - Pads and Scene Launch: each effect channel (solid, flash, pulse, blink) and its rate. Do they need MIDI clock?
@@ -43,7 +46,7 @@ Remove the old Session code. It stays safe in the `rescue/…` tag. I'll show yo
 
 Keep the EucDrums lock helpers (`get_lock_target()` and friends): the APCMini lock pads and the new direct controls use them.
 
-**Status:** done (commits bd43eff and 20f40b6), not yet built. The seqlib/saveloadlib hooks are still to review. Side effect: **MIDI Learn on the APC40 is back on the SESSION button**, as it was before the prototype.
+**Status:** done (commits bd43eff and 20f40b6). The seqlib/saveloadlib hooks were reviewed and are kept, because clips will use them. Side effect: **MIDI Learn on the APC40 is back on the SESSION button**, as it was before the prototype.
 
 ### 2. Lanes
 - Assign behaviours to 8 lanes from the menu, choosing from the short list.
@@ -51,8 +54,16 @@ Keep the EucDrums lock helpers (`get_lock_target()` and friends): the APCMini lo
 - Track Select selects a lane, with LEDs showing which one.
 
 ### 3. Lock
-- Record Arm toggles the lane's lock, and its LED shows it.
+- Record Arm toggles the lane's lock, and its LED shows it (solid; the hardware can't blink Record Arm).
 - The lock hook is implemented for EucDrums, Turing and FlexiArp.
+
+What lock should mean, from your answer in the review doc:
+- Editing a locked pattern **updates the stored value, display and feedback**. The feedback should also show that it's locked and not taking effect yet.
+- **Modulation still applies, on top of the values from when it was locked.**
+- The **seed, and so the mutation, stays fixed** while locked.
+- Maybe two kinds of lock: **"freeze"** (no modulation, no mutation, which is today's behaviour) and **"lock"** (modulation allowed, no mutation or edits).
+
+This differs from today, where a locked Euclidean pattern skips recalculation entirely, so modulation is frozen too. I'll check how mutation and the seed actually work before building it, and come back to you if anything conflicts.
 
 ### 4. Mute and solo
 Activator and Solo, audible, via routing pauses, with LEDs.
@@ -75,7 +86,6 @@ Now much smaller: the direct-controls work ([docs/direct-controls.md](../direct-
 
 ## Still to decide (when we reach that step)
 
-- Exactly which behaviours go on the lane list.
 - Clips: RAM only at first, or saved with the project straight away?
 - Pad colours: the lane's behaviour colour, plus which effect means what.
 - Whether revert should keep or discard tweaks made while a clip is playing (current plan: discard, unless committed).
