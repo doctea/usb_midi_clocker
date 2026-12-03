@@ -29,6 +29,8 @@ What we're actually building, in small steps. Everything else lives in [04-sessi
 ### 0. APC40 probe (serial console)
 `apc …` commands in the firmware's serial console. Each one sends a single LED or ring message so you can see what the hardware really does, all in one sitting, with no cable swapping. The answers go into a short "verified behaviour" note in the library.
 
+**Status:** written (not yet built). Run through [docs/apc40-probe-checklist.md](../apc40-probe-checklist.md).
+
 Questions it answers:
 - Pads and Scene Launch: each effect channel (solid, flash, pulse, blink) and its rate. Do they need MIDI clock?
 - Single-colour buttons (Record Arm, Solo, Activator, Track Select, Clip Stop, device buttons, Bank…): what velocities 0, 1, 2 and 3 do.
@@ -40,6 +42,8 @@ Questions it answers:
 Remove the old Session code. It stays safe in the `rescue/…` tag. I'll show you the Session hooks in seqlib and saveloadlib before deciding whether they stay.
 
 Keep the EucDrums lock helpers (`get_lock_target()` and friends): the APCMini lock pads and the new direct controls use them.
+
+**Status:** done (commits bd43eff and 20f40b6), not yet built. The seqlib/saveloadlib hooks are still to review. Side effect: **MIDI Learn on the APC40 is back on the SESSION button**, as it was before the prototype.
 
 ### 2. Lanes
 - Assign behaviours to 8 lanes from the menu, choosing from the short list.

@@ -15,6 +15,10 @@
     // #define ENABLE_APC40_GENERAL_BUTTONS
 #endif
 
+#ifndef DISABLE_APC40_PROBE
+    #define ENABLE_APC40_PROBE      // `apc ...` serial console commands for checking real LED/ring behaviour
+#endif
+
 #ifdef ENABLE_APC40_EUCLIDEAN_DEVICE_KNOBS
     #ifndef ENABLE_EUCLIDIAN
         #error "ENABLE_APC40_EUCLIDEAN_DEVICE_KNOBS requires ENABLE_EUCLIDIAN"
@@ -394,6 +398,38 @@ class DeviceBehaviour_APC40MKII : virtual public DeviceBehaviourUSBBase, virtual
             this->apc_controller.setSessionState(active);
         }
 
+        #ifdef ENABLE_APC40_PROBE
+            static constexpr uint8_t midi_clock = 0xF8;
+            static constexpr uint8_t midi_start = 0xFA;
+            static constexpr uint8_t midi_stop = 0xFC;
+
+            // while held, loop() leaves every LED and ring exactly as the probe commands set them
+            bool probe_hold = false;
+            bool probe_clock = false;
+
+            APC40Device &get_probe_device() {
+                return this->apc_controller.device;
+            }
+
+            void set_probe_clock(bool enabled) {
+                if (enabled == this->probe_clock)
+                    return;
+                this->probe_clock = enabled;
+                if (enabled)
+                    this->sendRealTime(midi_start);
+                else
+                    this->sendRealTime(midi_stop);
+                this->sendNow();
+            }
+
+            virtual void send_clock(uint32_t ticks) override {
+                if (!this->probe_clock || !this->is_connected())
+                    return;
+                this->sendRealTime(midi_clock);
+                this->sendNow();
+            }
+        #endif
+
         bool get_record_enabled() const {
             return transport_state.record_enabled;
         }
@@ -606,6 +642,10 @@ class DeviceBehaviour_APC40MKII : virtual public DeviceBehaviourUSBBase, virtual
 
         virtual void loop(uint32_t ticks) override {
             DeviceBehaviourUSBBase::loop(ticks);
+            #ifdef ENABLE_APC40_PROBE
+                if (this->probe_hold)
+                    return;
+            #endif
             #ifdef ENABLE_PROGRESSION
                 this->update_scene_launch_leds();
             #endif
