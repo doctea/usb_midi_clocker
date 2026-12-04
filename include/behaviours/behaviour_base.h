@@ -48,6 +48,8 @@ enum class PitchBendSupport : uint8_t {
     MODULATED
 };
 
+struct LaneKnobPage;    // session/lane_knobs.h
+
 // Session lane lock states. Frozen: nothing changes (no mutation, no modulation).
 // Locked: no mutation or edits, but modulation still applies.
 enum class LaneLock : uint8_t {
@@ -501,6 +503,10 @@ class DeviceBehaviourUltimateBase :
     virtual bool supports_lane_modulating_lock() { return false; }      // can also lock with modulation allowed
     virtual LaneLock get_lane_lock() { return LaneLock::Unlocked; }
     virtual void set_lane_lock(LaneLock lock) { (void)lock; }
+
+    // Session lane device-knob pages (session/lane_knobs.h): none by default.
+    virtual uint8_t get_lane_knob_page_count() { return 0; }
+    virtual bool get_lane_knob_page(uint8_t index, LaneKnobPage &page) { (void)index; (void)page; return false; }
 
     // ---- saveloadlib-based settings (replaces old SaveableParameters system) ----
     // get_path_segment() returns the behaviour's label as its tree segment.

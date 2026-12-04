@@ -1,0 +1,62 @@
+#pragma once
+
+// Device-knob pages a lane behaviour offers: up to 8 pages of 8 knobs, each knob editing one direct
+// control (a setting's base value). The APC40 device knobs show the selected lane's current page.
+
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+#include "direct_controls.h"
+
+struct LaneKnob {
+	DirectControlHost* host = nullptr;
+	const DirectControl* control = nullptr;
+	const char* short_label = nullptr;		// shown in the page layout (up to 7 characters)
+
+	LaneKnob() = default;
+	LaneKnob(DirectControlHost* host, const DirectControl* control, const char* short_label = nullptr)
+		: host(host), control(control), short_label(short_label) {}
+
+	bool valid() const { return host != nullptr && control != nullptr; }
+
+	const char* label() const {
+		if (short_label != nullptr)
+			return short_label;
+		if (control != nullptr)
+			return control->label;
+		return "";
+	}
+};
+
+struct LaneKnobPage {
+	static constexpr uint8_t knob_count = 8;
+	static constexpr uint8_t max_pages = 8;		// one per APC40 device bank button
+	static constexpr uint8_t knobs_per_row = 4;
+
+	const char* name = "";
+	LaneKnob knobs[knob_count];
+};
+
+// Lays the knob labels out like the knobs themselves: two rows of four, in columns.
+// e.g. "Dens 1  Dens 2  Dens 3  Dens 4\nMaster  Mutate  Shuf 1  Shuf 2"
+inline void lane_knob_page_layout(const LaneKnobPage& page, char* buffer, size_t capacity) {
+	static constexpr int column_width = 8;
+	static constexpr int label_width = column_width - 1;
+	if (buffer == nullptr || capacity == 0)
+		return;
+	buffer[0] = '\0';
+	size_t used = 0;
+	for (uint8_t knob = 0; knob < LaneKnobPage::knob_count; ++knob) {
+		if (knob == LaneKnobPage::knobs_per_row && used + 1 < capacity) {
+			buffer[used++] = '\n';
+			buffer[used] = '\0';
+		}
+		const char* label = "-";
+		if (page.knobs[knob].valid())
+			label = page.knobs[knob].label();
+		const int written = snprintf(buffer + used, capacity - used, "%-*.*s ", label_width, label_width, label);
+		if (written < 0 || static_cast<size_t>(written) >= capacity - used)
+			return;
+		used += static_cast<size_t>(written);
+	}
+}

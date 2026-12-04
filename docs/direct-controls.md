@@ -19,20 +19,26 @@ loads don't trigger controller messages. Only the mapper reports changes.
 
 ## APC40 device knobs (opt-in)
 
-Build with `-DENABLE_APC40_EUCLIDEAN_DEVICE_KNOBS` (needs `ENABLE_EUCLIDIAN`).
+Build with `-DENABLE_APC40_EUCLIDEAN_DEVICE_KNOBS` (needs `ENABLE_SESSION`).
 The 64 device knobs then stop being modulation sources, so saved modulation
 slots that used them come back empty.
 
-- Device bank N (1-8) edits Euclidean patterns 2N-2 and 2N-1; knobs 1-4 and
-  5-8 are steps, pulses, rotation and duration of each. Patterns 16-19 have no
-  knobs yet.
+- The device knobs follow the **selected Session lane**. Device bank button N
+  shows knob page N of that lane's behaviour (`get_lane_knob_page()`, see
+  `include/session/lane_knobs.h`). Knobs with nothing mapped have their ring
+  turned off.
+- EucDrums: page 1 "Groups" = density groups 1-4 / master density, mutation
+  amount, shuffle 1 and 2; then two patterns per page (steps, pulses,
+  rotation, duration), 14 patterns in all.
+- Parameters go on a page through `ParameterKnob` / `ParameterGroupKnob`
+  (`include/session/parameter_knob.h`), which edit their base value.
 - Rings follow the model. A ring is only rewritten when its position no longer
   maps to the current value, so turning a knob is never fought.
 - Knob writes happen inside the atomic `do_reads()` block; feedback messages
   and ring updates are done from the behaviour's `loop()`.
-- Turning a knob flashes e.g. `Kick: Steps 12` with a range bar; pressing a
-  Device bank button flashes e.g. `APC40 Device 2: Kick 1-4, Snare 5-8`. Flash
-  boxes need `ENABLE_MENU_FLASH=1`.
+- Turning a knob flashes e.g. `Kick: Steps 12` with a range bar. Selecting a
+  lane or page flashes the page layout, e.g. `Lane 1: Groups (1/8)` over the
+  labels in two rows of four. Flash boxes need `ENABLE_MENU_FLASH=1`.
 
 ## Adding a host
 
@@ -52,7 +58,7 @@ example.
 ## Not yet done
 
 - Child hosts (a Behaviour exposing its sequencer's and patterns' controls).
-- Selecting which host the device knobs follow (currently a fixed layout).
+- Knob pages for FlexiArp, Turing, Skulpt, Neutron and Progression (v1 step 7b).
 - Float, enum and action controls in practice; the model supports floats.
 - Menu widgets still fix their range when created, so a live maximum is not
   reflected in the menu.

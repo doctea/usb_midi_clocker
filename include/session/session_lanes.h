@@ -11,6 +11,7 @@
 #include <stdint.h>
 #include "storage.h"
 #include "behaviours/behaviour_base.h"		// LaneLock
+#include "session/lane_knobs.h"
 
 // Decides what mute will mean for a lane: generators have their outgoing connections paused,
 // destinations their incoming ones.
@@ -52,6 +53,13 @@ public:
 	bool select(uint8_t lane);
 	uint8_t selected() const { return selected_lane; }
 
+	// Which device-knob page is showing (one per APC40 device bank button). It stays the same when
+	// the lane changes, so the knobs always show the selected lane's page of that number.
+	bool select_knob_page(uint8_t page);
+	uint8_t knob_page() const { return selected_knob_page; }
+	uint8_t knob_page_count(uint8_t lane);
+	bool get_knob_page(uint8_t lane, uint8_t page_index, LaneKnobPage& page);
+
 	// Lane lock goes straight to the behaviour, so it always matches locks made elsewhere (menus, APCMini).
 	// Freeze: nothing changes. Lock: no mutation or edits, but modulation still applies.
 	bool lane_lock_supported(uint8_t lane);
@@ -74,6 +82,7 @@ public:
 private:
 	int8_t lanes[lane_count];
 	volatile uint8_t selected_lane = 0;
+	volatile uint8_t selected_knob_page = 0;
 	volatile uint32_t change_revision = 0;
 	char setting_labels[lane_count][8] = {};
 

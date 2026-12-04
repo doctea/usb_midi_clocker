@@ -15,6 +15,11 @@
 
 #include "midi/midi_mapper_matrix_manager.h"
 #include "session/lane_lock.h"
+#include "session/lane_knobs.h"
+#include "session/parameter_knob.h"
+#ifdef ENABLE_SHUFFLE
+    #include "sequencer/shuffle.h"
+#endif
 
 #ifdef USE_UCLOCK
     #include "uclock.h"
@@ -129,6 +134,118 @@ class VirtualBehaviour_EuclidianRhythms : virtual public DeviceBehaviourUltimate
     virtual bool supports_lane_modulating_lock() override { return true; }
     virtual LaneLock get_lane_lock() override { return lane_lock_get(this->sequencer); }
     virtual void set_lane_lock(LaneLock lock) override { lane_lock_set(this->sequencer, lock); }
+
+    #ifdef ENABLE_PARAMETERS
+        // Session device-knob pages: "Groups" first, then two patterns per page.
+        ParameterKnob *lane_density_knobs[4] = {};
+        ParameterGroupKnob *lane_master_density_knob = nullptr;
+        ParameterKnob *lane_mutation_knob = nullptr;
+        ParameterKnob *lane_shuffle_knobs[2] = {};
+        bool lane_knobs_built = false;
+
+        static FloatParameter *find_parameter(ParameterList *list, const char *label) {
+            if (list == nullptr)
+                return nullptr;
+            for (auto *parameter : *list) {
+                if (strcmp(parameter->label, label) == 0)
+                    return parameter;
+            }
+            return nullptr;
+        }
+
+        // Parameters exist once setup is done, so the knobs are made on first use.
+        void build_lane_knobs() {
+            if (this->lane_knobs_built)
+                return;
+            this->lane_knobs_built = true;
+
+            static const char *const density_labels[4] = {"Density 1", "Density 2", "Density 3", "Density 4"};
+            ParameterList *parameters = this->get_parameters();
+            this->lane_master_density_knob = new ParameterGroupKnob("Master density", this->get_label());
+            for (uint8_t group = 0; group < 4; ++group) {
+                char label[24];
+                snprintf(label, sizeof(label), "Global density %u", static_cast<unsigned>(group));
+                FloatParameter *density = find_parameter(parameters, label);
+                if (density == nullptr)
+                    continue;
+                this->lane_density_knobs[group] = new ParameterKnob(density, density_labels[group], this->get_label());
+                this->lane_master_density_knob->add(density);
+            }
+
+            FloatParameter *mutation = find_parameter(parameters, "Mutation amount");
+            if (mutation != nullptr)
+                this->lane_mutation_knob = new ParameterKnob(mutation, "Mutation amount", this->get_label());
+
+            #ifdef ENABLE_SHUFFLE
+                static const char *const shuffle_labels[2] = {"Shuffle 1", "Shuffle 2"};
+                ParameterList *shuffle_parameters = shuffle_pattern_wrapper.getParameters();
+                for (uint8_t track = 0; track < 2; ++track) {
+                    char label[24];
+                    snprintf(label, sizeof(label), "Shuffle amount %u", static_cast<unsigned>(track));
+                    FloatParameter *shuffle = find_parameter(shuffle_parameters, label);
+                    if (shuffle != nullptr)
+                        this->lane_shuffle_knobs[track] = new ParameterKnob(shuffle, shuffle_labels[track], this->get_label());
+                }
+            #endif
+        }
+
+        virtual uint8_t get_lane_knob_page_count() override {
+            uint8_t pattern_pages = (this->get_lock_target_count() + 1) / 2;
+            if (pattern_pages > LaneKnobPage::max_pages - 1)
+                pattern_pages = LaneKnobPage::max_pages - 1;
+            return 1 + pattern_pages;
+        }
+
+        virtual bool get_lane_knob_page(uint8_t index, LaneKnobPage &page) override {
+            if (index >= this->get_lane_knob_page_count())
+                return false;
+            page = LaneKnobPage();
+
+            if (index == 0) {
+                // top row: the 4 density groups; bottom row: master density, mutation, shuffle 1 and 2
+                this->build_lane_knobs();
+                static const char *const density_short_labels[4] = {"Dens 1", "Dens 2", "Dens 3", "Dens 4"};
+                page.name = "Groups";
+                for (uint8_t group = 0; group < 4; ++group) {
+                    ParameterKnob *density = this->lane_density_knobs[group];
+                    if (density != nullptr)
+                        page.knobs[group] = LaneKnob(density, density, density_short_labels[group]);
+                }
+                page.knobs[4] = LaneKnob(this->lane_master_density_knob, this->lane_master_density_knob, "Master");
+                if (this->lane_mutation_knob != nullptr)
+                    page.knobs[5] = LaneKnob(this->lane_mutation_knob, this->lane_mutation_knob, "Mutate");
+                for (uint8_t track = 0; track < 2; ++track) {
+                    ParameterKnob *shuffle = this->lane_shuffle_knobs[track];
+                    if (shuffle != nullptr)
+                        page.knobs[6 + track] = LaneKnob(shuffle, shuffle, track == 0 ? "Shuf 1" : "Shuf 2");
+                }
+                return true;
+            }
+
+            // two patterns per page: the top row edits the first, the bottom row the second
+            static const char *const pattern_short_labels[4] = {"Steps", "Pulses", "Rotate", "Dur"};
+            static char page_names[LaneKnobPage::max_pages][24];
+            const uint8_t first_pattern = (index - 1) * 2;
+            const char *pattern_names[2] = {"-", "-"};
+            for (uint8_t half = 0; half < 2; ++half) {
+                EuclidianPattern *pattern = this->get_pattern(first_pattern + half);
+                if (pattern == nullptr)
+                    continue;
+                if (pattern->get_output_label() != nullptr)
+                    pattern_names[half] = pattern->get_output_label();
+                for (uint8_t control = 0; control < 4; ++control) {
+                    page.knobs[half * 4 + control] = LaneKnob(
+                        pattern,
+                        pattern->get_direct_control(control),
+                        pattern_short_labels[control]
+                    );
+                }
+            }
+            snprintf(page_names[index], sizeof(page_names[index]), "%.10s/%.10s", pattern_names[0], pattern_names[1]);
+            page.name = page_names[index];
+            return true;
+        }
+    #endif
 
     virtual void sendNoteOn(uint8_t note, uint8_t velocity, uint8_t channel) override {
         // this was/should really be receive_note_on ...

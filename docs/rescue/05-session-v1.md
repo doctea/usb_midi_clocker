@@ -116,6 +116,14 @@ Scene Launch queues a song section, with correct RGB LEDs.
 ### 7. Device knobs: first page
 The device knobs follow the selected lane. Start with **one page for EucDrums** (4 densities, mutation amount, seed lock…).
 
+**Status:** 7a done, not yet built. Brought forward ahead of steps 4–6, at your request.
+- The device knobs follow the selected lane.
+- Device bank button N shows knob page N.
+- Selecting a lane or page flashes the page name and its 8 labels in 2 rows of 4.
+- EucDrums: page 1 "Groups" (density groups 1–4 / master density, mutation, shuffle 1–2), then two patterns per page.
+- Needs mymenu `session-v1` (flash boxes sized to content at the bottom of the screen; `\n` line breaks).
+- **7b (next):** pages for FlexiArp, Turing, Skulpt, Neutron and Progression.
+
 Now much smaller: the direct-controls work ([docs/direct-controls.md](../direct-controls.md), reviewed in [06-direct-controls-review.md](06-direct-controls-review.md)) already edits base values from the device knobs, with feedback. What's left is replacing its fixed layout (bank N = patterns 2N-2 and 2N-1) with "follow the selected lane".
 
 ---

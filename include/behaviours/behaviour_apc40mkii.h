@@ -20,12 +20,11 @@
 #endif
 
 #ifdef ENABLE_APC40_EUCLIDEAN_DEVICE_KNOBS
-    #ifndef ENABLE_EUCLIDIAN
-        #error "ENABLE_APC40_EUCLIDEAN_DEVICE_KNOBS requires ENABLE_EUCLIDIAN"
+    #ifndef ENABLE_SESSION
+        #error "ENABLE_APC40_EUCLIDEAN_DEVICE_KNOBS requires ENABLE_SESSION (the device knobs follow the selected lane)"
     #endif
-    // device knobs edit Euclidean base values directly, so they are not also modulation sources
+    // device knobs edit the selected lane's settings directly, so they are not also modulation sources
     #undef ENABLE_APC40_DEVICE_KNOBS
-    #include "behaviours/behaviour_euclidianrhythms.h"
     #include "menu_direct_control_feedback.h"
 #endif
 
@@ -249,15 +248,15 @@ class DeviceBehaviour_APC40MKII : virtual public DeviceBehaviourUSBBase, virtual
         #ifdef ENABLE_APC40_EUCLIDEAN_DEVICE_KNOBS
             DirectControlFeedback device_knob_feedback{"APC40"};
 
-            // device bank N edits patterns 2N and 2N+1; knobs 1-4 and 5-8 are steps, pulses, rotation, duration
-            static EuclidianPattern *get_device_knob_pattern(uint8_t bank, uint8_t knob) {
-                if (behaviour_euclidianrhythms == nullptr || bank >= 8 || knob >= 8)
-                    return nullptr;
-                return behaviour_euclidianrhythms->get_pattern(bank * 2 + knob / 4);
-            }
-
-            static const DirectControl *get_device_knob_control(const EuclidianPattern &pattern, uint8_t knob) {
-                return pattern.get_direct_control(knob % 4);
+            // device bank N shows knob page N of the selected lane's behaviour (session/lane_knobs.h)
+            static bool get_lane_knob(uint8_t bank, uint8_t knob, LaneKnob &out) {
+                if (knob >= LaneKnobPage::knob_count)
+                    return false;
+                LaneKnobPage page;
+                if (!session_lanes.get_knob_page(session_lanes.selected(), bank, page))
+                    return false;
+                out = page.knobs[knob];
+                return out.valid();
             }
 
             static double get_control_positions(const DirectControl &control, const DirectControlHost &host) {
@@ -288,46 +287,48 @@ class DeviceBehaviour_APC40MKII : virtual public DeviceBehaviourUSBBase, virtual
             }
 
             void handle_device_knob(uint8_t bank, uint8_t knob, uint8_t value) {
-                EuclidianPattern *pattern = get_device_knob_pattern(bank, knob);
-                if (pattern == nullptr) return;
-                const DirectControl *control = get_device_knob_control(*pattern, knob);
-                if (control == nullptr) return;
-                if (control->set(*pattern, device_knob_to_value(*control, *pattern, value)))
-                    this->device_knob_feedback.report_change(*pattern, *control);
+                LaneKnob target;
+                if (!get_lane_knob(bank, knob, target))
+                    return;
+                const double new_value = device_knob_to_value(*target.control, *target.host, value);
+                if (target.control->set(*target.host, new_value))
+                    this->device_knob_feedback.report_change(*target.host, *target.control);
             }
 
-            void report_device_knob_mapping(uint8_t bank) {
-                DirectControlSlot slots[8];
-                for (uint8_t knob = 0; knob < 8; ++knob) {
-                    EuclidianPattern *pattern = get_device_knob_pattern(bank, knob);
-                    if (pattern != nullptr)
-                        slots[knob] = DirectControlSlot(pattern, get_device_knob_control(*pattern, knob));
-                }
-                this->device_knob_feedback.report_mapping(APC40Controller::getDeviceBankName(bank), slots, 8);
-            }
-
-            // only move a ring when its position no longer maps to the model value, so turning isn't fought
+            // Rings of the visible page follow the values (whoever changed them); knobs with nothing
+            // mapped go dark. A ring only moves when its position no longer maps to the value, so
+            // turning isn't fought.
             void update_device_knob_rings() {
-                for (uint8_t bank = 0; bank < 8; ++bank) {
-                    for (uint8_t knob = 0; knob < 8; ++knob) {
-                        EuclidianPattern *pattern = get_device_knob_pattern(bank, knob);
-                        if (pattern == nullptr) continue;
-                        const DirectControl *control = get_device_knob_control(*pattern, knob);
-                        if (control == nullptr) continue;
-                        const double value = control->get(*pattern);
-                        const uint8_t ring = value_to_device_knob(*control, *pattern, value);
-                        const APC40ControlId id {APC40ControlKind::DeviceKnob, bank, knob};
-                        APC40VirtualEncoderState state;
-                        if (!this->apc_controller.getKnobState(id, state)) continue;
-                        if (
-                            state.ringMode == APC40EncoderRingMode::Automatic
-                            && (state.value == ring || device_knob_to_value(*control, *pattern, state.value) == value)
-                        ) continue;
-                        state.value = ring;
-                        state.polarity = APC40EncoderPolarity::Unipolar;
-                        state.ringMode = APC40EncoderRingMode::Automatic;
+                const uint8_t bank = session_lanes.knob_page();
+                LaneKnobPage page;
+                const bool has_page = session_lanes.get_knob_page(session_lanes.selected(), bank, page);
+                for (uint8_t knob = 0; knob < LaneKnobPage::knob_count; ++knob) {
+                    const APC40ControlId id {APC40ControlKind::DeviceKnob, bank, knob};
+                    APC40VirtualEncoderState state;
+                    if (!this->apc_controller.getKnobState(id, state))
+                        continue;
+
+                    if (!has_page || !page.knobs[knob].valid()) {
+                        if (state.ringMode == APC40EncoderRingMode::Off)
+                            continue;
+                        state.ringMode = APC40EncoderRingMode::Off;
                         this->apc_controller.setKnobState(id, state);
+                        continue;
                     }
+
+                    const DirectControl &control = *page.knobs[knob].control;
+                    const DirectControlHost &host = *page.knobs[knob].host;
+                    const double value = control.get(host);
+                    const uint8_t ring = value_to_device_knob(control, host, value);
+                    if (
+                        state.ringMode == APC40EncoderRingMode::Automatic
+                        && (state.value == ring || device_knob_to_value(control, host, state.value) == value)
+                    )
+                        continue;
+                    state.value = ring;
+                    state.polarity = APC40EncoderPolarity::Unipolar;
+                    state.ringMode = APC40EncoderRingMode::Automatic;
+                    this->apc_controller.setKnobState(id, state);
                 }
             }
         #endif
@@ -695,8 +696,9 @@ class DeviceBehaviour_APC40MKII : virtual public DeviceBehaviourUSBBase, virtual
                 this->apc_controller.onDeviceKnobChanged = [this](uint8_t bank, uint8_t knob, uint8_t value) {
                     this->handle_device_knob(bank, knob, value);
                 };
-                this->apc_controller.onDeviceBankSelected = [this](uint8_t bank) {
-                    this->report_device_knob_mapping(bank);
+                // the device bank buttons choose the knob page; session_loop() shows what the knobs now do
+                this->apc_controller.onDeviceBankSelected = [](uint8_t bank) {
+                    session_lanes.select_knob_page(bank);
                 };
             #endif
 

@@ -158,6 +158,30 @@ bool SessionLanes::select(uint8_t lane) {
 	return true;
 }
 
+bool SessionLanes::select_knob_page(uint8_t page) {
+	if (page >= LaneKnobPage::max_pages)
+		return false;
+	if (page != selected_knob_page) {
+		selected_knob_page = page;
+		++change_revision;
+	}
+	return true;
+}
+
+uint8_t SessionLanes::knob_page_count(uint8_t lane) {
+	DeviceBehaviourUltimateBase* assigned = behaviour(lane);
+	if (assigned == nullptr)
+		return 0;
+	return assigned->get_lane_knob_page_count();
+}
+
+bool SessionLanes::get_knob_page(uint8_t lane, uint8_t page_index, LaneKnobPage& page) {
+	DeviceBehaviourUltimateBase* assigned = behaviour(lane);
+	if (assigned == nullptr)
+		return false;
+	return assigned->get_lane_knob_page(page_index, page);
+}
+
 bool SessionLanes::lane_lock_supported(uint8_t lane) {
 	DeviceBehaviourUltimateBase* assigned = behaviour(lane);
 	return assigned != nullptr && assigned->supports_lane_lock();
@@ -221,6 +245,42 @@ void SessionLanes::setup_saveable_settings() {
 		message.update_key = update_key;
 		message_flash(message);
 	}
+
+	// What the device knobs now do: "Lane 1: Groups (1/8)" over the labels in two rows of four, laid
+	// out like the knobs. Lanes without knob pages just name their behaviour.
+	static void flash_lane_knob_page(uint8_t lane, uint8_t page_index, uint32_t update_key) {
+		LaneKnobPage page;
+		const uint8_t page_count = session_lanes.knob_page_count(lane);
+		if (!session_lanes.get_knob_page(lane, page_index, page)) {
+			const char* label = session_lanes.lane_label(lane);
+			char text[MENU_FLASH_TEXT_MAX];
+			if (label[0] == '\0')
+				snprintf(text, sizeof(text), "(empty)");
+			else if (page_count > 0)
+				snprintf(text, sizeof(text), "%s: no knob page %u", label, static_cast<unsigned>(page_index + 1));
+			else
+				snprintf(text, sizeof(text), "%s", label);
+			flash_lane_message(lane, text, update_key);
+			return;
+		}
+
+		char source[MENU_FLASH_SOURCE_MAX];
+		snprintf(
+			source,
+			sizeof(source),
+			"Lane %u: %s (%u/%u)",
+			static_cast<unsigned>(lane + 1),
+			page.name,
+			static_cast<unsigned>(page_index + 1),
+			static_cast<unsigned>(page_count)
+		);
+		char text[MENU_FLASH_TEXT_MAX];
+		lane_knob_page_layout(page, text, sizeof(text));
+		MenuFlashMessage message(source, text, DEFAULT_FLASH_MESSAGE_MS, session_lanes.lane_colour(lane, C_WHITE));
+		message.update_key = update_key;
+		message.max_text_size = 0;		// two rows of four labels need the small font
+		message_flash(message);
+	}
 #endif
 
 void session_loop() {
@@ -228,19 +288,21 @@ void session_loop() {
 		static constexpr uint32_t select_message_key = 0x4c414e45u;	// "LANE"
 		static constexpr uint32_t lock_message_key = 0x4c4f434bu;	// "LOCK"
 		static uint8_t reported_lane = 0;
+		static uint8_t reported_page = 0;
 		static bool reported_once = false;
 
+		// selecting a lane or a knob page both show what the knobs now do
 		const uint8_t lane = session_lanes.selected();
+		const uint8_t page = session_lanes.knob_page();
 		if (!reported_once) {
 			// don't announce the default selection at startup
 			reported_lane = lane;
+			reported_page = page;
 			reported_once = true;
-		} else if (lane != reported_lane) {
+		} else if (lane != reported_lane || page != reported_page) {
 			reported_lane = lane;
-			const char* label = session_lanes.lane_label(lane);
-			if (label[0] == '\0')
-				label = "(empty)";
-			flash_lane_message(lane, label, select_message_key);
+			reported_page = page;
+			flash_lane_knob_page(lane, page, select_message_key);
 		}
 
 		const uint8_t locked_lane = session_lanes.lock_feedback_lane;
