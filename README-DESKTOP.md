@@ -77,6 +77,7 @@ After building and testing, replace it with:
 gh release upload desktop-sim .pio\build\desktop\firmware_desktop.exe --clobber -R doctea/usb_midi_clocker
 ```
 
+From WSL, use forward slashes: `.pio/build/desktop/firmware_desktop.exe`.
 The link stays the same. `gh` is the GitHub CLI; run `gh auth login` once first.
 
 ## Options
