@@ -6,6 +6,42 @@ These feed v1 steps 3 (lock), 4 (mute), 5 (clips) and 7 (device knobs). Lanes th
 
 ---
 
+## Summary of your answers (2026-12-04)
+
+**For v1, at the step named:**
+- **Step 7, device-knob pages:**
+  - Pages can mix **direct controls** and **Parameter base values**. Some settings only exist as Parameters, so a page needs both. (Likely approach: a small adapter that presents a Parameter as a direct control.)
+  - Switching page or lane **flashes the page name plus all 8 controls, laid out like the knobs** (2 rows of 4).
+  - On/off and list settings sweep across the knob.
+- **First pages:**
+
+  | Lane | Top row | Bottom row |
+  |---|---|---|
+  | **EucDrums** | 4 density groups | master density · mutation amount · shuffle 1 · shuffle 2 |
+  | **FlexiArp** | 4 pattern densities | master density · mutation amount · ? · ? |
+  | **Turing** (4 patterns) | probability ×4 | steps ×4 (my suggestion); duration on page 2 |
+  | **Skulpt** | "Tone" (8 controls) | page 2 "Delay/Mod", the "jumpy" ones included |
+  | **Neutron** | lowest/highest note and their drop/wrap modes | drone on/off, machinegun 0–4 |
+  | **Progression** | a few prototype harmony controls, to try out | |
+
+- **Later pages:**
+  - EucDrums and FlexiArp: two patterns per page.
+  - FlexiArp: one page per output, starting with the most fun settings.
+  - Turing: output pages for NoteLimit and octave.
+
+**New things these need:**
+- **"Master density":** one knob that moves all 4 density groups together. It's new for both EucDrums and FlexiArp, and fits naturally in step 7.
+
+**Parked (not v1):** they're now in the vision doc.
+- **Only 2 shuffle groups instead of 4.** Today this is the `-DNUMBER_SHUFFLE_PATTERNS=4` build flag. Lowering it is a one-line change, but saved projects may reference groups 3–4, so it needs a quick look first.
+- **Device knobs editing modulation slots** (amounts, polarity).
+- **Extra jobs for the device buttons** (shift layers).
+- **Progression "alt pad mode"** for switching progressions; clips that change progressions.
+- **Neutron:** drone for half a bar, a bar or several bars; a modulatable machinegun rate.
+- **A running list of anywhere notes can hang**, to fix.
+
+---
+
 ## Rules for choosing device-knob controls (proposed)
 
 1. **Fun to play live comes first.** Page 1 is the page you'd reach for mid-jam.
@@ -16,6 +52,13 @@ These feed v1 steps 3 (lock), 4 (mute), 5 (clips) and 7 (device knobs). Lanes th
 6. **Every page has a short name**, shown in the flash message when you switch to it.
 
 **You:**
+
+2. Ideally, there aren't any ways for us to get hanging notes, and if there are we should add that to a list to fix.  Routing changes are something I think we will tackle in a v2 'routing matrix on pads' feature, so we don't want to put those on the knobs now.
+3. The knobs should primarily control parameters that are fun and safe to tweak live, rather than deep configuration settings that could disrupt the session.  Sometimes, settings are only implemented as Parameters, rather than direct controls; so we will probably want to curate some of these things.
+3a. We might also want to implement a way to use the device knobs to manipulate modulation slot values (amounts, polarities, etc); but this will require more consideration and careful UI design to avoid confusion during live performance so can be left for a later revision.
+4. Agree, they should be grouped into what makes logical and fun playing.
+5. On/off and list settings on a knob should be intuitive. The knob sweeps through the options (off/on = left/right half). I don't know if we will be able to 'overload' the device buttons for such things, but it could be a useful way to extend the control surface if we can make it clear to the user. Leave it for consideration for a later revision.
+6. Yes, sounds good.  Think the flash message shown when page is changed / lane is switched should indicate the current page and also all its controls, in layout that they are on screen, so the user can quickly see what each knob is for.
 
 ---
 
@@ -29,6 +72,9 @@ These feed v1 steps 3 (lock), 4 (mute), 5 (clips) and 7 (device knobs). Lanes th
 
 **You:**
 
+Probably a shuffle amount is the most useful one to add to the '3 spare' knobs to start with; and actually, we probably only really need 2 shuffle groups in the whole system, not 4. Maybe also one knob to modulate all 4 density groups simultaneously would be a good addition to the system.
+So if the second row of the first page were to be master-density - mutation amount - shuffle amount 1 - shuffle amount 2, then that would fill that page already.
+
 ## FlexiArp: generator
 
 Its patterns (4 Euclidean) *and* its outputs (the notes they play).
@@ -41,6 +87,22 @@ Its patterns (4 Euclidean) *and* its outputs (the notes they play).
 
 **You:**
 
+- Device knobs page 1:
+  - Top row: 4 pattern densities.
+  - Bottom row: master-density - mutation amount; unsure, unsure
+- Later pages:-
+  - As with Euclidian, two patterns per page (steps / pulses / rotation / duration); this will use 2 pages in total.
+  - Then page for each of the 4 outputs.  The controls available per output are:-
+    - Quant to scale or chord
+    - NoteLimit low  + policy (drop/wrap)
+    - NoteLimit high + policy (drop/wrap)
+    - Octave
+    - Base degree
+    - Change
+    - Direction
+    - Reset on (none/bar..etc..phrase)
+    - Since there are potentially more settings than we have knobs per bank, we might need to consider if there is anything we can do to make this more manageable, such as using shift layers or context-sensitive controls, but just allowing basic or the most fun/obvious options at first is a reasonable starting point.
+
 ## Turing Machine: generator
 
 - **Mute:** pause its outgoing connections.
@@ -51,6 +113,9 @@ Its patterns (4 Euclidean) *and* its outputs (the notes they play).
 
 **You:**
 
+There are 4 turing patterns.  Each has its own probability, steps, and duration settings.  More may follow later.
+Each of the 4 outputs each has NoteLimit low and high, with policies for drop/wrap for each, and an octave shift setting.  Whether these Octave settings are redundant with the NoteLimit settings remains to be seen.
+
 ## Progression (chords): generator
 
 - **Mute:** pause its outgoing connections (chord, bass and top-note outputs).
@@ -60,6 +125,17 @@ Its patterns (4 Euclidean) *and* its outputs (the notes they play).
 - **To check:** which harmony settings are safe to turn live.
 
 **You:**
+
+Possiblilities:-
+We may make clips able to store or modify progressions later. Remains to be seen. 
+
+Options for controls could be key, scale, harmony walk, chord type, inversion, voicing, and harmonic rhythm; speed of cadence.
+
+NoteLimits could be used to restrict the range of notes for each output, similar to how they are used in the Turing Machine section.
+
+An 'Alt-Pad-Mode' for this would be to allow the user to quickly switch between different chord progressions or harmonic settings using an alternate pad mode, providing more flexibility in live performance or composition.
+
+Undecided final form of this; but I think we could probably add a few prototype controls here that we can manipulate live to shape the harmonic content and progression of the music and we can get a feel from that how useful and fun they will be.
 
 ## Skulpt: destination
 
@@ -73,6 +149,8 @@ Its patterns (4 Euclidean) *and* its outputs (the notes they play).
 
 **You:**
 
+Sounds good.  I think the 'jumpy changes' ones you mention can be added too.  We'll also probably add more of the Skulpt's parameters over time.
+
 ## Neutron: destination (the simple first test)
 
 - **Mute:** pause its *incoming* connections.
@@ -82,3 +160,9 @@ Its patterns (4 Euclidean) *and* its outputs (the notes they play).
 - **To check:** what machinegun's values mean (off, plus a rate?).
 
 **You:**
+
+Yes, machinegun 0 means off. 1 means 'note is reset and replayed on every beat'.  2 means 'note is reset and replayed on every half-beat', and so on for higher values, increasing the frequency of note retriggering, so long as a note is being held.  We only go up to 4 so far.  This allows for rhythmic repetition of held notes, adding a percussive or stuttering effect depending on the rate.
+
+Drone mode (off/on) determines whether held notes are sustained for the duration of the bar.  It automatically resets at the start of each new bar; the first note to be encountered during the bar is then droned.  Droned notes are considered to be 'held' by the machinegun.  When drone mode is off, notes are played normally without automatic sustaining.  May be room for more options for machinegun too.  And/or maybe making the rate modulatable.
+
+There is probably scope here to add more options to Drone, such as changing from per-bar droning to shorter and longer durations. For example, we could introduce a setting to sustain notes for half a bar, a full bar, or multiple bars, giving more control over the texture and rhythmic feel of the droned notes.

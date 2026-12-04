@@ -65,3 +65,19 @@ Make Nexus6 jammable:
 - Mute and solo cover drums, bass, chord synths, leads, **and modulations**.
 - **Stored routing sets**, possibly as part of scenes.
 - Fine-grained routing toggles (e.g. FlexiArp 1 → CV 1+2).
+
+## Parked from the lane-profile review (2026-12-04)
+
+- **Device knobs editing modulation slots** (amounts, polarity). Needs careful UI design.
+- **Extra jobs for the device buttons** (shift layers, on/off settings), if it can be made clear.
+- **Only 2 shuffle groups** instead of 4 (check saved projects first).
+- **Progression:**
+  - an "alt pad mode" for switching progressions;
+  - clips that store or modify progressions;
+  - controls for key, scale, harmony walk, chord type, inversion, voicing, harmonic rhythm.
+- **Neutron / MIDI bass:**
+  - drone lengths (half bar, bar, several bars);
+  - more machinegun options;
+  - a modulatable machinegun rate.
+- **FlexiArp outputs:** more settings than one page holds, via shift layers or context pages.
+- **Hanging notes:** keep a running list of anywhere notes can get stuck, and fix them.
