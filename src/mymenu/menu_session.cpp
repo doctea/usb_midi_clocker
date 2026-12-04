@@ -49,6 +49,24 @@ public:
 		this->default_fg = session_lanes.lane_colour(this->lane, C_WHITE);
 		return LambdaSelectorControl<int8_t>::display(pos, selected, opened);
 	}
+
+	// Select goes to the behaviour's page: the highlighted choice while open, otherwise the lane's behaviour.
+	virtual MenuJumpLink get_jump_link(bool opened) override {
+		DeviceBehaviourUltimateBase* target = nullptr;
+		if (opened) {
+			const int8_t candidate_index = this->get_value_for_index(this->get_internal_value());
+			if (candidate_index != SessionLanes::no_candidate) {
+				const LaneCandidate* candidate = session_lanes.candidate(static_cast<uint8_t>(candidate_index));
+				if (candidate != nullptr)
+					target = candidate->behaviour;
+			}
+		} else {
+			target = session_lanes.behaviour(this->lane);
+		}
+		if (target == nullptr || target->routing_page_index < 0)
+			return MenuJumpLink();
+		return MenuJumpLink(menu->get_page(target->routing_page_index));
+	}
 };
 
 // Session page: choose which behaviour sits on each lane, and which lane is selected.
