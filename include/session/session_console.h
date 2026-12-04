@@ -27,8 +27,11 @@ namespace session_console {
 			if (lane == session_lanes.selected())
 				marker = ">";
 			const char* lock = "";
-			if (session_lanes.lane_locked(lane))
-				lock = " [locked]";
+			const LaneLock lane_lock = session_lanes.lane_lock(lane);
+			if (lane_lock == LaneLock::Frozen)
+				lock = " [frozen]";
+			else if (lane_lock == LaneLock::Locked)
+				lock = " [locked, modulation on]";
 			Serial_printf("  %s lane %u: %s%s\n", marker, static_cast<unsigned>(lane + 1), label, lock);
 		}
 	}
@@ -50,7 +53,7 @@ namespace session_console {
 		Serial_println("    lanes candidates - list behaviours that can go on a lane");
 		Serial_println("    lanes assign <lane 1-8> <candidate number|behaviour label|none> - put a behaviour on a lane");
 		Serial_println("    lanes select <lane 1-8> - select a lane");
-		Serial_println("    lanes lock <lane 1-8> [on|off] - lock, unlock or toggle a lane");
+		Serial_println("    lanes lock <lane 1-8> [off|freeze|lock] - set a lane's lock; no option = press Record Arm");
 	}
 
 	// Accepts a candidate number from `lanes candidates`, a behaviour label, or "none".
@@ -99,7 +102,7 @@ namespace session_console {
 			while (rest != nullptr && isspace(static_cast<unsigned char>(*rest)))
 				++rest;
 			if (lane < 1 || lane > SessionLanes::lane_count) {
-				Serial_println("Usage: lanes lock <lane 1-8> [on|off]");
+				Serial_println("Usage: lanes lock <lane 1-8> [off|freeze|lock]");
 				return true;
 			}
 			const uint8_t index = static_cast<uint8_t>(lane - 1);
@@ -108,13 +111,15 @@ namespace session_console {
 				return true;
 			}
 			if (rest == nullptr || rest[0] == '\0')
-				session_lanes.toggle_lane_lock(index);
-			else if (strcmp(rest, "on") == 0)
-				session_lanes.set_lane_locked(index, true);
+				session_lanes.press_lane_lock(index, false);
 			else if (strcmp(rest, "off") == 0)
-				session_lanes.set_lane_locked(index, false);
+				session_lanes.set_lane_lock(index, LaneLock::Unlocked);
+			else if (strcmp(rest, "freeze") == 0)
+				session_lanes.set_lane_lock(index, LaneLock::Frozen);
+			else if (strcmp(rest, "lock") == 0)
+				session_lanes.set_lane_lock(index, LaneLock::Locked);
 			else {
-				Serial_println("Usage: lanes lock <lane 1-8> [on|off]");
+				Serial_println("Usage: lanes lock <lane 1-8> [off|freeze|lock]");
 				return true;
 			}
 			print_status();

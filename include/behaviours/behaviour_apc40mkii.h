@@ -174,11 +174,13 @@ class DeviceBehaviour_APC40MKII : virtual public DeviceBehaviourUSBBase, virtual
             }
 
             static constexpr uint32_t lock_led_check_interval_ms = 50;
+            static constexpr uint32_t lock_led_flash_ms = 250;     // Record Arm can't blink by itself, so "lock" flashes in software
             uint32_t lock_leds_checked_at = 0;
             uint8_t drawn_lock_leds[SessionLanes::lane_count] = {};
 
-            // Record Arm LEDs show which lanes are locked. Locks can also change from menus or the
-            // APCMini, so the real state is checked regularly and only changes are sent.
+            // Record Arm LEDs show lane locks: solid = frozen, flashing = locked (modulation on).
+            // Locks can also change from menus or the APCMini, so the real state is checked regularly
+            // and only changes are sent.
             void update_lane_lock_leds(bool force = false) {
                 if (!this->apc_controller.device.isConnected())
                     return;
@@ -186,9 +188,13 @@ class DeviceBehaviour_APC40MKII : virtual public DeviceBehaviourUSBBase, virtual
                 if (!force && (now - this->lock_leds_checked_at) < lock_led_check_interval_ms)
                     return;
                 this->lock_leds_checked_at = now;
+                const bool flash_phase_on = (now / lock_led_flash_ms) % 2 == 0;
                 for (uint8_t lane = 0; lane < SessionLanes::lane_count; ++lane) {
                     uint8_t state = 0;
-                    if (session_lanes.lane_locked(lane))
+                    const LaneLock lock = session_lanes.lane_lock(lane);
+                    if (lock == LaneLock::Frozen)
+                        state = 1;
+                    else if (lock == LaneLock::Locked && flash_phase_on)
                         state = 1;
                     if (!force && this->drawn_lock_leds[lane] == state)
                         continue;
@@ -197,7 +203,7 @@ class DeviceBehaviour_APC40MKII : virtual public DeviceBehaviourUSBBase, virtual
                 }
             }
 
-            // Record Arm N toggles lane N's lock
+            // Record Arm N freezes or unlocks lane N; Shift + Record Arm locks it with modulation on
             void handle_record_arm(uint8_t channel, uint8_t note, bool pressed) {
                 if (
                     note != APC40MKII::tracks::BUTTON_RECORD
@@ -206,7 +212,7 @@ class DeviceBehaviour_APC40MKII : virtual public DeviceBehaviourUSBBase, virtual
                     || !pressed
                 )
                     return;
-                session_lanes.toggle_lane_lock(channel - 1);
+                session_lanes.press_lane_lock(channel - 1, this->apc40mkii_shift_held);
                 this->lock_leds_checked_at = 0;    // redraw on the next loop
             }
         #endif
@@ -748,6 +754,7 @@ class DeviceBehaviour_APC40MKII : virtual public DeviceBehaviourUSBBase, virtual
             #ifdef ENABLE_SESSION
                 this->lane_leds_drawn = false;
             #endif
+            this->apc40mkii_shift_held = false;
             #ifdef APC40_HAS_NOTE_INPUTS
                 this->apc_control_inputs.release_note_inputs();
             #endif
@@ -769,6 +776,8 @@ class DeviceBehaviour_APC40MKII : virtual public DeviceBehaviourUSBBase, virtual
                 #endif
                 this->handle_scene_button(inChannel, inNumber, inVelocity != 0, learning);
             #endif
+            if (inNumber == NOTE_BUTTON_SHIFT)
+                this->apc40mkii_shift_held = inVelocity != 0;
             #ifdef ENABLE_SESSION
                 this->handle_track_select(inChannel, inNumber, inVelocity != 0);
                 this->handle_record_arm(inChannel, inNumber, inVelocity != 0);
@@ -790,6 +799,8 @@ class DeviceBehaviour_APC40MKII : virtual public DeviceBehaviourUSBBase, virtual
         }
 
         virtual void receive_note_off(uint8_t inChannel, uint8_t inNumber, uint8_t inVelocity) override {
+            if (inNumber == NOTE_BUTTON_SHIFT)
+                this->apc40mkii_shift_held = false;
             #ifdef ENABLE_PROGRESSION
                 this->handle_scene_button(inChannel, inNumber, false, false);
             #endif

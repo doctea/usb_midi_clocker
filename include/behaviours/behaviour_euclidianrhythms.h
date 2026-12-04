@@ -124,10 +124,11 @@ class VirtualBehaviour_EuclidianRhythms : virtual public DeviceBehaviourUltimate
             sequencer->get_pattern(i)->set_locked(locked);
     }
 
-    // Session lane lock: all patterns at once
+    // Session lane lock: all patterns at once; "lock" lets modulation keep changing them
     virtual bool supports_lane_lock() override { return true; }
-    virtual bool is_lane_locked() override { return lane_lock_all_patterns_locked(this->sequencer); }
-    virtual void set_lane_locked(bool locked) override { this->set_all_patterns_locked(locked); }
+    virtual bool supports_lane_modulating_lock() override { return true; }
+    virtual LaneLock get_lane_lock() override { return lane_lock_get(this->sequencer); }
+    virtual void set_lane_lock(LaneLock lock) override { lane_lock_set(this->sequencer, lock); }
 
     virtual void sendNoteOn(uint8_t note, uint8_t velocity, uint8_t channel) override {
         // this was/should really be receive_note_on ...

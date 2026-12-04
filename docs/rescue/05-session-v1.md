@@ -73,7 +73,15 @@ What lock should mean, from your answer in the review doc:
 
 This differs from today, where a locked Euclidean pattern skips recalculation entirely, so modulation is frozen too.
 
-**Split into two parts:**
+**Decided (2026-12-04):** freeze is the default for all lane behaviours. Lock is an extra that only some have.
+- **Record Arm** on an unlocked lane = **freeze** (no mutation, no modulation). The LED is **solid**.
+- **Shift + Record Arm** on an unlocked lane = **lock** (no mutation or edits, modulation on). The LED **flashes**, timed in software, because the hardware can't blink Record Arm.
+- Either button on a frozen or locked lane **unlocks** it.
+- Lock is available on EucDrums and FlexiArp. On Turing it falls back to freeze.
+- **Built:** seqlib `session-v1` b6f92bd (opt-in `lock_allows_modulation`, saved, default off) plus the app commit after 3a. Not yet built.
+- **Naming:** "lane behaviours" for the behaviours that can go on a lane.
+
+**Split into two parts (as first planned):**
 
 - **3a: done, not yet built.** The lane lock uses the patterns' *existing* lock (i.e. "freeze").
   - Record Arm N toggles lane N's lock. Its LED is lit while the lane is locked, and follows locks made elsewhere too.

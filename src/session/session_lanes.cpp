@@ -163,25 +163,36 @@ bool SessionLanes::lane_lock_supported(uint8_t lane) {
 	return assigned != nullptr && assigned->supports_lane_lock();
 }
 
-bool SessionLanes::lane_locked(uint8_t lane) {
+bool SessionLanes::lane_modulating_lock_supported(uint8_t lane) {
+	DeviceBehaviourUltimateBase* assigned = behaviour(lane);
+	return assigned != nullptr && assigned->supports_lane_modulating_lock();
+}
+
+LaneLock SessionLanes::lane_lock(uint8_t lane) {
 	if (!lane_lock_supported(lane))
-		return false;
-	return behaviour(lane)->is_lane_locked();
+		return LaneLock::Unlocked;
+	return behaviour(lane)->get_lane_lock();
 }
 
 // Cheap (sets the patterns' lock flags), so it is safe from a controller callback.
-bool SessionLanes::set_lane_locked(uint8_t lane, bool locked) {
+bool SessionLanes::set_lane_lock(uint8_t lane, LaneLock lock) {
 	if (!lane_lock_supported(lane))
 		return false;
-	behaviour(lane)->set_lane_locked(locked);
+	if (lock == LaneLock::Locked && !lane_modulating_lock_supported(lane))
+		lock = LaneLock::Frozen;
+	behaviour(lane)->set_lane_lock(lock);
 	lock_feedback_lane = lane;
 	return true;
 }
 
-bool SessionLanes::toggle_lane_lock(uint8_t lane) {
+bool SessionLanes::press_lane_lock(uint8_t lane, bool modulating) {
 	if (!lane_lock_supported(lane))
 		return false;
-	return set_lane_locked(lane, !lane_locked(lane));
+	if (lane_locked(lane))
+		return set_lane_lock(lane, LaneLock::Unlocked);
+	if (modulating)
+		return set_lane_lock(lane, LaneLock::Locked);
+	return set_lane_lock(lane, LaneLock::Frozen);
 }
 
 // Assignments are saved by behaviour label, e.g. "lane_1=Euclidian Rhythms", so they survive code changes.
@@ -237,8 +248,11 @@ void session_loop() {
 			session_lanes.lock_feedback_lane = SessionLanes::no_lane;
 			char text[MENU_FLASH_TEXT_MAX];
 			const char* state = "unlocked";
-			if (session_lanes.lane_locked(locked_lane))
-				state = "locked";
+			const LaneLock lock = session_lanes.lane_lock(locked_lane);
+			if (lock == LaneLock::Frozen)
+				state = "frozen";
+			else if (lock == LaneLock::Locked)
+				state = "locked (modulation on)";
 			snprintf(text, sizeof(text), "%s %s", session_lanes.lane_label(locked_lane), state);
 			flash_lane_message(locked_lane, text, lock_message_key);
 		}

@@ -56,11 +56,17 @@ void setup_menu_session() {
 	menu->add_page("Session", C_WHITE, true, "Project");
 
 	menu->add(new SelectedLaneControl());
-	menu->add(new LambdaToggleControl(
-		"Lock selected lane",
-		[](bool locked) { session_lanes.set_lane_locked(session_lanes.selected(), locked); },
-		[]() -> bool { return session_lanes.lane_locked(session_lanes.selected()); }
-	));
+	auto* lock = new LambdaSelectorControl<int8_t>(
+		"Selected lane lock",
+		[](int8_t value) { session_lanes.set_lane_lock(session_lanes.selected(), static_cast<LaneLock>(value)); },
+		[]() -> int8_t { return static_cast<int8_t>(session_lanes.lane_lock(session_lanes.selected())); },
+		nullptr,
+		true
+	);
+	lock->add_available_value(static_cast<int8_t>(LaneLock::Unlocked), "Off");
+	lock->add_available_value(static_cast<int8_t>(LaneLock::Frozen), "Freeze");
+	lock->add_available_value(static_cast<int8_t>(LaneLock::Locked), "Lock");
+	menu->add(lock);
 
 	static char lane_labels[SessionLanes::lane_count][8];
 	for (uint8_t lane = 0; lane < SessionLanes::lane_count; ++lane) {

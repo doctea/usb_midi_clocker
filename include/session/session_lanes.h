@@ -10,8 +10,7 @@
 
 #include <stdint.h>
 #include "storage.h"
-
-class DeviceBehaviourUltimateBase;
+#include "behaviours/behaviour_base.h"		// LaneLock
 
 // Decides what mute will mean for a lane: generators have their outgoing connections paused,
 // destinations their incoming ones.
@@ -54,10 +53,14 @@ public:
 	uint8_t selected() const { return selected_lane; }
 
 	// Lane lock goes straight to the behaviour, so it always matches locks made elsewhere (menus, APCMini).
+	// Freeze: nothing changes. Lock: no mutation or edits, but modulation still applies.
 	bool lane_lock_supported(uint8_t lane);
-	bool lane_locked(uint8_t lane);
-	bool set_lane_locked(uint8_t lane, bool locked);
-	bool toggle_lane_lock(uint8_t lane);
+	bool lane_modulating_lock_supported(uint8_t lane);
+	LaneLock lane_lock(uint8_t lane);
+	bool lane_locked(uint8_t lane) { return lane_lock(lane) != LaneLock::Unlocked; }
+	bool set_lane_lock(uint8_t lane, LaneLock lock);	// Locked falls back to Frozen where it isn't supported
+	// The Record Arm gesture: on a frozen or locked lane it unlocks; otherwise it freezes, or locks when `modulating`.
+	bool press_lane_lock(uint8_t lane, bool modulating);
 
 	// Bumped whenever an assignment or the selection changes, so displays know to redraw.
 	uint32_t revision() const { return change_revision; }
