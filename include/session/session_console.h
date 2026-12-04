@@ -26,7 +26,10 @@ namespace session_console {
 			const char* marker = " ";
 			if (lane == session_lanes.selected())
 				marker = ">";
-			Serial_printf("  %s lane %u: %s\n", marker, static_cast<unsigned>(lane + 1), label);
+			const char* lock = "";
+			if (session_lanes.lane_locked(lane))
+				lock = " [locked]";
+			Serial_printf("  %s lane %u: %s%s\n", marker, static_cast<unsigned>(lane + 1), label, lock);
 		}
 	}
 
@@ -47,6 +50,7 @@ namespace session_console {
 		Serial_println("    lanes candidates - list behaviours that can go on a lane");
 		Serial_println("    lanes assign <lane 1-8> <candidate number|behaviour label|none> - put a behaviour on a lane");
 		Serial_println("    lanes select <lane 1-8> - select a lane");
+		Serial_println("    lanes lock <lane 1-8> [on|off] - lock, unlock or toggle a lane");
 	}
 
 	// Accepts a candidate number from `lanes candidates`, a behaviour label, or "none".
@@ -86,6 +90,33 @@ namespace session_console {
 				return true;
 			}
 			session_lanes.select(static_cast<uint8_t>(lane - 1));
+			print_status();
+			return true;
+		}
+		if (strcmp(subcommand, "lock") == 0) {
+			char* rest = nullptr;
+			const long lane = strtol(arguments, &rest, 10);
+			while (rest != nullptr && isspace(static_cast<unsigned char>(*rest)))
+				++rest;
+			if (lane < 1 || lane > SessionLanes::lane_count) {
+				Serial_println("Usage: lanes lock <lane 1-8> [on|off]");
+				return true;
+			}
+			const uint8_t index = static_cast<uint8_t>(lane - 1);
+			if (!session_lanes.lane_lock_supported(index)) {
+				Serial_printf("lanes: lane %li has nothing to lock\n", lane);
+				return true;
+			}
+			if (rest == nullptr || rest[0] == '\0')
+				session_lanes.toggle_lane_lock(index);
+			else if (strcmp(rest, "on") == 0)
+				session_lanes.set_lane_locked(index, true);
+			else if (strcmp(rest, "off") == 0)
+				session_lanes.set_lane_locked(index, false);
+			else {
+				Serial_println("Usage: lanes lock <lane 1-8> [on|off]");
+				return true;
+			}
 			print_status();
 			return true;
 		}

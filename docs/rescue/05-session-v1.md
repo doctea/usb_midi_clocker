@@ -71,7 +71,27 @@ What lock should mean, from your answer in the review doc:
 - The **seed, and so the mutation, stays fixed** while locked.
 - Maybe two kinds of lock: **"freeze"** (no modulation, no mutation, which is today's behaviour) and **"lock"** (modulation allowed, no mutation or edits).
 
-This differs from today, where a locked Euclidean pattern skips recalculation entirely, so modulation is frozen too. I'll check how mutation and the seed actually work before building it, and come back to you if anything conflicts.
+This differs from today, where a locked Euclidean pattern skips recalculation entirely, so modulation is frozen too.
+
+**Split into two parts:**
+
+- **3a: done, not yet built.** The lane lock uses the patterns' *existing* lock (i.e. "freeze").
+  - Record Arm N toggles lane N's lock. Its LED is lit while the lane is locked, and follows locks made elsewhere too.
+  - The screen flashes "Lane N: <behaviour> locked/unlocked".
+  - Session page: "Lock selected lane". Serial: `lanes lock <n> [on|off]`.
+  - Works for EucDrums, FlexiArp and Turing (all their patterns at once). The other lanes have nothing to lock, so Record Arm stays dark.
+- **3b: to confirm. "Lock but let modulation through"**, as an opt-in in seqlib, so Microlidian keeps today's behaviour. How the code works today, per Euclidean pattern:
+  - `default_arguments` are the saved values (menu and knobs edit these, and copy them into the working base).
+  - `arguments` is the working base. Mutation changes it, and modulation reads from it.
+  - `used_arguments` is the base plus modulation, which is what gets calculated into the rhythm.
+  - Lock already blocks mutation, and the per-phrase reset to the saved values. It *also* blocks recalculation, which is why modulation freezes.
+
+  So "lock" (rather than "freeze") would mean:
+  1. **Recalculation still runs**, so modulation applies on top of the locked base.
+  2. **Edits while locked only change the saved values.** The working base keeps its locked values, and the edits are copied in on unlock.
+  3. **The seed doesn't need locking**, because it only drives mutation, and lock already blocks that.
+
+  Turing: a locked pattern already stops changing its notes, and its probability only matters for mutation, so "lock" and "freeze" are the same there.
 
 ### 4. Mute and solo
 Activator and Solo, audible, via routing pauses, with LEDs.

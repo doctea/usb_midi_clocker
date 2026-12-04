@@ -15,6 +15,7 @@
 #include "outputs/output.h"
 
 #include "midi/midi_mapper_matrix_manager.h"
+#include "session/lane_lock.h"
 
 #ifdef USE_UCLOCK
     #include "uclock.h"
@@ -77,6 +78,11 @@ class VirtualBehaviour_TuringMachine : virtual public DeviceBehaviourUltimateBas
     }
 
     virtual bool transmits_midi_notes() override { return true; }
+
+    // Session lane lock: all patterns at once (a locked Turing pattern stops changing its notes)
+    virtual bool supports_lane_lock() override { return true; }
+    virtual bool is_lane_locked() override { return lane_lock_all_patterns_locked(this->sequencer); }
+    virtual void set_lane_locked(bool locked) override { lane_lock_set_all_patterns(this->sequencer, locked); }
 
     virtual void on_tick(uint32_t ticks) override {
         if (sequencer->is_running()) 

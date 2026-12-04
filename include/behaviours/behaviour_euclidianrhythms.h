@@ -14,6 +14,7 @@
 #include "outputs/output.h"
 
 #include "midi/midi_mapper_matrix_manager.h"
+#include "session/lane_lock.h"
 
 #ifdef USE_UCLOCK
     #include "uclock.h"
@@ -122,6 +123,11 @@ class VirtualBehaviour_EuclidianRhythms : virtual public DeviceBehaviourUltimate
         for (uint8_t i = 0; i < sequencer->get_number_patterns(); ++i)
             sequencer->get_pattern(i)->set_locked(locked);
     }
+
+    // Session lane lock: all patterns at once
+    virtual bool supports_lane_lock() override { return true; }
+    virtual bool is_lane_locked() override { return lane_lock_all_patterns_locked(this->sequencer); }
+    virtual void set_lane_locked(bool locked) override { this->set_all_patterns_locked(locked); }
 
     virtual void sendNoteOn(uint8_t note, uint8_t velocity, uint8_t channel) override {
         // this was/should really be receive_note_on ...

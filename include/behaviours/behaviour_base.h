@@ -487,6 +487,12 @@ class DeviceBehaviourUltimateBase :
         }
     }
 
+    // Session lane lock: behaviours whose generated material can be held in place override these.
+    // By default there is nothing to lock, so the lane's Record Arm stays dark.
+    virtual bool supports_lane_lock() { return false; }
+    virtual bool is_lane_locked() { return false; }
+    virtual void set_lane_locked(bool locked) { (void)locked; }
+
     // ---- saveloadlib-based settings (replaces old SaveableParameters system) ----
     // get_path_segment() returns the behaviour's label as its tree segment.
     // Called by sl_setup_all() via virtual dispatch after full construction.

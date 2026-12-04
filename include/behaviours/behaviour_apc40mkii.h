@@ -172,6 +172,43 @@ class DeviceBehaviour_APC40MKII : virtual public DeviceBehaviourUSBBase, virtual
                     return;
                 session_lanes.select(channel - 1);
             }
+
+            static constexpr uint32_t lock_led_check_interval_ms = 50;
+            uint32_t lock_leds_checked_at = 0;
+            uint8_t drawn_lock_leds[SessionLanes::lane_count] = {};
+
+            // Record Arm LEDs show which lanes are locked. Locks can also change from menus or the
+            // APCMini, so the real state is checked regularly and only changes are sent.
+            void update_lane_lock_leds(bool force = false) {
+                if (!this->apc_controller.device.isConnected())
+                    return;
+                const uint32_t now = millis();
+                if (!force && (now - this->lock_leds_checked_at) < lock_led_check_interval_ms)
+                    return;
+                this->lock_leds_checked_at = now;
+                for (uint8_t lane = 0; lane < SessionLanes::lane_count; ++lane) {
+                    uint8_t state = 0;
+                    if (session_lanes.lane_locked(lane))
+                        state = 1;
+                    if (!force && this->drawn_lock_leds[lane] == state)
+                        continue;
+                    this->apc_controller.feedback.setButtonLED(APC40MKII::tracks::BUTTON_RECORD, lane, state);
+                    this->drawn_lock_leds[lane] = state;
+                }
+            }
+
+            // Record Arm N toggles lane N's lock
+            void handle_record_arm(uint8_t channel, uint8_t note, bool pressed) {
+                if (
+                    note != APC40MKII::tracks::BUTTON_RECORD
+                    || channel < 1
+                    || channel > SessionLanes::lane_count
+                    || !pressed
+                )
+                    return;
+                session_lanes.toggle_lane_lock(channel - 1);
+                this->lock_leds_checked_at = 0;    // redraw on the next loop
+            }
         #endif
 
         APC40CueKnobParameterInput *cue_knob_input = nullptr;
@@ -676,6 +713,7 @@ class DeviceBehaviour_APC40MKII : virtual public DeviceBehaviourUSBBase, virtual
             #endif
             #ifdef ENABLE_SESSION
                 this->update_lane_select_leds(true);
+                this->update_lane_lock_leds(true);
             #endif
         }
 
@@ -690,6 +728,7 @@ class DeviceBehaviour_APC40MKII : virtual public DeviceBehaviourUSBBase, virtual
             #endif
             #ifdef ENABLE_SESSION
                 this->update_lane_select_leds();
+                this->update_lane_lock_leds();
             #endif
             this->synchronize_transport_state();
             #ifdef ENABLE_PARAMETERS_MIDI_LEARN
@@ -732,6 +771,7 @@ class DeviceBehaviour_APC40MKII : virtual public DeviceBehaviourUSBBase, virtual
             #endif
             #ifdef ENABLE_SESSION
                 this->handle_track_select(inChannel, inNumber, inVelocity != 0);
+                this->handle_record_arm(inChannel, inNumber, inVelocity != 0);
             #endif
             this->apc_transport.receiveMidiMessage(0x90, inChannel, inNumber, inVelocity);
             #ifdef APC40_HAS_NOTE_INPUTS

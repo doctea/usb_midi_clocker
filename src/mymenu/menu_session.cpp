@@ -56,6 +56,11 @@ void setup_menu_session() {
 	menu->add_page("Session", C_WHITE, true, "Project");
 
 	menu->add(new SelectedLaneControl());
+	menu->add(new LambdaToggleControl(
+		"Lock selected lane",
+		[](bool locked) { session_lanes.set_lane_locked(session_lanes.selected(), locked); },
+		[]() -> bool { return session_lanes.lane_locked(session_lanes.selected()); }
+	));
 
 	static char lane_labels[SessionLanes::lane_count][8];
 	for (uint8_t lane = 0; lane < SessionLanes::lane_count; ++lane) {

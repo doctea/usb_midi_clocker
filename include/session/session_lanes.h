@@ -53,8 +53,18 @@ public:
 	bool select(uint8_t lane);
 	uint8_t selected() const { return selected_lane; }
 
+	// Lane lock goes straight to the behaviour, so it always matches locks made elsewhere (menus, APCMini).
+	bool lane_lock_supported(uint8_t lane);
+	bool lane_locked(uint8_t lane);
+	bool set_lane_locked(uint8_t lane, bool locked);
+	bool toggle_lane_lock(uint8_t lane);
+
 	// Bumped whenever an assignment or the selection changes, so displays know to redraw.
 	uint32_t revision() const { return change_revision; }
+
+	// The last lock change made through the lanes, for session_loop() to announce; no_lane when none.
+	static constexpr uint8_t no_lane = 255;
+	volatile uint8_t lock_feedback_lane = no_lane;
 
 	void setup_saveable_settings() override;
 

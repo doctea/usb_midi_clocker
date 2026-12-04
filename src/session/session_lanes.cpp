@@ -158,6 +158,32 @@ bool SessionLanes::select(uint8_t lane) {
 	return true;
 }
 
+bool SessionLanes::lane_lock_supported(uint8_t lane) {
+	DeviceBehaviourUltimateBase* assigned = behaviour(lane);
+	return assigned != nullptr && assigned->supports_lane_lock();
+}
+
+bool SessionLanes::lane_locked(uint8_t lane) {
+	if (!lane_lock_supported(lane))
+		return false;
+	return behaviour(lane)->is_lane_locked();
+}
+
+// Cheap (sets the patterns' lock flags), so it is safe from a controller callback.
+bool SessionLanes::set_lane_locked(uint8_t lane, bool locked) {
+	if (!lane_lock_supported(lane))
+		return false;
+	behaviour(lane)->set_lane_locked(locked);
+	lock_feedback_lane = lane;
+	return true;
+}
+
+bool SessionLanes::toggle_lane_lock(uint8_t lane) {
+	if (!lane_lock_supported(lane))
+		return false;
+	return set_lane_locked(lane, !lane_locked(lane));
+}
+
 // Assignments are saved by behaviour label, e.g. "lane_1=Euclidian Rhythms", so they survive code changes.
 void SessionLanes::setup_saveable_settings() {
 	for (uint8_t lane = 0; lane < lane_count; ++lane) {
@@ -175,28 +201,47 @@ void SessionLanes::setup_saveable_settings() {
 	}
 }
 
+#ifdef ENABLE_SCREEN
+	// e.g. "Lane 3: Euclidian Rhythms", in the behaviour's colour; a newer message with the same key replaces it.
+	static void flash_lane_message(uint8_t lane, const char* text, uint32_t update_key) {
+		char source[MENU_FLASH_SOURCE_MAX];
+		snprintf(source, sizeof(source), "Lane %u", static_cast<unsigned>(lane + 1));
+		MenuFlashMessage message(source, text, DEFAULT_FLASH_MESSAGE_MS, session_lanes.lane_colour(lane, C_WHITE));
+		message.update_key = update_key;
+		message_flash(message);
+	}
+#endif
+
 void session_loop() {
 	#ifdef ENABLE_SCREEN
+		static constexpr uint32_t select_message_key = 0x4c414e45u;	// "LANE"
+		static constexpr uint32_t lock_message_key = 0x4c4f434bu;	// "LOCK"
 		static uint8_t reported_lane = 0;
 		static bool reported_once = false;
 
 		const uint8_t lane = session_lanes.selected();
-		if (reported_once && lane == reported_lane)
-			return;
-		const bool first_pass = !reported_once;
-		reported_lane = lane;
-		reported_once = true;
-		if (first_pass)
-			return;		// don't announce the default selection at startup
+		if (!reported_once) {
+			// don't announce the default selection at startup
+			reported_lane = lane;
+			reported_once = true;
+		} else if (lane != reported_lane) {
+			reported_lane = lane;
+			const char* label = session_lanes.lane_label(lane);
+			if (label[0] == '\0')
+				label = "(empty)";
+			flash_lane_message(lane, label, select_message_key);
+		}
 
-		const char* label = session_lanes.lane_label(lane);
-		if (label[0] == '\0')
-			label = "(empty)";
-		char source[MENU_FLASH_SOURCE_MAX];
-		snprintf(source, sizeof(source), "Lane %u", static_cast<unsigned>(lane + 1));
-		MenuFlashMessage message(source, label, DEFAULT_FLASH_MESSAGE_MS, session_lanes.lane_colour(lane, C_WHITE));
-		message.update_key = 0x4c414e45u;	// "LANE": a newer selection replaces the visible message
-		message_flash(message);
+		const uint8_t locked_lane = session_lanes.lock_feedback_lane;
+		if (locked_lane != SessionLanes::no_lane) {
+			session_lanes.lock_feedback_lane = SessionLanes::no_lane;
+			char text[MENU_FLASH_TEXT_MAX];
+			const char* state = "unlocked";
+			if (session_lanes.lane_locked(locked_lane))
+				state = "locked";
+			snprintf(text, sizeof(text), "%s %s", session_lanes.lane_label(locked_lane), state);
+			flash_lane_message(locked_lane, text, lock_message_key);
+		}
 	#endif
 }
 
