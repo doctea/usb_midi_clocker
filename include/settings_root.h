@@ -22,6 +22,9 @@
 #ifdef ENABLE_SHUFFLE
     #include "sequencer/shuffle.h"
 #endif
+#ifdef ENABLE_SESSION
+    #include "session/session_lanes.h"
+#endif
 
 class SettingsRoot : public SHDynamic<16, 16> {
     public:
@@ -57,6 +60,11 @@ class SettingsRoot : public SHDynamic<16, 16> {
             #ifdef ENABLE_SHUFFLE
                 // Shuffle templates are shared by scene and project saves.
                 register_child(&shuffle_pattern_wrapper);
+            #endif
+
+            #ifdef ENABLE_SESSION
+                // Session lane assignments (SL_SCOPE_PROJECT)
+                register_child(&session_lanes);
             #endif
         }
 };

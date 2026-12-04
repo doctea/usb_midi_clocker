@@ -14,10 +14,7 @@
 #include "outputs/output.h"
 
 #include "midi/midi_mapper_matrix_manager.h"
-
-#if defined(ENABLE_SESSION) && defined(ENABLE_SCREEN)
-    #include "mymenu/menu_session.h"
-#endif
+#include "session/lane_lock.h"
 
 #ifdef USE_UCLOCK
     #include "uclock.h"
@@ -127,6 +124,12 @@ class VirtualBehaviour_EuclidianRhythms : virtual public DeviceBehaviourUltimate
             sequencer->get_pattern(i)->set_locked(locked);
     }
 
+    // Session lane lock: all patterns at once; "lock" lets modulation keep changing them
+    virtual bool supports_lane_lock() override { return true; }
+    virtual bool supports_lane_modulating_lock() override { return true; }
+    virtual LaneLock get_lane_lock() override { return lane_lock_get(this->sequencer); }
+    virtual void set_lane_lock(LaneLock lock) override { lane_lock_set(this->sequencer, lock); }
+
     virtual void sendNoteOn(uint8_t note, uint8_t velocity, uint8_t channel) override {
         // this was/should really be receive_note_on ...
         //if (this->debug) 
@@ -184,13 +187,6 @@ class VirtualBehaviour_EuclidianRhythms : virtual public DeviceBehaviourUltimate
         virtual MenuItemList *make_menu_items() override {
             MenuItemList *menuitems = DeviceBehaviourUltimateBase::make_menu_items();
 
-            #ifdef ENABLE_SESSION
-                // todo: this should probably be moved into something like a menu page menu...
-                // and moved into the first page created by the behaviour isntead of ending up tacked on the end
-                // in fact, probably make it part of the  DeviceBehaviourUltimateBase::make_menu_items(); 
-                //with a can_be_session_target() sort of check to determine if it should be added.
-                menuitems->add(make_session_target_learn_control(this));
-            #endif
             menuitems->add(new LambdaActionItem("Lock all Euclidean patterns", [this]() {
                 this->set_all_patterns_locked(true);
             }));

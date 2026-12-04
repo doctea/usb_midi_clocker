@@ -28,7 +28,8 @@
 #ifdef ENABLE_ARRANGER
     #define ENABLE_PROGRESSION
 #endif
-#if defined(ENABLE_STORAGE) && defined(ENABLE_ARRANGER)
+// Session lanes/clips (docs/rescue/05-session-v1.md); lane assignments are saved with the project
+#if defined(ENABLE_STORAGE) && !defined(DISABLE_SESSION)
     #define ENABLE_SESSION
 #endif
 #if defined(ENABLE_PROGRESSION) && defined(ENABLE_SCALES)

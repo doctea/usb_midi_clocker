@@ -205,7 +205,7 @@ void setup_menu(bool button_high_state) {
     #ifdef ENABLE_SESSION
         setup_menu_session();
     #endif
-        
+
     #if defined(ENABLE_CLOCKS) || defined(ENABLE_SEQUENCER)
         setup_menu_sequencer();
     #endif

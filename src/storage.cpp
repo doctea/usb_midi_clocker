@@ -1,5 +1,4 @@
 #include <Arduino.h>
-#include "session_controller.h"
 #include "settings_root.h"	// defines SettingsRoot; also pulls in storage.h, project.h, behaviour_manager.h
 #include "storage.h"				// idempotent re-include (pragma once)
 #include "project.h"				// idempotent
@@ -43,13 +42,6 @@ static volatile uint8_t pending_scene_number = 0;
 
 #ifdef ENABLE_SD
 	EXTMEM static SL_LoadOwnerSlot scene_load_owners[SCENE_LOAD_MAX_OWNERS];
-
-	static void scene_before_apply(void* context) {
-		*static_cast<bool*>(context) = true;
-		#ifdef ENABLE_SESSION
-			session_controller.invalidate_baseline();
-		#endif
-	}
 #endif
 
 /**
@@ -437,15 +429,12 @@ bool load_scene(int project_number, uint8_t scene_number, savestate *output, boo
 		if (debug) Serial_printf(F("load_scene(%i,%i) from %s\n"), project_number, scene_number, filename);
 
 		uint32_t micros_start = micros();
-		bool apply_attempted = false;
 		SL_LoadReport report = sl_load_best_effort_from_file_into(
 			SL_ROOT,
 			filename,
 			SL_SCOPE_SCENE,
 			scene_load_owners,
-			SCENE_LOAD_MAX_OWNERS,
-			scene_before_apply,
-			&apply_attempted
+			SCENE_LOAD_MAX_OWNERS
 		);
 		bool ok = report.read_ok && report.failed == 0;
 		uint32_t total_us = micros() - micros_start;
@@ -469,9 +458,6 @@ bool load_scene(int project_number, uint8_t scene_number, savestate *output, boo
 		ATOMIC_BLOCK(ATOMIC_RESTORESTATE) {
 			global_load_lock = false;
 		}
-		#ifdef ENABLE_SESSION
-			if (apply_attempted && !ok) session_accept_loaded_state();
-		#endif
 		return ok;
 	#endif
 	return false;
@@ -552,9 +538,6 @@ void setup_saveloadlib() {
 	// Wire the save tree into Project so Project::save_project_settings() can
 	// call sl_save_to_file without needing to know the full SettingsRoot type.
 	project->save_tree = settings_root;
-	#ifdef ENABLE_SESSION
-		setup_session_targets(settings_root);
-	#endif
 }
 
 SettingsRoot *settings_root;

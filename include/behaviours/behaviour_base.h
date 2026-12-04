@@ -48,6 +48,14 @@ enum class PitchBendSupport : uint8_t {
     MODULATED
 };
 
+// Session lane lock states. Frozen: nothing changes (no mutation, no modulation).
+// Locked: no mutation or edits, but modulation still applies.
+enum class LaneLock : uint8_t {
+    Unlocked,
+    Frozen,
+    Locked
+};
+
 // enum NOTE_MODE moved to midihelpers and renamed NOTE_LIMIT_MODE
 
 class DeviceBehaviourUltimateBase :
@@ -486,6 +494,13 @@ class DeviceBehaviourUltimateBase :
             p->reset_mappings();
         }
     }
+
+    // Session lane lock: behaviours whose generated material can be held in place override these.
+    // By default there is nothing to lock, so the lane's Record Arm stays dark.
+    virtual bool supports_lane_lock() { return false; }                 // can freeze
+    virtual bool supports_lane_modulating_lock() { return false; }      // can also lock with modulation allowed
+    virtual LaneLock get_lane_lock() { return LaneLock::Unlocked; }
+    virtual void set_lane_lock(LaneLock lock) { (void)lock; }
 
     // ---- saveloadlib-based settings (replaces old SaveableParameters system) ----
     // get_path_segment() returns the behaviour's label as its tree segment.

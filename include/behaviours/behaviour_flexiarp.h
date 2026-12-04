@@ -15,6 +15,7 @@
 #include "outputs/output.h"
 
 #include "midi/midi_mapper_matrix_manager.h"
+#include "session/lane_lock.h"
 
 #ifdef USE_UCLOCK
     #include "uclock.h"
@@ -92,6 +93,12 @@ class VirtualBehaviour_FlexiArp : virtual public DeviceBehaviourUltimateBase {
     virtual void release_outputs() override {
         sequencer->release_outputs();
     }
+
+    // Session lane lock: all patterns at once; "lock" lets modulation keep changing them
+    virtual bool supports_lane_lock() override { return true; }
+    virtual bool supports_lane_modulating_lock() override { return true; }
+    virtual LaneLock get_lane_lock() override { return lane_lock_get(this->sequencer); }
+    virtual void set_lane_lock(LaneLock lock) override { lane_lock_set(this->sequencer, lock); }
 
     virtual void actualSendNoteOn(uint8_t note, uint8_t velocity, uint8_t channel) override {
         // Route to appropriate matrix source based on channel

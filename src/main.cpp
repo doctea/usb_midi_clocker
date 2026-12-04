@@ -18,7 +18,7 @@
 #include "BootConfig.h"
 #include "Config.h"
 #ifdef ENABLE_SESSION
-  #include "session_controller.h"
+  #include "session/session_lanes.h"
 #endif
 #include "transport_state.h"
 
@@ -768,9 +768,9 @@ void loop() {
     project->load_scene(queued_scene_number);
   }
   #ifdef ENABLE_SESSION
-    service_session();
+    session_loop();
   #endif
-  
+
   if (!playing || (clock_mode!=CLOCK_INTERNAL || ticked) || (micros() + average_loop_micros) < (last_ticked_at_micros + micros_per_tick)) {
     // hmm actually if we just ticked then we potentially have MORE time to work with than if we havent just ticked..!
     #ifdef ENABLE_SCREEN
