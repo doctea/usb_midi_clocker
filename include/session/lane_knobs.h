@@ -11,7 +11,7 @@
 struct LaneKnob {
 	DirectControlHost* host = nullptr;
 	const DirectControl* control = nullptr;
-	const char* short_label = nullptr;		// shown in the page layout (up to 7 characters)
+	const char* short_label = nullptr;		// shown in the page layout (up to 5 characters)
 
 	LaneKnob() = default;
 	LaneKnob(DirectControlHost* host, const DirectControl* control, const char* short_label = nullptr)
@@ -38,9 +38,10 @@ struct LaneKnobPage {
 };
 
 // Lays the knob labels out like the knobs themselves: two rows of four, in columns.
-// e.g. "Dens 1  Dens 2  Dens 3  Dens 4\nMaster  Mutate  Shuf 1  Shuf 2"
+// Labels are cut to 5 characters so a row (24 characters) fits the screen in a readable font.
+// e.g. "Dens1 Dens2 Dens3 Dens4\nMast  Mut   Shuf1 Shuf2"
 inline void lane_knob_page_layout(const LaneKnobPage& page, char* buffer, size_t capacity) {
-	static constexpr int column_width = 8;
+	static constexpr int column_width = 6;
 	static constexpr int label_width = column_width - 1;
 	if (buffer == nullptr || capacity == 0)
 		return;

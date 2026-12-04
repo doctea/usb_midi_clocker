@@ -278,7 +278,7 @@ void SessionLanes::setup_saveable_settings() {
 		lane_knob_page_layout(page, text, sizeof(text));
 		MenuFlashMessage message(source, text, DEFAULT_FLASH_MESSAGE_MS, session_lanes.lane_colour(lane, C_WHITE));
 		message.update_key = update_key;
-		message.max_text_size = 0;		// two rows of four labels need the small font
+		message.max_text_size = 1;		// two rows of four 5-character labels fit at this size
 		message_flash(message);
 	}
 #endif

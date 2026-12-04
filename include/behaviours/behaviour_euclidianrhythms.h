@@ -138,7 +138,7 @@ class VirtualBehaviour_EuclidianRhythms : virtual public DeviceBehaviourUltimate
     #ifdef ENABLE_PARAMETERS
         // Session device-knob pages: "Groups" first, then two patterns per page.
         ParameterKnob *lane_density_knobs[4] = {};
-        ParameterGroupKnob *lane_master_density_knob = nullptr;
+        ParameterKnob *lane_master_density_knob = nullptr;
         ParameterKnob *lane_mutation_knob = nullptr;
         ParameterKnob *lane_shuffle_knobs[2] = {};
         bool lane_knobs_built = false;
@@ -161,16 +161,18 @@ class VirtualBehaviour_EuclidianRhythms : virtual public DeviceBehaviourUltimate
 
             static const char *const density_labels[4] = {"Density 1", "Density 2", "Density 3", "Density 4"};
             ParameterList *parameters = this->get_parameters();
-            this->lane_master_density_knob = new ParameterGroupKnob("Master density", this->get_label());
             for (uint8_t group = 0; group < 4; ++group) {
                 char label[24];
                 snprintf(label, sizeof(label), "Global density %u", static_cast<unsigned>(group));
                 FloatParameter *density = find_parameter(parameters, label);
-                if (density == nullptr)
-                    continue;
-                this->lane_density_knobs[group] = new ParameterKnob(density, density_labels[group], this->get_label());
-                this->lane_master_density_knob->add(density);
+                if (density != nullptr)
+                    this->lane_density_knobs[group] = new ParameterKnob(density, density_labels[group], this->get_label());
             }
+
+            // multiplies all four groups, keeping their proportions
+            FloatParameter *master_density = find_parameter(parameters, "Master density");
+            if (master_density != nullptr)
+                this->lane_master_density_knob = new ParameterKnob(master_density, "Master density", this->get_label());
 
             FloatParameter *mutation = find_parameter(parameters, "Mutation amount");
             if (mutation != nullptr)
@@ -204,26 +206,27 @@ class VirtualBehaviour_EuclidianRhythms : virtual public DeviceBehaviourUltimate
             if (index == 0) {
                 // top row: the 4 density groups; bottom row: master density, mutation, shuffle 1 and 2
                 this->build_lane_knobs();
-                static const char *const density_short_labels[4] = {"Dens 1", "Dens 2", "Dens 3", "Dens 4"};
+                static const char *const density_short_labels[4] = {"Dens1", "Dens2", "Dens3", "Dens4"};
                 page.name = "Groups";
                 for (uint8_t group = 0; group < 4; ++group) {
                     ParameterKnob *density = this->lane_density_knobs[group];
                     if (density != nullptr)
                         page.knobs[group] = LaneKnob(density, density, density_short_labels[group]);
                 }
-                page.knobs[4] = LaneKnob(this->lane_master_density_knob, this->lane_master_density_knob, "Master");
+                if (this->lane_master_density_knob != nullptr)
+                    page.knobs[4] = LaneKnob(this->lane_master_density_knob, this->lane_master_density_knob, "Mast");
                 if (this->lane_mutation_knob != nullptr)
-                    page.knobs[5] = LaneKnob(this->lane_mutation_knob, this->lane_mutation_knob, "Mutate");
+                    page.knobs[5] = LaneKnob(this->lane_mutation_knob, this->lane_mutation_knob, "Mut");
                 for (uint8_t track = 0; track < 2; ++track) {
                     ParameterKnob *shuffle = this->lane_shuffle_knobs[track];
                     if (shuffle != nullptr)
-                        page.knobs[6 + track] = LaneKnob(shuffle, shuffle, track == 0 ? "Shuf 1" : "Shuf 2");
+                        page.knobs[6 + track] = LaneKnob(shuffle, shuffle, track == 0 ? "Shuf1" : "Shuf2");
                 }
                 return true;
             }
 
             // two patterns per page: the top row edits the first, the bottom row the second
-            static const char *const pattern_short_labels[4] = {"Steps", "Pulses", "Rotate", "Dur"};
+            static const char *const pattern_short_labels[4] = {"Steps", "Pulse", "Rot", "Dur"};
             static char page_names[LaneKnobPage::max_pages][24];
             const uint8_t first_pattern = (index - 1) * 2;
             const char *pattern_names[2] = {"-", "-"};

@@ -744,6 +744,10 @@ class DeviceBehaviour_APC40MKII : virtual public DeviceBehaviourUSBBase, virtual
             #endif
             #ifdef ENABLE_APC40_EUCLIDEAN_DEVICE_KNOBS
                 this->update_device_knob_rings();
+                #ifdef ENABLE_SCREEN
+                    // knob-change flashes take the colour of the lane being edited
+                    this->device_knob_feedback.colour = session_lanes.lane_colour(session_lanes.selected(), C_WHITE);
+                #endif
                 this->device_knob_feedback.flush();
             #endif
             this->apc_controller.loop();
