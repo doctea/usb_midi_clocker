@@ -6,7 +6,7 @@ Here's how to get it sending drum patterns and MIDI CC to your DAW or other musi
 
 ## 1. Get the files
 
-- **The program:** download [firmware_desktop.exe](https://github.com/doctea/usb_midi_clocker/raw/feat/desktop-sim/firmwares/firmware_desktop.exe) and put it in a folder of its own. Its saves go in a `sd_card_files` folder next to it.
+- **The program:** download [firmware_desktop.exe](https://github.com/doctea/usb_midi_clocker/releases/download/desktop-sim/firmware_desktop.exe) from the [Desktop sim release](https://github.com/doctea/usb_midi_clocker/releases/tag/desktop-sim) and put it in a folder of its own. Its saves go in a `sd_card_files` folder next to it.
 - **The screen viewer:** the program has no window of its own; you see its screen and use its controls through a small Python app.
   1. Install Python from [python.org](https://www.python.org/downloads/) (tick "Add python.exe to PATH" in the installer).
   2. Download [the viewer](https://github.com/doctea/mymenu/archive/refs/heads/feat/desktop-sim.zip), unzip it, and find the `remote_viewer` folder inside.

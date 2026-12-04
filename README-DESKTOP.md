@@ -68,6 +68,17 @@ What goes over it:
 - **Clock in:** send Start and clock from the other app, and the sim switches to external clock.
 - SysEx isn't supported.
 
+## Publish a new demo build
+
+The demo exe lives in the GitHub Release `desktop-sim`, not in the repo (it's 48 MB). The quick start links to it.
+After building and testing, replace it with:
+
+```
+gh release upload desktop-sim .pio\build\desktop\firmware_desktop.exe --clobber -R doctea/usb_midi_clocker
+```
+
+The link stays the same. `gh` is the GitHub CLI; run `gh auth login` once first.
+
 ## Options
 
 - `--port 7778`: use another port (then use `socket://localhost:7778` in the viewer).
