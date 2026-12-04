@@ -138,6 +138,15 @@ const char* SessionLanes::lane_label(uint8_t lane) {
 	return assigned->get_label();
 }
 
+#ifdef ENABLE_SCREEN
+	uint16_t SessionLanes::lane_colour(uint8_t lane, uint16_t empty_colour) {
+		DeviceBehaviourUltimateBase* assigned = behaviour(lane);
+		if (assigned == nullptr)
+			return empty_colour;
+		return assigned->colour;
+	}
+#endif
+
 // Cheap enough to call from a controller callback; feedback is shown later by session_loop().
 bool SessionLanes::select(uint8_t lane) {
 	if (lane >= lane_count)
@@ -185,7 +194,7 @@ void session_loop() {
 			label = "(empty)";
 		char source[MENU_FLASH_SOURCE_MAX];
 		snprintf(source, sizeof(source), "Lane %u", static_cast<unsigned>(lane + 1));
-		MenuFlashMessage message(source, label, DEFAULT_FLASH_MESSAGE_MS, C_WHITE);
+		MenuFlashMessage message(source, label, DEFAULT_FLASH_MESSAGE_MS, session_lanes.lane_colour(lane, C_WHITE));
 		message.update_key = 0x4c414e45u;	// "LANE": a newer selection replaces the visible message
 		message_flash(message);
 	#endif

@@ -45,6 +45,11 @@ public:
 	DeviceBehaviourUltimateBase* behaviour(uint8_t lane);
 	const char* lane_label(uint8_t lane);	// the behaviour's label, or "" when empty
 
+	#ifdef ENABLE_SCREEN
+		// The behaviour's own colour, so a lane looks the same everywhere it is shown.
+		uint16_t lane_colour(uint8_t lane, uint16_t empty_colour);
+	#endif
+
 	bool select(uint8_t lane);
 	uint8_t selected() const { return selected_lane; }
 

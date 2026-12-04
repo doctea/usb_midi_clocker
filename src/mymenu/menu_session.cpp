@@ -12,11 +12,10 @@
 #include "session/session_lanes.h"
 #include "behaviours/behaviour_base.h"
 
-// Session page: choose which behaviour sits on each lane, and which lane is selected.
-void setup_menu_session() {
-	menu->add_page("Session", C_WHITE, true, "Project");
-
-	menu->add(new LambdaNumberControl<int>(
+// The selected-lane control, drawn in the colour of the behaviour on the selected lane.
+class SelectedLaneControl : public LambdaNumberControl<int> {
+public:
+	SelectedLaneControl() : LambdaNumberControl<int>(
 		"Selected lane",
 		[](int lane) { session_lanes.select(static_cast<uint8_t>(lane - 1)); },
 		[]() -> int { return session_lanes.selected() + 1; },
@@ -25,19 +24,44 @@ void setup_menu_session() {
 		SessionLanes::lane_count,
 		true,
 		true
-	));
+	) {}
+
+	virtual int display(Coord pos, bool selected, bool opened) override {
+		this->default_fg = session_lanes.lane_colour(session_lanes.selected(), C_WHITE);
+		return LambdaNumberControl<int>::display(pos, selected, opened);
+	}
+};
+
+// One lane's behaviour selector, drawn in that behaviour's colour.
+class LaneAssignmentControl : public LambdaSelectorControl<int8_t> {
+public:
+	uint8_t lane;
+
+	LaneAssignmentControl(const char* label, uint8_t lane) : LambdaSelectorControl<int8_t>(
+		label,
+		[lane](int8_t candidate_index) { session_lanes.assign(lane, candidate_index); },
+		[lane]() -> int8_t { return session_lanes.assigned_candidate(lane); },
+		nullptr,
+		true
+	), lane(lane) {}
+
+	virtual int display(Coord pos, bool selected, bool opened) override {
+		this->default_fg = session_lanes.lane_colour(this->lane, C_WHITE);
+		return LambdaSelectorControl<int8_t>::display(pos, selected, opened);
+	}
+};
+
+// Session page: choose which behaviour sits on each lane, and which lane is selected.
+void setup_menu_session() {
+	menu->add_page("Session", C_WHITE, true, "Project");
+
+	menu->add(new SelectedLaneControl());
 
 	static char lane_labels[SessionLanes::lane_count][8];
 	for (uint8_t lane = 0; lane < SessionLanes::lane_count; ++lane) {
 		snprintf(lane_labels[lane], sizeof(lane_labels[lane]), "Lane %u", static_cast<unsigned>(lane + 1));
 
-		auto* selector = new LambdaSelectorControl<int8_t>(
-			lane_labels[lane],
-			[lane](int8_t candidate_index) { session_lanes.assign(lane, candidate_index); },
-			[lane]() -> int8_t { return session_lanes.assigned_candidate(lane); },
-			nullptr,
-			true
-		);
+		auto* selector = new LaneAssignmentControl(lane_labels[lane], lane);
 		selector->add_available_value(SessionLanes::no_candidate, "None");
 		for (uint8_t index = 0; index < session_lanes.candidate_count(); ++index)
 			selector->add_available_value(static_cast<int8_t>(index), session_lanes.candidate(index)->behaviour->get_label());
