@@ -87,6 +87,14 @@ Checks include/session/knob_mapping.h: detents land exactly on their value,
 every other step stays reachable, and knob positions and values round-trip
 (so rings don't fight slow turns). It does not check how the APC40 feels.
 
+Lane lock button, with long presses (g++ only, no firmware):
+
+    g++ -std=c++11 -Wall -Wextra -I include test/native/lock_button_test.cpp -o lock_button_test && ./lock_button_test
+
+Checks include/session/lock_button.h: press, hold and release from each lock
+state, Shift, and freeze-only lanes. The timing itself is tested in the
+apc40mkii library (tests/apc40_tests.cpp, "long presses").
+
 The connection test builds test/native/midi_connection_store_test.cpp with the
 Arduino-free MIDIConnectionStore and policy parser/formatter. It also compiles
 the production matrix public implementation, wrapper note refcount methods, and

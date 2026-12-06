@@ -236,6 +236,39 @@ bool SessionLanes::press_lane_lock(uint8_t lane, bool shifted) {
 	return set_lane_lock(lane, wanted);
 }
 
+bool SessionLanes::lock_button_pressed(uint8_t lane, bool shifted) {
+	if (!lane_lock_supported(lane))
+		return false;
+	LaneLock result;
+	const bool change = lock_buttons[lane].pressed(
+		lane_lock(lane),
+		shifted,
+		lane_lock_without_freeze_supported(lane),
+		result
+	);
+	if (!change)
+		return false;
+	return set_lane_lock(lane, result);
+}
+
+bool SessionLanes::lock_button_held(uint8_t lane) {
+	if (lane >= lane_count)
+		return false;
+	LaneLock result;
+	if (!lock_buttons[lane].held(result))
+		return false;
+	return set_lane_lock(lane, result);
+}
+
+bool SessionLanes::lock_button_released(uint8_t lane, bool was_held) {
+	if (lane >= lane_count)
+		return false;
+	LaneLock result;
+	if (!lock_buttons[lane].released(was_held, result))
+		return false;
+	return set_lane_lock(lane, result);
+}
+
 // Assignments are saved by behaviour label, e.g. "lane_1=Euclidian Rhythms", so they survive code changes.
 void SessionLanes::setup_saveable_settings() {
 	for (uint8_t lane = 0; lane < lane_count; ++lane) {

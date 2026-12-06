@@ -143,16 +143,6 @@ class VirtualBehaviour_EuclidianRhythms : virtual public DeviceBehaviourUltimate
         ParameterKnob *lane_shuffle_knobs[2] = {};
         bool lane_knobs_built = false;
 
-        static FloatParameter *find_parameter(ParameterList *list, const char *label) {
-            if (list == nullptr)
-                return nullptr;
-            for (auto *parameter : *list) {
-                if (strcmp(parameter->label, label) == 0)
-                    return parameter;
-            }
-            return nullptr;
-        }
-
         // Parameters exist once setup is done, so the knobs are made on first use.
         void build_lane_knobs() {
             if (this->lane_knobs_built)

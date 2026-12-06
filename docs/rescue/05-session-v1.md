@@ -17,7 +17,7 @@ What we're actually building, in small steps. Everything else lives in [04-sessi
 - **Lane** = one DeviceBehaviour, picked from a short, hand-chosen list. 8 lanes. The list:
   - **Generators:** EucDrums, FlexiArp (its patterns *and* its outputs), Turing, Progression.
   - **Destinations:** Skulpt, Neutron. Neutron is a simple first test case: NoteLimit, Drone and MachineGun.
-- **Device-knob direct editing** (`ENABLE_APC40_EUCLIDEAN_DEVICE_KNOBS`) is the default wherever the APC40 features are enabled (currently `pcb_studio`).
+- **Device-knob direct editing** (`ENABLE_APC40_LANE_KNOBS`) is the default wherever the APC40 features are enabled (currently `pcb_studio`).
 - **Clip grid** is always available. Clips launch independently of scenes (Ableton-style).
 - **A clip** stores the lane's base values and settings. **Not its modulation mappings.**
 - **Lock** is a small optional hook per behaviour. One lock per lane in v1, but designed so it can grow to several.
@@ -62,49 +62,25 @@ How to try it:
 - **Saving:** save the project, reload it, and check the lanes come back.
 
 ### 3. Lock
-- Record Arm toggles the lane's lock, and its LED shows it (solid; the hardware can't blink Record Arm).
-- The lock hook is implemented for EucDrums, Turing and FlexiArp.
+**Status:** done, not yet built.
 
-What lock should mean, from your answer in the review doc:
-- Editing a locked pattern **updates the stored value, display and feedback**. The feedback should also show that it's locked and not taking effect yet.
-- **Modulation still applies, on top of the values from when it was locked.**
-- The **seed, and so the mutation, stays fixed** while locked.
-- Maybe two kinds of lock: **"freeze"** (no modulation, no mutation, which is today's behaviour) and **"lock"** (modulation allowed, no mutation or edits).
-
-This differs from today, where a locked Euclidean pattern skips recalculation entirely, so modulation is frozen too.
-
-**Changed (2026-12-06), replacing the 2026-12-04 decision:**
-- **Record Arm = lock.** The lane keeps its current variation, because the sequencer's **seed is locked**, so each phrase replays the same mutations. Modulation and the knobs still work. The LED is **solid**.
-- **Shift + Record Arm = freeze.** Nothing changes: no mutation, no modulation. Knob turns are kept, and are heard on unfreeze. The LED **flashes**, timed in software.
-- **Each button turns its own mode on, or off if the lane is already in it.** So Shift on a locked lane freezes it, and plain Record Arm on a frozen lane goes back to lock.
-- **Freeze keeps the seed locked too**, so going from freeze back to lock keeps the same variation.
-- Lock is available on EucDrums and FlexiArp. Turing has no seed, so both buttons freeze it.
-- **Knobs that won't be heard show it.** Their ring becomes a single dot instead of a bar, and their flash says why, e.g. "(frozen)" or "(master x0)". The shuffle knobs aren't affected by freeze, because shuffle is shared by the whole system.
+- **Record Arm = lock.** The lane keeps its current variation: the sequencer's **seed is locked**, so each phrase replays the same mutations. Modulation and the knobs still work. LED **solid**.
+- **Holding Record Arm, or Shift + Record Arm = freeze.** Nothing changes: no mutation, no modulation. Knob turns are kept, and heard on unfreeze. LED **flashes** (timed in software).
+  - A press acts at once where it can't be wrong; holding (~400 ms) then upgrades to freeze. A locked lane unlocks on release, so the seed lock isn't dropped on the way to freeze.
+- **Freeze keeps the seed locked too**, so going back to lock keeps the same variation.
+- Lock works on EucDrums and FlexiArp. Turing has no seed, so it only freezes.
+- **Knobs that won't be heard show it**: see [session-knobs.md](../session-knobs.md).
 - **Caveats:**
-  - Lock relies on "Reset before mutate" being on (the default). With it off, mutations still pile up each phrase.
-  - The seed lock isn't saved with the project yet, but freeze is.
-- seqlib's `lock_allows_modulation` (b6f92bd) is no longer used by Session; it can be removed later.
-- **Naming:** "lane behaviours" for the behaviours that can go on a lane.
+  - Lock relies on "Reset before mutate" being on (the default).
+  - The seed lock isn't saved with the project yet; freeze is.
+- Also: Session page "Lock selected lane", serial `lanes lock <n> [on|off]`, and a flash "Lane N: <behaviour> locked/unlocked".
 
-**Split into two parts (as first planned):**
+**How freeze works in seqlib (for reference):** a Euclidean pattern keeps three sets of values:
+- `default_arguments`, the saved values, which the menu and knobs edit;
+- `arguments`, the working base, which mutation changes;
+- `used_arguments`, the base plus modulation.
 
-- **3a: done, not yet built.** The lane lock uses the patterns' *existing* lock (i.e. "freeze").
-  - Record Arm N toggles lane N's lock. Its LED is lit while the lane is locked, and follows locks made elsewhere too.
-  - The screen flashes "Lane N: <behaviour> locked/unlocked".
-  - Session page: "Lock selected lane". Serial: `lanes lock <n> [on|off]`.
-  - Works for EucDrums, FlexiArp and Turing (all their patterns at once). The other lanes have nothing to lock, so Record Arm stays dark.
-- **3b: superseded** by the seed-lock version above (kept for the notes on how patterns work). "Lock but let modulation through", as an opt-in in seqlib, so Microlidian keeps today's behaviour. How the code works today, per Euclidean pattern:
-  - `default_arguments` are the saved values (menu and knobs edit these, and copy them into the working base).
-  - `arguments` is the working base. Mutation changes it, and modulation reads from it.
-  - `used_arguments` is the base plus modulation, which is what gets calculated into the rhythm.
-  - Lock already blocks mutation, and the per-phrase reset to the saved values. It *also* blocks recalculation, which is why modulation freezes.
-
-  So "lock" (rather than "freeze") would mean:
-  1. **Recalculation still runs**, so modulation applies on top of the locked base.
-  2. **Edits while locked only change the saved values.** The working base keeps its locked values, and the edits are copied in on unlock.
-  3. **The seed doesn't need locking**, because it only drives mutation, and lock already blocks that.
-
-  Turing: a locked pattern already stops changing its notes, and its probability only matters for mutation, so "lock" and "freeze" are the same there.
+A locked pattern blocks mutation and recalculation (`is_frozen()`), so modulation is held too. Edits while locked only change the saved values, and are applied on unlock. (`lock_allows_modulation` is an opt-in that lets modulation through a lock. Session doesn't use it.)
 
 ### 4. Mute and solo
 Activator and Solo, audible, via routing pauses, with LEDs.
@@ -122,19 +98,20 @@ Scene Launch queues a song section, with correct RGB LEDs.
 The device knobs follow the selected lane. Start with **one page for EucDrums** (4 densities, mutation amount, seed lock…).
 
 **Status:** 7a done, not yet built. Brought forward ahead of steps 4–6, at your request.
-- The device knobs follow the selected lane.
-- Device bank button N shows knob page N.
-- Selecting a lane or page flashes the page name and its 8 labels in 2 rows of 4.
-- EucDrums: page 1 "Groups" (density groups 1–4 / master density, mutation, shuffle 1–2), then two patterns per page.
-- Needs mymenu `session-v1` (flash boxes sized to content at the bottom of the screen; `\n` line breaks).
-- **7b (next):** pages for FlexiArp, Turing, Skulpt, Neutron and Progression.
-
-Now much smaller: the direct-controls work ([docs/direct-controls.md](../direct-controls.md), reviewed in [06-direct-controls-review.md](06-direct-controls-review.md)) already edits base values from the device knobs, with feedback. What's left is replacing its fixed layout (bank N = patterns 2N-2 and 2N-1) with "follow the selected lane".
+- The device knobs follow the selected lane, a page per device bank button. How they behave: [session-knobs.md](../session-knobs.md).
+- EucDrums: page 1 "Groups", then two patterns per page.
+- **7b (next):** pages for FlexiArp, Turing, Skulpt, Neutron and Progression, in this order:
+  1. **First, a shared base class for EucDrums and FlexiArp** (your request). Both are a Euclidean sequencer plus an output processor, and most of their code is the same. The shared parts (sequencer set-up, tick/loop, lock, parameters, saving, menus, and the knob pages) move into one base. Each keeps its own outputs, label and note routing. Saved setting names stay the same, so old projects still load. FlexiArp then gets the same knob pages as EucDrums with no new page code.
+  2. **Turing:** page 1 for the whole sequencer (master probability, all steps, mutation lock, shuffle), then a page per pattern. Freezing also holds its modulation, like the Euclidean lanes.
+  3. Neutron, Skulpt, Progression.
 
 ---
 
-## Still to decide (when we reach that step)
+## Decided for clips and scenes (2026-12-06)
 
-- Clips: RAM only at first, or saved with the project straight away?
-- Pad colours: the lane's behaviour colour, plus which effect means what.
-- Whether revert should keep or discard tweaks made while a clip is playing (current plan: discard, unless committed).
+- Clips are **saved with the project** early, straight after the clip basics.
+- **Clip Stop drops tweaks**; Shift + pad stores them into the clip.
+- A playing pad **pulses slowly when the lane no longer matches its clip**.
+- A clip can launch on a frozen lane; the lane stays frozen.
+- **Scene Launch = song section + that row's clips.** Shift + Scene Launch = section only. Empty slots don't stop anything.
+- Deleting clips from the hardware comes later (idea: hold Clip Stop + press a pad).

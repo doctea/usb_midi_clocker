@@ -19,9 +19,9 @@
     #define ENABLE_APC40_PROBE      // `apc ...` serial console commands for checking real LED/ring behaviour
 #endif
 
-#ifdef ENABLE_APC40_EUCLIDEAN_DEVICE_KNOBS
+#ifdef ENABLE_APC40_LANE_KNOBS
     #ifndef ENABLE_SESSION
-        #error "ENABLE_APC40_EUCLIDEAN_DEVICE_KNOBS requires ENABLE_SESSION (the device knobs follow the selected lane)"
+        #error "ENABLE_APC40_LANE_KNOBS requires ENABLE_SESSION (the device knobs follow the selected lane)"
     #endif
     // device knobs edit the selected lane's settings directly, so they are not also modulation sources
     #undef ENABLE_APC40_DEVICE_KNOBS
@@ -152,6 +152,7 @@ class DeviceBehaviour_APC40MKII : virtual public DeviceBehaviourUSBBase, virtual
         #ifdef ENABLE_SESSION
             static constexpr uint32_t lock_led_check_interval_ms = 50;  // TODO: probably move this to a more central location
             static constexpr uint32_t lock_led_flash_ms = 250;     // Record Arm can't blink by itself, so "freeze" flashes in software
+            static constexpr uint16_t long_press_ms = 400;         // holding Record Arm this long freezes the lane
 
             uint32_t drawn_lane_revision = 0;
             bool lane_leds_drawn = false;
@@ -215,8 +216,21 @@ class DeviceBehaviour_APC40MKII : virtual public DeviceBehaviourUSBBase, virtual
                 }
             }
 
-            // Record Arm N locks lane N (keeps its variation); Shift + Record Arm freezes it.
-            // Pressing the mode the lane is already in unlocks it.
+            // Record Arm N locks lane N (keeps its variation); holding it, or Shift + Record Arm, freezes it.
+            // The rules are in session/lock_button.h; the hold and release come from the library's long
+            // presses (see setup_record_arm_long_press()).
+            // The library's ids use 0-based MIDI channels, so the channel is the lane.
+            static bool record_arm_lane(APC40ControlId id, uint8_t &lane) {
+                if (
+                    id.kind != APC40ControlKind::Button
+                    || id.index != APC40MKII::tracks::BUTTON_RECORD
+                    || id.bank >= SessionLanes::lane_count
+                )
+                    return false;
+                lane = id.bank;
+                return true;
+            }
+
             void handle_record_arm(uint8_t channel, uint8_t note, bool pressed) {
                 if (
                     note != APC40MKII::tracks::BUTTON_RECORD
@@ -225,8 +239,27 @@ class DeviceBehaviour_APC40MKII : virtual public DeviceBehaviourUSBBase, virtual
                     || !pressed
                 )
                     return;
-                session_lanes.press_lane_lock(channel - 1, this->apc40mkii_shift_held);
+                session_lanes.lock_button_pressed(channel - 1, this->apc40mkii_shift_held);
                 this->lock_leds_checked_at = 0;    // redraw on the next loop
+            }
+
+            void setup_record_arm_long_press() {
+                this->apc_controller.setMillisProvider([] { return millis(); });
+                this->apc_controller.setLongPressMs(long_press_ms);
+                this->apc_controller.onButtonHeld = [this](APC40ControlId id) {
+                    uint8_t lane;
+                    if (!record_arm_lane(id, lane))
+                        return;
+                    session_lanes.lock_button_held(lane);
+                    this->lock_leds_checked_at = 0;
+                };
+                this->apc_controller.onButtonReleased = [this](APC40ControlId id, bool was_held) {
+                    uint8_t lane;
+                    if (!record_arm_lane(id, lane))
+                        return;
+                    session_lanes.lock_button_released(lane, was_held);
+                    this->lock_leds_checked_at = 0;
+                };
             }
         #endif
 
@@ -259,7 +292,7 @@ class DeviceBehaviour_APC40MKII : virtual public DeviceBehaviourUSBBase, virtual
             }
         #endif
 
-        #ifdef ENABLE_APC40_EUCLIDEAN_DEVICE_KNOBS
+        #ifdef ENABLE_APC40_LANE_KNOBS
             DirectControlFeedback device_knob_feedback{"APC40"};
 
             // device bank N shows knob page N of the selected lane's behaviour (session/lane_knobs.h)
@@ -692,6 +725,9 @@ class DeviceBehaviour_APC40MKII : virtual public DeviceBehaviourUSBBase, virtual
                 };
                 this->synchronize_midi_learn_state();
             #endif
+            #ifdef ENABLE_SESSION
+                this->setup_record_arm_long_press();
+            #endif
 
             for (auto &bank_inputs : this->track_knob_inputs) {
                 // TODO: why do we do this?
@@ -715,7 +751,7 @@ class DeviceBehaviour_APC40MKII : virtual public DeviceBehaviourUSBBase, virtual
             this->apc_controller.onTempoEncoderDelta = [this](int16_t delta) {
                 this->tempo_knob_input->apply_delta(delta);
             };
-            #ifdef ENABLE_APC40_EUCLIDEAN_DEVICE_KNOBS
+            #ifdef ENABLE_APC40_LANE_KNOBS
                 this->apc_controller.onDeviceKnobChanged = [this](uint8_t bank, uint8_t knob, uint8_t value) {
                     this->handle_device_knob(bank, knob, value);
                 };
@@ -765,7 +801,7 @@ class DeviceBehaviour_APC40MKII : virtual public DeviceBehaviourUSBBase, virtual
             #ifdef ENABLE_PARAMETERS_MIDI_LEARN
                 this->synchronize_midi_learn_state();
             #endif
-            #ifdef ENABLE_APC40_EUCLIDEAN_DEVICE_KNOBS
+            #ifdef ENABLE_APC40_LANE_KNOBS
                 this->update_device_knob_rings();
                 #ifdef ENABLE_SCREEN
                     // knob-change flashes take the colour of the lane being edited

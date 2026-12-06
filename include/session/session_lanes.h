@@ -12,6 +12,7 @@
 #include "storage.h"
 #include "behaviours/behaviour_base.h"		// LaneLock
 #include "session/lane_knobs.h"
+#include "session/lock_button.h"
 
 // Decides what mute will mean for a lane: generators have their outgoing connections paused,
 // destinations their incoming ones.
@@ -72,9 +73,16 @@ public:
 	bool lane_lock_without_freeze_supported(uint8_t lane);
 	LaneLock lane_lock(uint8_t lane);
 	bool set_lane_lock(uint8_t lane, LaneLock lock);	// Locked falls back to Frozen where it isn't supported
-	// The Record Arm gesture: plain = Lock, shifted = Freeze. Each turns its own mode on, or off when the
-	// lane is already in it (so Shift on a locked lane freezes it, and plain on a frozen one goes back to Lock).
+	// One-step version, for the console and menus: plain = Lock, shifted = Freeze. Each turns its own mode
+	// on, or off when the lane is already in it.
 	bool press_lane_lock(uint8_t lane, bool shifted);
+
+	// The Record Arm gesture with long presses: press locks at once, holding upgrades to freeze. The
+	// rules, and why a locked lane waits for release, are in session/lock_button.h.
+	// Each returns true when the lane's lock changed.
+	bool lock_button_pressed(uint8_t lane, bool shifted);
+	bool lock_button_held(uint8_t lane);
+	bool lock_button_released(uint8_t lane, bool was_held);
 
 	// Bumped whenever an assignment or the selection changes, so displays know to redraw.
 	uint32_t revision() const { return change_revision; }
@@ -95,6 +103,7 @@ private:
 	volatile uint32_t change_revision = 0;
 	volatile uint32_t knob_page_request_count = 0;
 	char setting_labels[lane_count][8] = {};
+	LockButton lock_buttons[lane_count];
 
 	LaneCandidate candidates[max_candidates];
 	uint8_t candidates_found = 0;

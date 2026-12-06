@@ -8,9 +8,22 @@
 #ifdef ENABLE_PARAMETERS
 
 #include <stdio.h>
+#include <string.h>
 #include "direct_controls.h"
+#include "parameter_list.h"
 #include "parameters/Parameter.h"
 #include "session/lane_knobs.h"
+
+// The Parameter with this exact label, or nullptr. For finding the Parameters a knob page wants.
+inline FloatParameter* find_parameter(ParameterList* list, const char* label) {
+	if (list == nullptr || label == nullptr)
+		return nullptr;
+	for (auto* parameter : *list) {
+		if (strcmp(parameter->label, label) == 0)
+			return parameter;
+	}
+	return nullptr;
+}
 
 // One Parameter, as a knob. Its own host, so feedback reads "<owner>: <label> <value>".
 class ParameterKnob : public DirectControlHost, public DirectControl {
