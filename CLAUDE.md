@@ -25,3 +25,4 @@ Teensy 4.1 firmware: a clock, MIDI/USB hub and generative sequencer for Eurorack
 - **Tests** are mainly for agents to check their assumptions. Prefer a few small C++ tests that run the real code. Don't write regex-extraction test harnesses. A passing host test is not proof that something works on the hardware, so don't report it as such.
 - **Docs for the user:** plain language, short sections, no walls of dense text. Design questions get a **You:** line for the user to answer.
 - **Serial console** (`include/debug_console.h`): the user values console commands for inspecting and debugging. Add new ones in their own header, like `midi/midi_note_debug_console.h`.
+- **Do not commit to repos yourself, unless explicitly asked to for a task or session**.  You may ask to do so, and tell me what changes you intend to commit and why, if we reach solid milestones, but do not actually perform the commit unless explicitly instructed.

@@ -108,14 +108,19 @@ DisplayTranslator_Configured display_translator = DisplayTranslator_Configured()
 // add Conductor menus
 void setup_menu_transport() {
     conductor->make_menu_items(menu, COMBINE_NONE);
-        
+
+    SubMenuItemBar *midi_matrix_bar = new SubMenuItemBar("MIDI routing", false, false);
+    midi_matrix_bar->add(new LambdaActionItem("PANIC", [=]() -> void { midi_matrix_manager->stop_all_notes(); } )); 
+    midi_matrix_bar->add(new LambdaActionConfirmItem("{HARD}", [=]() -> void { midi_matrix_manager->stop_all_notes_force(); } ));
+    midi_matrix_bar->add(new LambdaActionConfirmItem("Clear", [=]() -> void { midi_matrix_manager->reset_matrix(); } ));
+    menu->add(midi_matrix_bar);
+
     int current_page = menu->get_selected_page_index();
 
     menu->select_page(current_page);
 }
 
 #ifdef ENABLE_TAPTEMPO
-
     TapTempoControl *tapper_control = nullptr;
     extern TapTempoTracker *tapper;
 

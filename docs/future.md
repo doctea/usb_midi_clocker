@@ -1,0 +1,32 @@
+# Notes and plans for future improvements
+
+## Saveloadlib serialisation and recall
+
+We could consider using more efficient serialization formats: I imagine that we could significantly reduce raw file sizes and improve read/write performance by doing something simple like making a hash table of keys/parts of paths that is saved in the file header, and then replacing the full paths in the rest of the file with references to the hash table.
+This would allow us to avoid repeatedly storing long strings and could speed up both saving and loading, especially for large files with many repeated paths.  Maybe even switching to a JSON style format would reduce the raw string overhead and could make the files easier to work with, although we must consider the trade-offs in terms of parsing performance, RAM use, and complexity.
+
+Keeping the format human-readable and easy to debug is important, so we should balance efficiency improvements with maintainability. We could, for instance, use a compact representation internally while still providing a way to export or view the data in a more readable form for debugging and verification purposes.
+
+## Foundling console debug
+
+We could implement a console command system that can be shared between projects and subsystems, allowing a unified way to add console commands, and have those commands handle arguments in a simpler and cleaner manner.
+
+We would not want to compromise RAM and performance for the sake of adding a more complex console system. Therefore, any implementation should be lightweight, efficient, and carefully designed to minimize overhead while still providing the desired functionality and making it straightforward to use and extend.
+
+## Flash message improvements
+
+When we flash bank knob positions on lane/bank switch, we could show the current value of each knob using a visual representation, such as a bar under each knob label, indicating the knob's position within its range. This would provide immediate visual feedback to the user about the current state of each knob, making it easier to understand and adjust settings quickly, while taking up little space.
+
+## Session improvements
+
+If there is no dedicated Session settings page, we could consider creating one that consolidates all session-related controls and settings in a single location. This would make it easier for users to access and manage session parameters without having to navigate through multiple pages, improving the overall user experience and workflow efficiency.
+
+Thinking that having something like the Session button taking the user directly to the current lane or bank's page could improve navigation and make it quicker for users to access the relevant controls without having to manually locate the page each time.
+
+# FIXES
+
+- Mutation Amount knob feels like its fighting against you - only 8 discrete steps, and needs to be turned a lot to go through those; may be a bug in the feedback interferring?  do we need to adjust the feedback logic or the knob resolution?  send feedback value relative to the actual knob range?
+
+- Turning knobs for modulation/euclidian etc doesn't update immediately if clock isn't running... maybe we should continue updating the values and feedback when the clock is stopped, so that users get immediate visual feedback regardless of the clock state.
+
+- Drum Output controls say "already on this page" when quickjump attempted; should instead jump to the relevant Drum Output page or section, ensuring that the user is taken directly to the appropriate controls rather than being blocked by the "already on this page" message; or maybe we should jump back to the pattern page that has that drum output as its target, providing a more intuitive navigation experience, altho this is potentially problematic since multiple patterns could point at a single output

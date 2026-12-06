@@ -12,20 +12,14 @@ void setup_menu_midi() {
     menu->remember_opened_page(-1, true);
     menu->add(new SeparatorMenuItem("MIDI"));
 
-    // Matrix manager can be intentionally deferred until after USB init.
-    // Avoid dereferencing it during early menu construction.
-    if (midi_matrix_manager == nullptr) {
-        menu->add(new LambdaActionItem("MIDI Matrix (loading)", [=]() -> void {
-            menu_set_last_message("Matrix manager not ready yet", YELLOW);
-        }));
-        return;
-    }
-
-    SubMenuItemBar *midi_matrix_bar = new SubMenuItemBar("Panic", false, false);
-    midi_matrix_bar->add(new LambdaActionItem("PANIC", [=]() -> void { midi_matrix_manager->stop_all_notes(); } )); 
-    midi_matrix_bar->add(new LambdaActionConfirmItem("{HARD}", [=]() -> void { midi_matrix_manager->stop_all_notes_force(); } ));
-    midi_matrix_bar->add(new LambdaActionConfirmItem("reset", [=]() -> void { midi_matrix_manager->reset_matrix(); } ));
-    menu->add(midi_matrix_bar);
+    // // Matrix manager can be intentionally deferred until after USB init.
+    // // Avoid dereferencing it during early menu construction.
+    // if (midi_matrix_manager == nullptr) {
+    //     menu->add(new LambdaActionItem("MIDI Matrix (loading)", [=]() -> void {
+    //         menu_set_last_message("Matrix manager not ready yet", YELLOW);
+    //     }));
+    //     return;
+    // }
 
     if (midi_matrix_selector == nullptr)
         midi_matrix_selector = new MidiMatrixSelectorControl("MIDI Matrix");
@@ -36,7 +30,13 @@ void setup_menu_midi() {
             menu_set_last_message("Matrix UI alloc failed", RED);
         }));
 
-    menu->add(new ToggleControl<bool>("Debug", &midi_matrix_manager->debug));
+    // SubMenuItemBar *midi_matrix_bar = new SubMenuItemBar("Panic", false, false);
+    // midi_matrix_bar->add(new LambdaActionItem("PANIC", [=]() -> void { midi_matrix_manager->stop_all_notes(); } )); 
+    // midi_matrix_bar->add(new LambdaActionConfirmItem("{HARD}", [=]() -> void { midi_matrix_manager->stop_all_notes_force(); } ));
+    // midi_matrix_bar->add(new LambdaActionConfirmItem("reset", [=]() -> void { midi_matrix_manager->reset_matrix(); } ));
+    // menu->add(midi_matrix_bar);
+
+    // menu->add(new ToggleControl<bool>("Debug", &midi_matrix_manager->debug));
 
     setup_menu_midi_ports();
 
