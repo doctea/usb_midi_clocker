@@ -29,10 +29,16 @@ slots that used them come back empty.
   turned off.
 - EucDrums: page 1 "Groups" = density groups 1-4 / master density, mutation
   amount, shuffle 1 and 2; then two patterns per page (steps, pulses,
-  rotation, duration), 14 patterns in all. Master density is seqlib's
-  multiplier over all four groups, so their proportions are kept.
-- Parameters go on a page through `ParameterKnob`
-  (`include/session/parameter_knob.h`), which edits their base value.
+  rotation, duration), 14 patterns in all.
+- Master density is seqlib's multiplier over all four groups, so their
+  proportions are kept. Centre = groups as set (x1), fully left = x0, fully
+  right = x1.5. Its ring lights from the centre. The four density knobs show
+  and set **what you hear** (group x master), so their rings move when master
+  turns. Turning one stores knob / master; past the top the ring shows full;
+  at x0 the knob edits the stored value directly.
+- Parameters go on a page through `ParameterKnob` (edits the base value) or
+  `ScaledParameterKnob` (shows and sets base x a factor), both in
+  `include/session/parameter_knob.h`.
 - Page layout labels are cut to 5 characters so two rows of four fit in a
   readable font.
 - Rings follow the model. A ring is only rewritten when its position no longer

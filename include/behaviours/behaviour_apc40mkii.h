@@ -320,13 +320,18 @@ class DeviceBehaviour_APC40MKII : virtual public DeviceBehaviourUSBBase, virtual
                     const DirectControlHost &host = *page.knobs[knob].host;
                     const double value = control.get(host);
                     const uint8_t ring = value_to_device_knob(control, host, value);
+                    // centred knobs (e.g. master density) light from the middle, so "normal" is visible
+                    APC40EncoderPolarity polarity = APC40EncoderPolarity::Unipolar;
+                    if (page.knobs[knob].centred)
+                        polarity = APC40EncoderPolarity::Bipolar;
                     if (
                         state.ringMode == APC40EncoderRingMode::Automatic
+                        && state.polarity == polarity
                         && (state.value == ring || device_knob_to_value(control, host, state.value) == value)
                     )
                         continue;
                     state.value = ring;
-                    state.polarity = APC40EncoderPolarity::Unipolar;
+                    state.polarity = polarity;
                     state.ringMode = APC40EncoderRingMode::Automatic;
                     this->apc_controller.setKnobState(id, state);
                 }

@@ -165,14 +165,28 @@ class VirtualBehaviour_EuclidianRhythms : virtual public DeviceBehaviourUltimate
                 char label[24];
                 snprintf(label, sizeof(label), "Global density %u", static_cast<unsigned>(group));
                 FloatParameter *density = find_parameter(parameters, label);
-                if (density != nullptr)
-                    this->lane_density_knobs[group] = new ParameterKnob(density, density_labels[group], this->get_label());
+                if (density == nullptr)
+                    continue;
+                // the density knobs show and set what you hear: the group times the master density
+                this->lane_density_knobs[group] = new ScaledParameterKnob(
+                    density,
+                    density_labels[group],
+                    this->get_label(),
+                    [](void *context) -> float {
+                        return static_cast<EuclidianSequencer *>(context)->get_master_density_factor();
+                    },
+                    this->sequencer
+                );
             }
 
-            // multiplies all four groups, keeping their proportions
+            // multiplies all four groups, keeping their proportions: centre = as set, left = x0, right = x1.5
             FloatParameter *master_density = find_parameter(parameters, "Master density");
-            if (master_density != nullptr)
+            if (master_density != nullptr) {
                 this->lane_master_density_knob = new ParameterKnob(master_density, "Master density", this->get_label());
+                this->lane_master_density_knob->formatter = [](float normal, char *buffer, size_t capacity) {
+                    snprintf(buffer, capacity, "x%.2f", euclidian_master_density_factor(normal));
+                };
+            }
 
             FloatParameter *mutation = find_parameter(parameters, "Mutation amount");
             if (mutation != nullptr)
@@ -214,7 +228,7 @@ class VirtualBehaviour_EuclidianRhythms : virtual public DeviceBehaviourUltimate
                         page.knobs[group] = LaneKnob(density, density, density_short_labels[group]);
                 }
                 if (this->lane_master_density_knob != nullptr)
-                    page.knobs[4] = LaneKnob(this->lane_master_density_knob, this->lane_master_density_knob, "Mast");
+                    page.knobs[4] = LaneKnob(this->lane_master_density_knob, this->lane_master_density_knob, "Mast", true);
                 if (this->lane_mutation_knob != nullptr)
                     page.knobs[5] = LaneKnob(this->lane_mutation_knob, this->lane_mutation_knob, "Mut");
                 for (uint8_t track = 0; track < 2; ++track) {

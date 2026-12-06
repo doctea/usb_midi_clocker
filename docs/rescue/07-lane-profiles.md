@@ -30,7 +30,10 @@ These feed v1 steps 3 (lock), 4 (mute), 5 (clips) and 7 (device knobs). Lanes th
   - Turing: output pages for NoteLimit and octave.
 
 **New things these need:**
-- **"Master density":** one knob that moves all 4 density groups together. It's new for both EucDrums and FlexiArp, and fits naturally in step 7.
+- **"Master density" (built):** a multiplier over all 4 density groups, keeping their proportions.
+  - Centre = groups as set (x1), fully left = x0, fully right = x1.5 (overdrive).
+  - The density knobs show and set **what you hear**, so they move when master turns. Edge cases: at x0 they edit the stored values; below x1 they can't reach full; in overdrive a ring can pin at full.
+  - Lives in seqlib's Euclidean sequencer, so FlexiArp has one too.
 
 **Parked (not v1):** they're now in the vision doc.
 - **Only 2 shuffle groups instead of 4.** Today this is the `-DNUMBER_SHUFFLE_PATTERNS=4` build flag. Lowering it is a one-line change, but saved projects may reference groups 3–4, so it needs a quick look first.

@@ -12,10 +12,11 @@ struct LaneKnob {
 	DirectControlHost* host = nullptr;
 	const DirectControl* control = nullptr;
 	const char* short_label = nullptr;		// shown in the page layout (up to 5 characters)
+	bool centred = false;					// "normal" is the middle of the range: the ring lights from the centre
 
 	LaneKnob() = default;
-	LaneKnob(DirectControlHost* host, const DirectControl* control, const char* short_label = nullptr)
-		: host(host), control(control), short_label(short_label) {}
+	LaneKnob(DirectControlHost* host, const DirectControl* control, const char* short_label = nullptr, bool centred = false)
+		: host(host), control(control), short_label(short_label), centred(centred) {}
 
 	bool valid() const { return host != nullptr && control != nullptr; }
 
