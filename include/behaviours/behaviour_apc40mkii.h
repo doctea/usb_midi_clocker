@@ -93,8 +93,8 @@ class DeviceBehaviour_APC40MKII : virtual public DeviceBehaviourUSBBase, virtual
                 const int8_t pending = arranger->pending_phrase_section;
                 if (!force && current == scene_led_current && pending == scene_led_pending &&
                         scene_bank == scene_led_bank) return;
-                for (uint8_t button = 0; button < 5; ++button) {
-                    const int8_t section = scene_bank * 5 + button;
+                for (uint8_t button = 0; button < APC40MKII::scene::NUM_SCENE_ROWS; ++button) {
+                    const int8_t section = scene_bank * APC40MKII::scene::NUM_SCENE_ROWS + button;
                     const uint8_t colour = section == pending ? 2 : (section == current ? 1 : 0);
                     apc_controller.feedback.setButtonLED(
                         APC40MKII::scene::SCENE_LAUNCH_ROW_1 + button, 1, colour
@@ -107,16 +107,25 @@ class DeviceBehaviour_APC40MKII : virtual public DeviceBehaviourUSBBase, virtual
 
             void handle_scene_button(uint8_t channel, uint8_t note, bool pressed, bool learning) {
                 if (channel != 1) return;
+
+                // buttons are numbered for the held-buttons mask: the scene rows, then bank up and down
+                constexpr int bank_up_button = APC40MKII::scene::NUM_SCENE_ROWS;
+                constexpr int bank_down_button = APC40MKII::scene::NUM_SCENE_ROWS + 1;
                 int button = -1;
-                if (note >= APC40MKII::scene::SCENE_LAUNCH_ROW_1 &&
-                    note <= APC40MKII::scene::SCENE_LAUNCH_ROW_5)
+
+                if (
+                    note >= APC40MKII::scene::SCENE_LAUNCH_ROW_1
+                    && note <= APC40MKII::scene::SCENE_LAUNCH_ROW_1 + APC40MKII::scene::NUM_SCENE_ROWS - 1
+                )
                     button = note - APC40MKII::scene::SCENE_LAUNCH_ROW_1;
                 else if (note == APC40MKII::device::NOTE_BUTTON_BANK_SELECT_UP)
-                    button = 5;
+                    button = bank_up_button;
                 else if (note == APC40MKII::device::NOTE_BUTTON_BANK_SELECT_DOWN)
-                    button = 6;
+                    button = bank_down_button;
                 if (button < 0) return;
+
                 const uint8_t mask = 1u << button;
+
                 if (!pressed) {
                     scene_buttons_held &= ~mask;
                     return;
@@ -124,12 +133,12 @@ class DeviceBehaviour_APC40MKII : virtual public DeviceBehaviourUSBBase, virtual
                 if (scene_buttons_held & mask) return;
                 scene_buttons_held |= mask;
                 if (learning || arranger == nullptr) return;
-                if (button == 5) {
+                if (button == bank_up_button) {
                     if (scene_bank > 0) --scene_bank;
-                } else if (button == 6) {
-                    if ((scene_bank + 1) * 5 < NUM_SONG_SECTIONS) ++scene_bank;
+                } else if (button == bank_down_button) {
+                    if ((scene_bank + 1) * APC40MKII::scene::NUM_SCENE_ROWS < NUM_SONG_SECTIONS) ++scene_bank;
                 } else {
-                    const int8_t section = scene_bank * 5 + button;
+                    const int8_t section = scene_bank * APC40MKII::scene::NUM_SCENE_ROWS + button;
                     if (section >= NUM_SONG_SECTIONS) return;
                     if (arranger->pending_phrase_section == section)
                         arranger->cancel_phrase_section();
@@ -141,6 +150,9 @@ class DeviceBehaviour_APC40MKII : virtual public DeviceBehaviourUSBBase, virtual
         #endif
 
         #ifdef ENABLE_SESSION
+            static constexpr uint32_t lock_led_check_interval_ms = 50;  // TODO: probably move this to a more central location
+            static constexpr uint32_t lock_led_flash_ms = 250;     // Record Arm can't blink by itself, so "freeze" flashes in software
+
             uint32_t drawn_lane_revision = 0;
             bool lane_leds_drawn = false;
 
@@ -148,8 +160,10 @@ class DeviceBehaviour_APC40MKII : virtual public DeviceBehaviourUSBBase, virtual
             void update_lane_select_leds(bool force = false) {
                 if (!this->apc_controller.device.isConnected())
                     return;
+
                 if (!force && this->lane_leds_drawn && this->drawn_lane_revision == session_lanes.revision())
                     return;
+
                 for (uint8_t lane = 0; lane < SessionLanes::lane_count; ++lane) {
                     uint8_t state = 0;
                     if (lane == session_lanes.selected())
@@ -172,12 +186,10 @@ class DeviceBehaviour_APC40MKII : virtual public DeviceBehaviourUSBBase, virtual
                 session_lanes.select(channel - 1);
             }
 
-            static constexpr uint32_t lock_led_check_interval_ms = 50;
-            static constexpr uint32_t lock_led_flash_ms = 250;     // Record Arm can't blink by itself, so "lock" flashes in software
             uint32_t lock_leds_checked_at = 0;
             uint8_t drawn_lock_leds[SessionLanes::lane_count] = {};
 
-            // Record Arm LEDs show lane locks: solid = frozen, flashing = locked (modulation on).
+            // Record Arm LEDs show lane locks: solid = locked, flashing = frozen (the Shift mode).
             // Locks can also change from menus or the APCMini, so the real state is checked regularly
             // and only changes are sent.
             void update_lane_lock_leds(bool force = false) {
@@ -190,19 +202,21 @@ class DeviceBehaviour_APC40MKII : virtual public DeviceBehaviourUSBBase, virtual
                 const bool flash_phase_on = (now / lock_led_flash_ms) % 2 == 0;
                 for (uint8_t lane = 0; lane < SessionLanes::lane_count; ++lane) {
                     uint8_t state = 0;
+
                     const LaneLock lock = session_lanes.lane_lock(lane);
-                    if (lock == LaneLock::Frozen)
+                    if (lock == LaneLock::Locked || (lock == LaneLock::Frozen && flash_phase_on))
                         state = 1;
-                    else if (lock == LaneLock::Locked && flash_phase_on)
-                        state = 1;
+
                     if (!force && this->drawn_lock_leds[lane] == state)
                         continue;
+
                     this->apc_controller.feedback.setButtonLED(APC40MKII::tracks::BUTTON_RECORD, lane, state);
                     this->drawn_lock_leds[lane] = state;
                 }
             }
 
-            // Record Arm N freezes or unlocks lane N; Shift + Record Arm locks it with modulation on
+            // Record Arm N locks lane N (keeps its variation); Shift + Record Arm freezes it.
+            // Pressing the mode the lane is already in unlocks it.
             void handle_record_arm(uint8_t channel, uint8_t note, bool pressed) {
                 if (
                     note != APC40MKII::tracks::BUTTON_RECORD
@@ -217,21 +231,21 @@ class DeviceBehaviour_APC40MKII : virtual public DeviceBehaviourUSBBase, virtual
         #endif
 
         APC40CueKnobParameterInput *cue_knob_input = nullptr;
-        APC40LogicalKnobParameterInput *track_knob_inputs[3][8] = {};
+        APC40LogicalKnobParameterInput *track_knob_inputs[APC40MKII::tracks::NUM_BANKS][APC40MKII::tracks::NUM_KNOBS] = {};
         #ifdef ENABLE_APC40_DEVICE_KNOBS
-            APC40LogicalKnobParameterInput *device_knob_inputs[8][8] = {};
+            APC40LogicalKnobParameterInput *device_knob_inputs[APC40MKII::device::NUM_BANKS][APC40MKII::device::NUM_KNOBS] = {};
         #endif
         APC40TempoKnobWrapper *tempo_knob_input = nullptr;
         APC40ParameterInputMap apc_control_inputs;
 
-        MIDICCParameterInput *track_fader_inputs[8] = {};
+        MIDICCParameterInput *track_fader_inputs[APC40MKII::tracks::NUM_FADERS] = {};
         MIDICCParameterInput *master_fader_input = nullptr;
         MIDICCParameterInput *crossfader_input = nullptr;
 
         #ifdef ENABLE_APC40_DEVICE_KNOBS
             void initialize_device_knob_inputs() {
-                for (uint8_t bank = 0; bank < 8; ++bank) {
-                    for (uint8_t knob = 0; knob < 8; ++knob) {
+                for (uint8_t bank = 0; bank < APC40MKII::device::NUM_BANKS; ++bank) {
+                    for (uint8_t knob = 0; knob < APC40MKII::device::NUM_KNOBS; ++knob) {
                         this->device_knob_inputs[bank][knob] = new APC40LogicalKnobParameterInput(
                             this->apc_controller, bank, knob
                         );
@@ -250,89 +264,54 @@ class DeviceBehaviour_APC40MKII : virtual public DeviceBehaviourUSBBase, virtual
 
             // device bank N shows knob page N of the selected lane's behaviour (session/lane_knobs.h)
             static bool get_lane_knob(uint8_t bank, uint8_t knob, LaneKnob &out) {
-                if (knob >= LaneKnobPage::knob_count)
-                    return false;
+                if (knob >= LaneKnobPage::knob_count) return false;
+
                 LaneKnobPage page;
-                if (!session_lanes.get_knob_page(session_lanes.selected(), bank, page))
-                    return false;
+                if (!session_lanes.get_knob_page(session_lanes.selected(), bank, page)) return false;
+
                 out = page.knobs[knob];
                 return out.valid();
             }
 
-            static double get_control_positions(const DirectControl &control, const DirectControlHost &host) {
-                const double step = control.step(host);
-                if (!(step > 0.0))
-                    return 0.0;
-                return std::round((control.maximum(host) - control.minimum(host)) / step);
-            }
-
-            static double device_knob_to_value(const DirectControl &control, const DirectControlHost &host, uint8_t knob_value) {
-                const double positions = get_control_positions(control, host);
-                const double position = std::floor((knob_value * positions + 63.0) / 127.0);
-                if (position >= positions)
-                    return control.maximum(host);
-                return control.minimum(host) + position * control.step(host);
-            }
-
-            static uint8_t value_to_device_knob(const DirectControl &control, const DirectControlHost &host, double value) {
-                const double positions = get_control_positions(control, host);
-                if (!(positions > 0.0))
-                    return 0;
-                double position = std::round((value - control.minimum(host)) / control.step(host));
-                if (!(position > 0.0))
-                    return 0;
-                if (position > positions)
-                    position = positions;
-                return static_cast<uint8_t>(std::floor((position * 127.0 + std::floor(positions / 2.0)) / positions));
-            }
-
-            // The value step a knob position lands on (several knob positions can share a step).
-            static long knob_step_index(const DirectControl &control, const DirectControlHost &host, uint8_t knob_value) {
-                const double positions = get_control_positions(control, host);
-                const double position = std::floor((knob_value * positions + 63.0) / 127.0);
-                if (position >= positions)
-                    return static_cast<long>(positions);
-                return static_cast<long>(position);
-            }
-
-            // The step a value sits on, compared as a whole number so rounding errors don't count.
-            static long value_step_index(const DirectControl &control, const DirectControlHost &host, double value) {
-                const double step = control.step(host);
-                if (!(step > 0.0))
-                    return 0;
-                const double positions = get_control_positions(control, host);
-                double position = std::round((value - control.minimum(host)) / step);
-                if (position < 0.0)
-                    position = 0.0;
-                else if (position > positions)
-                    position = positions;
-                return static_cast<long>(position);
-            }
-
+            // knob positions <-> values (with detents) are worked out by LaneKnob::mapping(), session/knob_mapping.h
             void handle_device_knob(uint8_t bank, uint8_t knob, uint8_t value) {
                 LaneKnob target;
-                if (!get_lane_knob(bank, knob, target))
-                    return;
-                const double new_value = device_knob_to_value(*target.control, *target.host, value);
-                if (target.control->set(*target.host, new_value))
-                    this->device_knob_feedback.report_change(*target.host, *target.control);
+
+                if (!get_lane_knob(bank, knob, target)) return;
+
+                const double new_value = target.mapping().value_for_knob(value);
+                if (!target.control->set(*target.host, new_value)) return;
+
+                // e.g. "Kick: Steps 12 (frozen)" when the turn is kept but not heard yet; centred knobs
+                // get a centred value bar, matching their ring
+                DirectControlChangeStyle style;
+                style.note = SessionLanes::knob_held_reason(session_lanes.lane_lock(session_lanes.selected()), target);
+                style.centred = target.centred;
+
+                this->device_knob_feedback.report_change(*target.host, *target.control, style);
             }
 
             // Rings of the visible page follow the values (whoever changed them); knobs with nothing
             // mapped go dark. A ring only moves when its position no longer maps to the value, so
-            // turning isn't fought.
+            // turning isn't fought. Knobs whose turns aren't heard right now (frozen lane, master x0)
+            // show a single dot instead of a bar.
             void update_device_knob_rings() {
-                const uint8_t bank = session_lanes.knob_page();
                 LaneKnobPage page;
-                const bool has_page = session_lanes.get_knob_page(session_lanes.selected(), bank, page);
+                const uint8_t lane = session_lanes.selected();
+                const uint8_t bank = session_lanes.knob_page();
+                const bool has_page = session_lanes.get_knob_page(lane, bank, page);
+                const LaneLock lock = session_lanes.lane_lock(lane);
+
                 for (uint8_t knob = 0; knob < LaneKnobPage::knob_count; ++knob) {
                     const APC40ControlId id {APC40ControlKind::DeviceKnob, bank, knob};
                     APC40VirtualEncoderState state;
+
                     if (!this->apc_controller.getKnobState(id, state))
                         continue;
 
                     if (!has_page || !page.knobs[knob].valid()) {
                         if (state.ringMode == APC40EncoderRingMode::Off)
+                            // already set, skip
                             continue;
                         state.ringMode = APC40EncoderRingMode::Off;
                         this->apc_controller.setKnobState(id, state);
@@ -342,25 +321,33 @@ class DeviceBehaviour_APC40MKII : virtual public DeviceBehaviourUSBBase, virtual
                     const DirectControl &control = *page.knobs[knob].control;
                     const DirectControlHost &host = *page.knobs[knob].host;
                     const double value = control.get(host);
-                    const uint8_t ring = value_to_device_knob(control, host, value);
+                    const KnobMapping mapping = page.knobs[knob].mapping();
+                    const long value_key = mapping.key_for_value(value);
+                    const uint8_t ring = mapping.knob_for_key(value_key);
+
                     // centred knobs (e.g. master density) light from the middle, so "normal" is visible
                     APC40EncoderPolarity polarity = APC40EncoderPolarity::Unipolar;
                     if (page.knobs[knob].centred)
                         polarity = APC40EncoderPolarity::Bipolar;
-                    // leave the ring alone while the knob's own position still lands on the value's step:
-                    // pushing it to the "proper" position would fight slow turns
+
+                    APC40EncoderRingMode ring_mode = APC40EncoderRingMode::Automatic;
+                    
+                    // if the knob is being held for a lock reason, force single ring mode
+                    if (SessionLanes::knob_held_reason(lock, page.knobs[knob]) != nullptr)
+                        ring_mode = APC40EncoderRingMode::Single;
+
+                    // leave the ring alone while the knob's own position still lands on the value's step
+                    // (or detent): pushing it to the "proper" position would fight slow turns
                     if (
-                        state.ringMode == APC40EncoderRingMode::Automatic
+                        state.ringMode == ring_mode
                         && state.polarity == polarity
-                        && (
-                            state.value == ring
-                            || knob_step_index(control, host, state.value) == value_step_index(control, host, value)
-                        )
+                        && (state.value == ring || mapping.key_for_knob(state.value) == value_key)
                     )
                         continue;
+
                     state.value = ring;
                     state.polarity = polarity;
-                    state.ringMode = APC40EncoderRingMode::Automatic;
+                    state.ringMode = ring_mode;
                     this->apc_controller.setKnobState(id, state);
                 }
             }
@@ -382,12 +369,15 @@ class DeviceBehaviour_APC40MKII : virtual public DeviceBehaviourUSBBase, virtual
 
             void initialize_note_parameter_inputs() {
                 #ifdef ENABLE_APC40_CLIP_PADS
-                for (uint8_t row = 0; row < 5; ++row) {
-                    for (uint8_t track = 0; track < 8; ++track) {
+                for (uint8_t row = 0; row < APC40MKII::scene::NUM_SCENE_ROWS; ++row) {
+                    for (uint8_t track = 0; track < APC40MKII::NUM_TRACKS; ++track) {
                         char name[17];
                         snprintf(name, sizeof(name), "Clip %u.%u",
                             static_cast<unsigned>(row + 1), static_cast<unsigned>(track + 1));
-                        const uint8_t note = static_cast<uint8_t>((4 - row) * 8 + track);
+                        // pad notes count up from the bottom row
+                        const uint8_t note = static_cast<uint8_t>(
+                            ((APC40MKII::scene::NUM_SCENE_ROWS - 1) - row) * APC40MKII::NUM_TRACKS + track
+                        );
                         this->add_note_parameter_input(
                             {APC40ControlKind::Pad, 0, note}, name, "APC40 Clip Pads"
                         );
@@ -409,7 +399,7 @@ class DeviceBehaviour_APC40MKII : virtual public DeviceBehaviourUSBBase, virtual
                 };
                 constexpr uint8_t track_button_count =
                     sizeof(track_button_notes) / sizeof(track_button_notes[0]);
-                for (uint8_t track = 0; track < 8; ++track) {
+                for (uint8_t track = 0; track < APC40MKII::NUM_TRACKS; ++track) {
                     for (uint8_t button = 0; button < track_button_count; ++button) {
                         char name[17];
                         snprintf(name, sizeof(name), "T%u %s",
@@ -528,10 +518,7 @@ class DeviceBehaviour_APC40MKII : virtual public DeviceBehaviourUSBBase, virtual
                 if (enabled == this->probe_clock)
                     return;
                 this->probe_clock = enabled;
-                if (enabled)
-                    this->sendRealTime(midi_start);
-                else
-                    this->sendRealTime(midi_stop);
+                this->sendRealTime(enabled ? midi_start : midi_stop);
                 this->sendNow();
             }
 
@@ -554,17 +541,20 @@ class DeviceBehaviour_APC40MKII : virtual public DeviceBehaviourUSBBase, virtual
 
         APC40LogicalKnobParameterInput *get_track_knob_input(APC40TrackKnobBank bank, uint8_t track) const {
             const uint8_t bank_index = static_cast<uint8_t>(bank);
-            return bank_index < 3 && track < 8 ? this->track_knob_inputs[bank_index][track] : nullptr;
+            if (bank_index < APC40MKII::tracks::NUM_BANKS && track < APC40MKII::tracks::NUM_KNOBS)
+                return this->track_knob_inputs[bank_index][track];
+            return nullptr;
         }
 
         APC40LogicalKnobParameterInput *get_device_knob_input(uint8_t bank, uint8_t knob) const {
             #ifdef ENABLE_APC40_DEVICE_KNOBS
-                return bank < 8 && knob < 8 ? this->device_knob_inputs[bank][knob] : nullptr;
+                if (bank < APC40MKII::device::NUM_BANKS && knob < APC40MKII::device::NUM_KNOBS)
+                    return this->device_knob_inputs[bank][knob];
             #else
                 (void)bank;
                 (void)knob;
-                return nullptr;
             #endif
+            return nullptr;
         }
 
         APC40NoteParameterInput *get_note_input(APC40ControlId control) const {
@@ -581,8 +571,8 @@ class DeviceBehaviour_APC40MKII : virtual public DeviceBehaviourUSBBase, virtual
         DeviceBehaviour_APC40MKII() : DeviceBehaviourUSBBase(), apc_controller(apc_transport) {
 
             this->apc_controller.setup_banks();
-            for (uint8_t bank = 0; bank < 3; ++bank) {
-                for (uint8_t track = 0; track < 8; ++track) {
+            for (uint8_t bank = 0; bank < APC40MKII::tracks::NUM_BANKS; ++bank) {
+                for (uint8_t track = 0; track < APC40MKII::tracks::NUM_KNOBS; ++track) {
                     this->track_knob_inputs[bank][track] = new APC40LogicalKnobParameterInput(
                         this->apc_controller,
                         static_cast<APC40TrackKnobBank>(bank),
@@ -603,12 +593,12 @@ class DeviceBehaviour_APC40MKII : virtual public DeviceBehaviourUSBBase, virtual
                 this->initialize_note_parameter_inputs();
             #endif
 
-            for (uint8_t track = 0; track < 8; ++track) {
+            for (uint8_t track = 0; track < APC40MKII::tracks::NUM_FADERS; ++track) {
                 this->track_fader_inputs[track] = this->addCCParameterInput(
                     APC40Controller::getTrackFaderName(track),
                     "APC40 Faders",
                     (byte)APC40MKII::tracks::CC_FADER,
-                    (byte)(track + 1)
+                    (byte)(APC40MKII::CHAN_TRACK_1 + track)    // each fader is on its track's channel
                 );
                 #ifdef ENABLE_PARAMETERS_MIDI_LEARN
                     this->apc_control_inputs.bind({APC40ControlKind::TrackFader, 0, track},
@@ -736,7 +726,7 @@ class DeviceBehaviour_APC40MKII : virtual public DeviceBehaviourUSBBase, virtual
             #endif
 
             this->apc_controller.onTrackFaderChanged = [this](uint8_t track, uint8_t value) {
-                if (track < 8 && this->track_fader_inputs[track] != nullptr) {
+                if (track < APC40MKII::tracks::NUM_FADERS && this->track_fader_inputs[track] != nullptr) {
                     this->track_fader_inputs[track]->receive_control_change(
                         APC40MKII::tracks::CC_FADER, 
                         value,

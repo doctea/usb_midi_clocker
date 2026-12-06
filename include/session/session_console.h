@@ -31,7 +31,7 @@ namespace session_console {
 			if (lane_lock == LaneLock::Frozen)
 				lock = " [frozen]";
 			else if (lane_lock == LaneLock::Locked)
-				lock = " [locked, modulation on]";
+				lock = " [locked]";
 			Serial_printf("  %s lane %u: %s%s\n", marker, static_cast<unsigned>(lane + 1), label, lock);
 		}
 	}
@@ -53,7 +53,8 @@ namespace session_console {
 		Serial_println("    lanes candidates - list behaviours that can go on a lane");
 		Serial_println("    lanes assign <lane 1-8> <candidate number|behaviour label|none> - put a behaviour on a lane");
 		Serial_println("    lanes select <lane 1-8> - select a lane");
-		Serial_println("    lanes lock <lane 1-8> [off|freeze|lock] - set a lane's lock; no option = press Record Arm");
+		Serial_println("    lanes lock <lane 1-8> [off|lock|freeze] - set a lane's lock; no option = press Record Arm");
+		Serial_println("      lock = keep the current variation (knobs and modulation still work); freeze = nothing changes");
 	}
 
 	// Accepts a candidate number from `lanes candidates`, a behaviour label, or "none".

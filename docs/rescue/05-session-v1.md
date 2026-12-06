@@ -73,12 +73,17 @@ What lock should mean, from your answer in the review doc:
 
 This differs from today, where a locked Euclidean pattern skips recalculation entirely, so modulation is frozen too.
 
-**Decided (2026-12-04):** freeze is the default for all lane behaviours. Lock is an extra that only some have.
-- **Record Arm** on an unlocked lane = **freeze** (no mutation, no modulation). The LED is **solid**.
-- **Shift + Record Arm** on an unlocked lane = **lock** (no mutation or edits, modulation on). The LED **flashes**, timed in software, because the hardware can't blink Record Arm.
-- Either button on a frozen or locked lane **unlocks** it.
-- Lock is available on EucDrums and FlexiArp. On Turing it falls back to freeze.
-- **Built:** seqlib `session-v1` b6f92bd (opt-in `lock_allows_modulation`, saved, default off) plus the app commit after 3a. Not yet built.
+**Changed (2026-12-06), replacing the 2026-12-04 decision:**
+- **Record Arm = lock.** The lane keeps its current variation, because the sequencer's **seed is locked**, so each phrase replays the same mutations. Modulation and the knobs still work. The LED is **solid**.
+- **Shift + Record Arm = freeze.** Nothing changes: no mutation, no modulation. Knob turns are kept, and are heard on unfreeze. The LED **flashes**, timed in software.
+- **Each button turns its own mode on, or off if the lane is already in it.** So Shift on a locked lane freezes it, and plain Record Arm on a frozen lane goes back to lock.
+- **Freeze keeps the seed locked too**, so going from freeze back to lock keeps the same variation.
+- Lock is available on EucDrums and FlexiArp. Turing has no seed, so both buttons freeze it.
+- **Knobs that won't be heard show it.** Their ring becomes a single dot instead of a bar, and their flash says why, e.g. "(frozen)" or "(master x0)". The shuffle knobs aren't affected by freeze, because shuffle is shared by the whole system.
+- **Caveats:**
+  - Lock relies on "Reset before mutate" being on (the default). With it off, mutations still pile up each phrase.
+  - The seed lock isn't saved with the project yet, but freeze is.
+- seqlib's `lock_allows_modulation` (b6f92bd) is no longer used by Session; it can be removed later.
 - **Naming:** "lane behaviours" for the behaviours that can go on a lane.
 
 **Split into two parts (as first planned):**
@@ -88,7 +93,7 @@ This differs from today, where a locked Euclidean pattern skips recalculation en
   - The screen flashes "Lane N: <behaviour> locked/unlocked".
   - Session page: "Lock selected lane". Serial: `lanes lock <n> [on|off]`.
   - Works for EucDrums, FlexiArp and Turing (all their patterns at once). The other lanes have nothing to lock, so Record Arm stays dark.
-- **3b: to confirm. "Lock but let modulation through"**, as an opt-in in seqlib, so Microlidian keeps today's behaviour. How the code works today, per Euclidean pattern:
+- **3b: superseded** by the seed-lock version above (kept for the notes on how patterns work). "Lock but let modulation through", as an opt-in in seqlib, so Microlidian keeps today's behaviour. How the code works today, per Euclidean pattern:
   - `default_arguments` are the saved values (menu and knobs edit these, and copy them into the working base).
   - `arguments` is the working base. Mutation changes it, and modulation reads from it.
   - `used_arguments` is the base plus modulation, which is what gets calculated into the rhythm.

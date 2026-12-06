@@ -94,9 +94,9 @@ class VirtualBehaviour_FlexiArp : virtual public DeviceBehaviourUltimateBase {
         sequencer->release_outputs();
     }
 
-    // Session lane lock: all patterns at once; "lock" lets modulation keep changing them
+    // Session lane lock: lock = seed lock (keeps the variation), freeze = every pattern locked
     virtual bool supports_lane_lock() override { return true; }
-    virtual bool supports_lane_modulating_lock() override { return true; }
+    virtual bool supports_lane_lock_without_freeze() override { return true; }
     virtual LaneLock get_lane_lock() override { return lane_lock_get(this->sequencer); }
     virtual void set_lane_lock(LaneLock lock) override { lane_lock_set(this->sequencer, lock); }
 

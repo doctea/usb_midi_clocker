@@ -50,6 +50,8 @@ public:
 		uint16_t lane_colour(uint8_t lane, uint16_t empty_colour);
 	#endif
 
+	// Selecting a lane or knob page always shows what the knobs do, even when it was already selected,
+	// so pressing the button again repeats the reminder.
 	bool select(uint8_t lane);
 	uint8_t selected() const { return selected_lane; }
 
@@ -60,18 +62,25 @@ public:
 	uint8_t knob_page_count(uint8_t lane);
 	bool get_knob_page(uint8_t lane, uint8_t page_index, LaneKnobPage& page);
 
+	// Why turning a knob of a lane in this lock state isn't heard right now (e.g. "frozen", "master x0"),
+	// or nullptr when it is. The turn is still kept, and is heard once the reason goes away.
+	static const char* knob_held_reason(LaneLock lock, const LaneKnob& knob);
+
 	// Lane lock goes straight to the behaviour, so it always matches locks made elsewhere (menus, APCMini).
-	// Freeze: nothing changes. Lock: no mutation or edits, but modulation still applies.
+	// Lock: keeps the current variation; modulation and knobs still work. Freeze: nothing changes.
 	bool lane_lock_supported(uint8_t lane);
-	bool lane_modulating_lock_supported(uint8_t lane);
+	bool lane_lock_without_freeze_supported(uint8_t lane);
 	LaneLock lane_lock(uint8_t lane);
-	bool lane_locked(uint8_t lane) { return lane_lock(lane) != LaneLock::Unlocked; }
 	bool set_lane_lock(uint8_t lane, LaneLock lock);	// Locked falls back to Frozen where it isn't supported
-	// The Record Arm gesture: on a frozen or locked lane it unlocks; otherwise it freezes, or locks when `modulating`.
-	bool press_lane_lock(uint8_t lane, bool modulating);
+	// The Record Arm gesture: plain = Lock, shifted = Freeze. Each turns its own mode on, or off when the
+	// lane is already in it (so Shift on a locked lane freezes it, and plain on a frozen one goes back to Lock).
+	bool press_lane_lock(uint8_t lane, bool shifted);
 
 	// Bumped whenever an assignment or the selection changes, so displays know to redraw.
 	uint32_t revision() const { return change_revision; }
+
+	// Bumped by every select() or select_knob_page(), so session_loop() can show the knob page again.
+	uint32_t knob_page_requests() const { return knob_page_request_count; }
 
 	// The last lock change made through the lanes, for session_loop() to announce; no_lane when none.
 	static constexpr uint8_t no_lane = 255;
@@ -84,6 +93,7 @@ private:
 	volatile uint8_t selected_lane = 0;
 	volatile uint8_t selected_knob_page = 0;
 	volatile uint32_t change_revision = 0;
+	volatile uint32_t knob_page_request_count = 0;
 	char setting_labels[lane_count][8] = {};
 
 	LaneCandidate candidates[max_candidates];

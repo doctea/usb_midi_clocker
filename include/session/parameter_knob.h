@@ -10,6 +10,7 @@
 #include <stdio.h>
 #include "direct_controls.h"
 #include "parameters/Parameter.h"
+#include "session/lane_knobs.h"
 
 // One Parameter, as a knob. Its own host, so feedback reads "<owner>: <label> <value>".
 class ParameterKnob : public DirectControlHost, public DirectControl {
@@ -59,8 +60,9 @@ public:
 // master density. Showing the scaled value makes the knob's ring move when the factor changes; turning
 // the knob sets the value you hear, by storing shown / factor. Scaled values past the top of the range
 // show as full. With a factor of 0 there is nothing to hear, so the knob shows and sets the stored value
-// instead (e.g. set the groups up silently with master down, then bring master in).
-class ScaledParameterKnob : public ParameterKnob {
+// instead (e.g. set the groups up silently with master down, then bring master in), and reports itself
+// as held so the controller can show that.
+class ScaledParameterKnob : public ParameterKnob, public LaneKnobHoldSource {
 public:
 	using factor_function = float (*)(void* context);
 	static constexpr float minimum_factor = 0.001f;
@@ -104,12 +106,18 @@ public:
 		return ParameterKnob::set(host, stored);
 	}
 
-	// e.g. "0.45 (set 0.60)": what you hear, then what is stored; "0.60 (master x0)" when silenced
+	const char* knob_held_reason() const override {
+		if (current_factor() < minimum_factor)
+			return "master x0";
+		return nullptr;
+	}
+
+	// e.g. "0.45 (set 0.60)": what you hear, then what is stored; just the stored value when silenced
 	void format_value(const DirectControlHost&, double, char* buffer, size_t capacity) const override {
 		if (buffer == nullptr || capacity == 0)
 			return;
 		if (current_factor() < minimum_factor) {
-			snprintf(buffer, capacity, "%s (master x0)", parameter->getFormattedValue());
+			snprintf(buffer, capacity, "%s", parameter->getFormattedValue());
 			return;
 		}
 		const float stored = parameter->getCurrentNormalValue();

@@ -79,6 +79,14 @@ and target-first registration, eight bars of sustain/release, machinegun modes
 0..4, current/drone display state, ignored-note channels, and cleanup when an
 end-bar callback is missed. It does not validate physical Neutron envelopes.
 
+Device-knob mapping (g++ only, no firmware):
+
+    g++ -std=c++11 -Wall -Wextra -I include test/native/knob_mapping_test.cpp -o knob_mapping_test && ./knob_mapping_test
+
+Checks include/session/knob_mapping.h: detents land exactly on their value,
+every other step stays reachable, and knob positions and values round-trip
+(so rings don't fight slow turns). It does not check how the APC40 feels.
+
 The connection test builds test/native/midi_connection_store_test.cpp with the
 Arduino-free MIDIConnectionStore and policy parser/formatter. It also compiles
 the production matrix public implementation, wrapper note refcount methods, and

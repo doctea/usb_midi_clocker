@@ -129,15 +129,15 @@ class VirtualBehaviour_EuclidianRhythms : virtual public DeviceBehaviourUltimate
             sequencer->get_pattern(i)->set_locked(locked);
     }
 
-    // Session lane lock: all patterns at once; "lock" lets modulation keep changing them
+    // Session lane lock: lock = seed lock (keeps the variation), freeze = every pattern locked
     virtual bool supports_lane_lock() override { return true; }
-    virtual bool supports_lane_modulating_lock() override { return true; }
+    virtual bool supports_lane_lock_without_freeze() override { return true; }
     virtual LaneLock get_lane_lock() override { return lane_lock_get(this->sequencer); }
     virtual void set_lane_lock(LaneLock lock) override { lane_lock_set(this->sequencer, lock); }
 
     #ifdef ENABLE_PARAMETERS
         // Session device-knob pages: "Groups" first, then two patterns per page.
-        ParameterKnob *lane_density_knobs[4] = {};
+        ScaledParameterKnob *lane_density_knobs[4] = {};
         ParameterKnob *lane_master_density_knob = nullptr;
         ParameterKnob *lane_mutation_knob = nullptr;
         ParameterKnob *lane_shuffle_knobs[2] = {};
@@ -200,7 +200,7 @@ class VirtualBehaviour_EuclidianRhythms : virtual public DeviceBehaviourUltimate
             }
 
             #ifdef ENABLE_SHUFFLE
-                static const char *const shuffle_labels[2] = {"Shuffle 1", "Shuffle 2"};
+                static const char *const shuffle_labels[2] = {"Shuffle 0", "Shuffle 1"};
                 ParameterList *shuffle_parameters = shuffle_pattern_wrapper.getParameters();
                 for (uint8_t track = 0; track < 2; ++track) {
                     char label[24];
@@ -227,22 +227,39 @@ class VirtualBehaviour_EuclidianRhythms : virtual public DeviceBehaviourUltimate
             if (index == 0) {
                 // top row: the 4 density groups; bottom row: master density, mutation, shuffle 1 and 2
                 this->build_lane_knobs();
-                static const char *const density_short_labels[4] = {"Dens1", "Dens2", "Dens3", "Dens4"};
                 page.name = "Groups";
+
+                static const char *const density_short_labels[4] = {"Dens1", "Dens2", "Dens3", "Dens4"};
                 for (uint8_t group = 0; group < 4; ++group) {
-                    ParameterKnob *density = this->lane_density_knobs[group];
-                    if (density != nullptr)
-                        page.knobs[group] = LaneKnob(density, density, density_short_labels[group]);
+                    ScaledParameterKnob *density = this->lane_density_knobs[group];
+                    if (density == nullptr)
+                        continue;
+                    page.knobs[group] = LaneKnob(density, density, density_short_labels[group]);
+                    page.knobs[group].hold_source = density;    // held while master is at x0
+                    // detent where the patterns play their pulses as written (the default density)
+                    page.knobs[group].add_detent(DEFAULT_DENSITY / MAXIMUM_DENSITY);
                 }
-                if (this->lane_master_density_knob != nullptr)
+
+                if (this->lane_master_density_knob != nullptr) {
                     page.knobs[4] = LaneKnob(this->lane_master_density_knob, this->lane_master_density_knob, "Mast", true);
+                    page.knobs[4].add_detent(0.5);      // x1: the groups as set
+                }
+
                 if (this->lane_mutation_knob != nullptr)
                     page.knobs[5] = LaneKnob(this->lane_mutation_knob, this->lane_mutation_knob, "Mut");
+
                 for (uint8_t track = 0; track < 2; ++track) {
                     ParameterKnob *shuffle = this->lane_shuffle_knobs[track];
-                    if (shuffle != nullptr)
-                        page.knobs[6 + track] = LaneKnob(shuffle, shuffle, track == 0 ? "Shuf1" : "Shuf2");
+                    if (shuffle == nullptr)
+                        continue;
+                    const char *short_label = (track == 0) ? "Shuf0" : "Shuf1";
+                    // -1..1, no shuffle in the middle
+                    page.knobs[6 + track] = LaneKnob(shuffle, shuffle, short_label, true);
+                    page.knobs[6 + track].add_detent(0.5);  // no shuffle
+                    // shuffle is shared by the whole system, so freezing this lane doesn't stop it
+                    page.knobs[6 + track].frozen_with_lane = false;
                 }
+                
                 return true;
             }
 

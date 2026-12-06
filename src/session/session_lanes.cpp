@@ -155,6 +155,7 @@ bool SessionLanes::select(uint8_t lane) {
 		selected_lane = lane;
 		++change_revision;
 	}
+	++knob_page_request_count;
 	return true;
 }
 
@@ -165,6 +166,7 @@ bool SessionLanes::select_knob_page(uint8_t page) {
 		selected_knob_page = page;
 		++change_revision;
 	}
+	++knob_page_request_count;
 	return true;
 }
 
@@ -182,14 +184,25 @@ bool SessionLanes::get_knob_page(uint8_t lane, uint8_t page_index, LaneKnobPage&
 	return assigned->get_lane_knob_page(page_index, page);
 }
 
+const char* SessionLanes::knob_held_reason(LaneLock lock, const LaneKnob& knob) {
+	if (
+		knob.frozen_with_lane
+		&& lock == LaneLock::Frozen
+	)
+		return "frozen";
+	if (knob.hold_source != nullptr)
+		return knob.hold_source->knob_held_reason();
+	return nullptr;
+}
+
 bool SessionLanes::lane_lock_supported(uint8_t lane) {
 	DeviceBehaviourUltimateBase* assigned = behaviour(lane);
 	return assigned != nullptr && assigned->supports_lane_lock();
 }
 
-bool SessionLanes::lane_modulating_lock_supported(uint8_t lane) {
+bool SessionLanes::lane_lock_without_freeze_supported(uint8_t lane) {
 	DeviceBehaviourUltimateBase* assigned = behaviour(lane);
-	return assigned != nullptr && assigned->supports_lane_modulating_lock();
+	return assigned != nullptr && assigned->supports_lane_lock_without_freeze();
 }
 
 LaneLock SessionLanes::lane_lock(uint8_t lane) {
@@ -202,21 +215,25 @@ LaneLock SessionLanes::lane_lock(uint8_t lane) {
 bool SessionLanes::set_lane_lock(uint8_t lane, LaneLock lock) {
 	if (!lane_lock_supported(lane))
 		return false;
-	if (lock == LaneLock::Locked && !lane_modulating_lock_supported(lane))
+	if (lock == LaneLock::Locked && !lane_lock_without_freeze_supported(lane))
 		lock = LaneLock::Frozen;
 	behaviour(lane)->set_lane_lock(lock);
 	lock_feedback_lane = lane;
 	return true;
 }
 
-bool SessionLanes::press_lane_lock(uint8_t lane, bool modulating) {
+bool SessionLanes::press_lane_lock(uint8_t lane, bool shifted) {
 	if (!lane_lock_supported(lane))
 		return false;
-	if (lane_locked(lane))
+	LaneLock wanted = LaneLock::Locked;
+	if (
+		shifted
+		|| !lane_lock_without_freeze_supported(lane)
+	)
+		wanted = LaneLock::Frozen;
+	if (lane_lock(lane) == wanted)
 		return set_lane_lock(lane, LaneLock::Unlocked);
-	if (modulating)
-		return set_lane_lock(lane, LaneLock::Locked);
-	return set_lane_lock(lane, LaneLock::Frozen);
+	return set_lane_lock(lane, wanted);
 }
 
 // Assignments are saved by behaviour label, e.g. "lane_1=Euclidian Rhythms", so they survive code changes.
@@ -287,22 +304,14 @@ void session_loop() {
 	#ifdef ENABLE_SCREEN
 		static constexpr uint32_t select_message_key = 0x4c414e45u;	// "LANE"
 		static constexpr uint32_t lock_message_key = 0x4c4f434bu;	// "LOCK"
-		static uint8_t reported_lane = 0;
-		static uint8_t reported_page = 0;
-		static bool reported_once = false;
+		static uint32_t reported_requests = 0;
 
-		// selecting a lane or a knob page both show what the knobs now do
-		const uint8_t lane = session_lanes.selected();
-		const uint8_t page = session_lanes.knob_page();
-		if (!reported_once) {
-			// don't announce the default selection at startup
-			reported_lane = lane;
-			reported_page = page;
-			reported_once = true;
-		} else if (lane != reported_lane || page != reported_page) {
-			reported_lane = lane;
-			reported_page = page;
-			flash_lane_knob_page(lane, page, select_message_key);
+		// selecting a lane or a knob page (even the same one again) shows what the knobs now do;
+		// requests start at 0, so the default selection isn't announced at startup
+		const uint32_t requests = session_lanes.knob_page_requests();
+		if (requests != reported_requests) {
+			reported_requests = requests;
+			flash_lane_knob_page(session_lanes.selected(), session_lanes.knob_page(), select_message_key);
 		}
 
 		const uint8_t locked_lane = session_lanes.lock_feedback_lane;
@@ -314,7 +323,7 @@ void session_loop() {
 			if (lock == LaneLock::Frozen)
 				state = "frozen";
 			else if (lock == LaneLock::Locked)
-				state = "locked (modulation on)";
+				state = "locked";
 			snprintf(text, sizeof(text), "%s %s", session_lanes.lane_label(locked_lane), state);
 			flash_lane_message(locked_lane, text, lock_message_key);
 		}

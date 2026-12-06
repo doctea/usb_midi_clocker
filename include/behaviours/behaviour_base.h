@@ -50,8 +50,9 @@ enum class PitchBendSupport : uint8_t {
 
 struct LaneKnobPage;    // session/lane_knobs.h
 
-// Session lane lock states. Frozen: nothing changes (no mutation, no modulation).
-// Locked: no mutation or edits, but modulation still applies.
+// Session lane lock states.
+// Locked: keeps the current variation (no new mutation); modulation and knob edits still work.
+// Frozen: nothing changes. No mutation and no modulation; knob edits are kept for when it unfreezes.
 enum class LaneLock : uint8_t {
     Unlocked,
     Frozen,
@@ -500,7 +501,7 @@ class DeviceBehaviourUltimateBase :
     // Session lane lock: behaviours whose generated material can be held in place override these.
     // By default there is nothing to lock, so the lane's Record Arm stays dark.
     virtual bool supports_lane_lock() { return false; }                 // can freeze
-    virtual bool supports_lane_modulating_lock() { return false; }      // can also lock with modulation allowed
+    virtual bool supports_lane_lock_without_freeze() { return false; }  // can also lock (LaneLock::Locked)
     virtual LaneLock get_lane_lock() { return LaneLock::Unlocked; }
     virtual void set_lane_lock(LaneLock lock) { (void)lock; }
 

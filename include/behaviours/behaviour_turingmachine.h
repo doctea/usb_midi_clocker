@@ -79,8 +79,8 @@ class VirtualBehaviour_TuringMachine : virtual public DeviceBehaviourUltimateBas
 
     virtual bool transmits_midi_notes() override { return true; }
 
-    // Session lane lock: all patterns at once (a locked Turing pattern stops changing its notes).
-    // Modulation doesn't change Turing notes, so there is only freeze.
+    // Session lane lock: freeze locks all patterns at once (a locked Turing pattern stops changing its notes).
+    // There is no seed to lock, so Lock means Freeze here.
     virtual bool supports_lane_lock() override { return true; }
     virtual LaneLock get_lane_lock() override { return lane_lock_get(this->sequencer); }
     virtual void set_lane_lock(LaneLock lock) override {

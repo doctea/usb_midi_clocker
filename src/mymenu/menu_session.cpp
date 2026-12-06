@@ -82,8 +82,8 @@ void setup_menu_session() {
 		true
 	);
 	lock->add_available_value(static_cast<int8_t>(LaneLock::Unlocked), "Off");
-	lock->add_available_value(static_cast<int8_t>(LaneLock::Frozen), "Freeze");
 	lock->add_available_value(static_cast<int8_t>(LaneLock::Locked), "Lock");
+	lock->add_available_value(static_cast<int8_t>(LaneLock::Frozen), "Freeze");
 	menu->add(lock);
 
 	static char lane_labels[SessionLanes::lane_count][8];
