@@ -34,8 +34,9 @@ slots that used them come back empty.
   proportions are kept. Centre = groups as set (x1), fully left = x0, fully
   right = x1.5. Its ring lights from the centre. The four density knobs show
   and set **what you hear** (group x master), so their rings move when master
-  turns. Turning one stores knob / master; past the top the ring shows full;
-  at x0 the knob edits the stored value directly.
+  turns. Turning one stores knob / master; past the top the ring shows full.
+  At x0 nothing is heard, so the density knobs show and set the stored values
+  (set the groups up silently, then bring master in).
 - Parameters go on a page through `ParameterKnob` (edits the base value) or
   `ScaledParameterKnob` (shows and sets base x a factor), both in
   `include/session/parameter_knob.h`.

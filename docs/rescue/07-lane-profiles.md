@@ -32,7 +32,9 @@ These feed v1 steps 3 (lock), 4 (mute), 5 (clips) and 7 (device knobs). Lanes th
 **New things these need:**
 - **"Master density" (built):** a multiplier over all 4 density groups, keeping their proportions.
   - Centre = groups as set (x1), fully left = x0, fully right = x1.5 (overdrive).
-  - The density knobs show and set **what you hear**, so they move when master turns. Edge cases: at x0 they edit the stored values; below x1 they can't reach full; in overdrive a ring can pin at full.
+  - The density knobs show and set **what you hear**, so they move when master turns.
+  - At x0 they show and set the stored values instead, so you can set the groups up silently.
+  - Below x1 they can't reach full; in overdrive a ring can pin at full.
   - Lives in seqlib's Euclidean sequencer, so FlexiArp has one too.
 
 **Parked (not v1):** they're now in the vision doc.

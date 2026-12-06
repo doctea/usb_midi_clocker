@@ -58,7 +58,8 @@ public:
 // A Parameter shown and set as the value you hear after a scale factor, e.g. a density group times the
 // master density. Showing the scaled value makes the knob's ring move when the factor changes; turning
 // the knob sets the value you hear, by storing shown / factor. Scaled values past the top of the range
-// show as full. With a factor of 0 there is nothing to hear, so the knob edits the stored value directly.
+// show as full. With a factor of 0 there is nothing to hear, so the knob shows and sets the stored value
+// instead (e.g. set the groups up silently with master down, then bring master in).
 class ScaledParameterKnob : public ParameterKnob {
 public:
 	using factor_function = float (*)(void* context);
@@ -82,7 +83,10 @@ public:
 	}
 
 	double get(const DirectControlHost&) const override {
-		const double heard = parameter->getCurrentNormalValue() * current_factor();
+		const float scale = current_factor();
+		if (scale < minimum_factor)
+			return parameter->getCurrentNormalValue();
+		const double heard = parameter->getCurrentNormalValue() * scale;
 		if (heard > 1.0)
 			return 1.0;
 		return heard;
@@ -100,10 +104,14 @@ public:
 		return ParameterKnob::set(host, stored);
 	}
 
-	// e.g. "0.45 (set 0.60)": what you hear, then what is stored
+	// e.g. "0.45 (set 0.60)": what you hear, then what is stored; "0.60 (master x0)" when silenced
 	void format_value(const DirectControlHost&, double, char* buffer, size_t capacity) const override {
 		if (buffer == nullptr || capacity == 0)
 			return;
+		if (current_factor() < minimum_factor) {
+			snprintf(buffer, capacity, "%s (master x0)", parameter->getFormattedValue());
+			return;
+		}
 		const float stored = parameter->getCurrentNormalValue();
 		char heard_text[16];
 		snprintf(heard_text, sizeof(heard_text), "%s", parameter->getFormattedValue(stored * current_factor()));
