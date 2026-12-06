@@ -286,6 +286,29 @@ class DeviceBehaviour_APC40MKII : virtual public DeviceBehaviourUSBBase, virtual
                 return static_cast<uint8_t>(std::floor((position * 127.0 + std::floor(positions / 2.0)) / positions));
             }
 
+            // The value step a knob position lands on (several knob positions can share a step).
+            static long knob_step_index(const DirectControl &control, const DirectControlHost &host, uint8_t knob_value) {
+                const double positions = get_control_positions(control, host);
+                const double position = std::floor((knob_value * positions + 63.0) / 127.0);
+                if (position >= positions)
+                    return static_cast<long>(positions);
+                return static_cast<long>(position);
+            }
+
+            // The step a value sits on, compared as a whole number so rounding errors don't count.
+            static long value_step_index(const DirectControl &control, const DirectControlHost &host, double value) {
+                const double step = control.step(host);
+                if (!(step > 0.0))
+                    return 0;
+                const double positions = get_control_positions(control, host);
+                double position = std::round((value - control.minimum(host)) / step);
+                if (position < 0.0)
+                    position = 0.0;
+                else if (position > positions)
+                    position = positions;
+                return static_cast<long>(position);
+            }
+
             void handle_device_knob(uint8_t bank, uint8_t knob, uint8_t value) {
                 LaneKnob target;
                 if (!get_lane_knob(bank, knob, target))
@@ -324,10 +347,15 @@ class DeviceBehaviour_APC40MKII : virtual public DeviceBehaviourUSBBase, virtual
                     APC40EncoderPolarity polarity = APC40EncoderPolarity::Unipolar;
                     if (page.knobs[knob].centred)
                         polarity = APC40EncoderPolarity::Bipolar;
+                    // leave the ring alone while the knob's own position still lands on the value's step:
+                    // pushing it to the "proper" position would fight slow turns
                     if (
                         state.ringMode == APC40EncoderRingMode::Automatic
                         && state.polarity == polarity
-                        && (state.value == ring || device_knob_to_value(control, host, state.value) == value)
+                        && (
+                            state.value == ring
+                            || knob_step_index(control, host, state.value) == value_step_index(control, host, value)
+                        )
                     )
                         continue;
                     state.value = ring;

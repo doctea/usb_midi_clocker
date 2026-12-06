@@ -189,8 +189,15 @@ class VirtualBehaviour_EuclidianRhythms : virtual public DeviceBehaviourUltimate
             }
 
             FloatParameter *mutation = find_parameter(parameters, "Mutation amount");
-            if (mutation != nullptr)
-                this->lane_mutation_knob = new ParameterKnob(mutation, "Mutation amount", this->get_label());
+            if (mutation != nullptr) {
+                // a whole number (0-8), so one knob step per value
+                this->lane_mutation_knob = new ParameterKnob(
+                    mutation,
+                    "Mutation amount",
+                    this->get_label(),
+                    1.0 / (MAXIMUM_MUTATION_COUNT - MINIMUM_MUTATION_COUNT)
+                );
+            }
 
             #ifdef ENABLE_SHUFFLE
                 static const char *const shuffle_labels[2] = {"Shuffle 1", "Shuffle 2"};

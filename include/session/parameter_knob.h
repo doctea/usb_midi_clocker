@@ -20,9 +20,12 @@ public:
 	FloatParameter* parameter;
 	const char* owner_label;
 	formatter_function formatter = nullptr;
+	// Fraction of the range per knob step. Match the Parameter's real resolution (e.g. 1/8 for a
+	// 0-8 whole-number value), or the knob ring gets pushed back between values.
+	double value_step = 0.01;
 
-	ParameterKnob(FloatParameter* parameter, const char* label, const char* owner_label)
-		: DirectControl("value", label), parameter(parameter), owner_label(owner_label) {}
+	ParameterKnob(FloatParameter* parameter, const char* label, const char* owner_label, double value_step = 0.01)
+		: DirectControl("value", label), parameter(parameter), owner_label(owner_label), value_step(value_step) {}
 
 	size_t get_direct_control_count() const override { return 1; }
 	const DirectControl* get_direct_control(size_t index) const override {
@@ -39,7 +42,7 @@ public:
 	}
 	double minimum(const DirectControlHost&) const override { return 0.0; }
 	double maximum(const DirectControlHost&) const override { return 1.0; }
-	double step(const DirectControlHost&) const override { return 0.01; }
+	double step(const DirectControlHost&) const override { return value_step; }
 
 	void format_value(const DirectControlHost&, double, char* buffer, size_t capacity) const override {
 		if (buffer == nullptr || capacity == 0)
