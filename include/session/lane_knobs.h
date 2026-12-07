@@ -28,6 +28,10 @@ struct LaneKnob {
 	// global shuffle amounts), which keep working while the lane is frozen.
 	bool frozen_with_lane = true;
 	const LaneKnobHoldSource* hold_source = nullptr;	// optional: the knob's own reason for being held
+
+	// Optional colour for the knob's flash, e.g. the colour of the pattern it edits; otherwise the lane's.
+	bool has_colour = false;
+	uint16_t colour = 0;
 	
 	//// Settings for knob behaviour/style
 	bool centred = false;					// "normal" is the middle of the range: the ring lights from the centre
@@ -40,6 +44,12 @@ struct LaneKnob {
 		: host(host), control(control), short_label(short_label), centred(centred) {}
 
 	bool valid() const { return host != nullptr && control != nullptr; }
+
+	LaneKnob& set_colour(uint16_t knob_colour) {
+		has_colour = true;
+		colour = knob_colour;
+		return *this;
+	}
 
 	// value is in the control's own units; extra detents are ignored
 	LaneKnob& add_detent(double value) {

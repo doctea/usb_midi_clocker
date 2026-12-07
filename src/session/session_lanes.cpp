@@ -29,7 +29,9 @@
 #endif
 
 #ifdef ENABLE_SCREEN
+	#include "menu.h"
 	#include "menu_flash.h"
+	#include "session/menu_page_cycle.h"
 #endif
 
 SessionLanes session_lanes;
@@ -162,12 +164,19 @@ bool SessionLanes::select(uint8_t lane) {
 bool SessionLanes::select_knob_page(uint8_t page) {
 	if (page >= LaneKnobPage::max_pages)
 		return false;
-	if (page != selected_knob_page) {
-		selected_knob_page = page;
+	const uint8_t lane = selected_lane;
+	if (page != lane_knob_pages[lane]) {
+		lane_knob_pages[lane] = page;
 		++change_revision;
 	}
 	++knob_page_request_count;
 	return true;
+}
+
+uint8_t SessionLanes::knob_page(uint8_t lane) const {
+	if (lane >= lane_count)
+		return 0;
+	return lane_knob_pages[lane];
 }
 
 uint8_t SessionLanes::knob_page_count(uint8_t lane) {
@@ -331,13 +340,110 @@ void SessionLanes::setup_saveable_settings() {
 		message.max_text_size = 1;		// two rows of four 5-character labels fit at this size
 		message_flash(message);
 	}
+
+	// Adds a menu page index to the list, unless it's invalid or already there (two patterns can share one
+	// page).
+	static void add_menu_page_index(int index, int* indexes, uint8_t& count, uint8_t capacity) {
+		if (
+			index < 0
+			|| index >= menu->get_number_pages()
+			|| count >= capacity
+		)
+			return;
+		for (uint8_t i = 0; i < count; ++i) {
+			if (indexes[i] == index)
+				return;
+		}
+		indexes[count++] = index;
+	}
+
+	// The menu pages for a lane's knob page, as menu indexes: the ones the behaviour names, else the
+	// behaviour's own page. Returns how many.
+	static uint8_t lane_menu_page_indexes(uint8_t lane, uint8_t knob_page, int* indexes, uint8_t capacity) {
+		DeviceBehaviourUltimateBase* behaviour = session_lanes.behaviour(lane);
+		if (behaviour == nullptr)
+			return 0;
+
+		page_t* pages[DeviceBehaviourUltimateBase::max_lane_knob_menu_pages] = {};
+		const uint8_t page_count = behaviour->get_lane_knob_menu_pages(
+			knob_page,
+			pages,
+			DeviceBehaviourUltimateBase::max_lane_knob_menu_pages
+		);
+		uint8_t count = 0;
+		for (uint8_t i = 0; i < page_count; ++i) {
+			if (pages[i] != nullptr)
+				add_menu_page_index(menu->get_index_for_page(pages[i]), indexes, count, capacity);
+		}
+		if (count == 0)
+			add_menu_page_index(behaviour->routing_page_index, indexes, count, capacity);
+		return count;
+	}
+
+	static MenuPageCycle menu_page_cycle;
+
+	static void open_menu_page(int index) {
+		if (
+			index < 0
+			|| index >= menu->get_number_pages()
+		)
+			return;
+		menu->close_overlay();
+		menu->open_page(index);
+	}
+
+	// Session button: the next of the selected lane's pages for its current knob page, then back.
+	static void show_next_lane_menu_page(uint32_t update_key) {
+		if (menu == nullptr)
+			return;
+		const uint8_t lane = session_lanes.selected();
+		int indexes[DeviceBehaviourUltimateBase::max_lane_knob_menu_pages];
+		const uint8_t count = lane_menu_page_indexes(
+			lane,
+			session_lanes.knob_page(),
+			indexes,
+			DeviceBehaviourUltimateBase::max_lane_knob_menu_pages
+		);
+		if (count == 0) {
+			const char* label = session_lanes.lane_label(lane);
+			if (label[0] == '\0')
+				label = "(empty)";
+			char text[MENU_FLASH_TEXT_MAX];
+			snprintf(text, sizeof(text), "%s: no menu page", label);
+			flash_lane_message(lane, text, update_key);
+			return;
+		}
+		open_menu_page(menu_page_cycle.next(indexes, count, menu->get_selected_page_index()));
+	}
+
+	// Shift + Session: straight back to where the menu was before the cycle started.
+	static void show_menu_page_before_cycle() {
+		if (menu == nullptr)
+			return;
+		open_menu_page(menu_page_cycle.back(menu->get_selected_page_index()));
+	}
 #endif
 
 void session_loop() {
 	#ifdef ENABLE_SCREEN
 		static constexpr uint32_t select_message_key = 0x4c414e45u;	// "LANE"
 		static constexpr uint32_t lock_message_key = 0x4c4f434bu;	// "LOCK"
+		static constexpr uint32_t menu_jump_message_key = 0x4a554d50u;	// "JUMP"
 		static uint32_t reported_requests = 0;
+		static uint32_t handled_menu_next = 0;
+		static uint32_t handled_menu_back = 0;
+
+		// the Session button is pressed in a controller callback; the page changes are done here
+		const uint32_t menu_back = session_lanes.menu_page_back_requests();
+		if (menu_back != handled_menu_back) {
+			handled_menu_back = menu_back;
+			show_menu_page_before_cycle();
+		}
+		const uint32_t menu_next = session_lanes.menu_page_next_requests();
+		if (menu_next != handled_menu_next) {
+			handled_menu_next = menu_next;
+			show_next_lane_menu_page(menu_jump_message_key);
+		}
 
 		// selecting a lane or a knob page (even the same one again) shows what the knobs now do;
 		// requests start at 0, so the default selection isn't announced at startup

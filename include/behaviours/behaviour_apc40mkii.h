@@ -308,9 +308,12 @@ class DeviceBehaviour_APC40MKII : virtual public DeviceBehaviourUSBBase, virtual
 
             // knob positions <-> values (with detents) are worked out by LaneKnob::mapping(), session/knob_mapping.h
             void handle_device_knob(uint8_t bank, uint8_t knob, uint8_t value) {
+                // the selected lane's own page: just after a lane change, the controller's bank may not
+                // have caught up yet (loop() brings it into line)
+                (void)bank;
                 LaneKnob target;
 
-                if (!get_lane_knob(bank, knob, target)) return;
+                if (!get_lane_knob(session_lanes.knob_page(), knob, target)) return;
 
                 const double new_value = target.mapping().value_for_knob(value);
                 if (!target.control->set(*target.host, new_value)) return;
@@ -320,6 +323,9 @@ class DeviceBehaviour_APC40MKII : virtual public DeviceBehaviourUSBBase, virtual
                 DirectControlChangeStyle style;
                 style.note = SessionLanes::knob_held_reason(session_lanes.lane_lock(session_lanes.selected()), target);
                 style.centred = target.centred;
+                // e.g. a pattern's knobs flash in that pattern's colour; otherwise the lane's
+                style.has_colour = target.has_colour;
+                style.colour = target.colour;
 
                 this->device_knob_feedback.report_change(*target.host, *target.control, style);
             }
@@ -705,12 +711,26 @@ class DeviceBehaviour_APC40MKII : virtual public DeviceBehaviourUSBBase, virtual
             this->apc_controller.onRecordPressed = [this] {
                 this->set_record_enabled(!transport_state.record_enabled);
             };
-            // the SESSION button toggles whether the APC40 takes part in MIDI Learn
+            // the SESSION button: while MIDI Learn is on, toggles whether the APC40 takes part in it;
+            // otherwise steps the menu through the selected lane's pages for the current knob bank
+            // (Shift + SESSION: straight back to where the menu was)
             this->apc_controller.onSessionPressed = [this] {
+                bool learning = false;
                 #ifdef ENABLE_PARAMETERS_MIDI_LEARN
                     this->synchronize_midi_learn_state();
-                    this->apc_controller.setMIDILearnDeviceState(!this->apc_controller.midiLearnDeviceState);
+                    learning = parameter_manager->is_midi_learn_active();
+                    if (learning)
+                        this->apc_controller.setMIDILearnDeviceState(!this->apc_controller.midiLearnDeviceState);
                 #endif
+                #ifdef ENABLE_SESSION
+                    if (!learning) {
+                        if (this->apc40mkii_shift_held)
+                            session_lanes.request_menu_page_back();
+                        else
+                            session_lanes.request_menu_page_next();
+                    }
+                #endif
+                (void)learning;
                 if (this->on_session_pressed)
                     this->on_session_pressed();
             };
@@ -802,6 +822,10 @@ class DeviceBehaviour_APC40MKII : virtual public DeviceBehaviourUSBBase, virtual
                 this->synchronize_midi_learn_state();
             #endif
             #ifdef ENABLE_APC40_LANE_KNOBS
+                // each lane remembers its own bank: on reselecting one, light that Bank button and have
+                // the knobs use it
+                if (this->apc_controller.getDeviceBank() != session_lanes.knob_page())
+                    this->apc_controller.setDeviceBank(session_lanes.knob_page());
                 this->update_device_knob_rings();
                 #ifdef ENABLE_SCREEN
                     // knob-change flashes take the colour of the lane being edited

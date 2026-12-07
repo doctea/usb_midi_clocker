@@ -20,9 +20,6 @@
 #include "session/lane_lock.h"
 #include "session/lane_knobs.h"
 #include "session/parameter_knob.h"
-#ifdef ENABLE_SHUFFLE
-	#include "sequencer/shuffle.h"
-#endif
 
 class VirtualBehaviour_EuclidianBase : virtual public DeviceBehaviourUltimateBase {
 protected:
@@ -120,6 +117,29 @@ public:
 			return this->get_patterns_page(index, page);
 		}
 
+		#ifdef ENABLE_SCREEN
+			// "Groups": the page with the densities; a pattern page: each of its two patterns' pages
+			virtual uint8_t get_lane_knob_menu_pages(uint8_t index, page_t** pages, uint8_t capacity) override {
+				uint8_t count = 0;
+				if (index == 0) {
+					if (
+						capacity > 0
+						&& this->sequencer->densities_menu_page != nullptr
+					)
+						pages[count++] = this->sequencer->densities_menu_page;
+					return count;
+				}
+				for (uint8_t half = 0; half < 2 && count < capacity; ++half) {
+					EuclidianPattern* pattern = this->get_pattern((index - 1) * 2 + half);
+					if (
+						pattern != nullptr
+						&& pattern->menu_page != nullptr
+					)
+						pages[count++] = pattern->menu_page;
+				}
+				return count;
+			}
+		#endif
 	#endif
 
 	bool already_initialised = false;
@@ -233,15 +253,8 @@ public:
 			}
 
 			#ifdef ENABLE_SHUFFLE
-				static const char* const shuffle_labels[shuffle_knob_count] = {"Shuffle 0", "Shuffle 1"};
-				ParameterList* shuffle_parameters = shuffle_pattern_wrapper.getParameters();
-				for (uint8_t track = 0; track < shuffle_knob_count; ++track) {
-					char label[24];
-					snprintf(label, sizeof(label), "Shuffle amount %u", static_cast<unsigned>(track));
-					FloatParameter* shuffle = find_parameter(shuffle_parameters, label);
-					if (shuffle != nullptr)
-						this->lane_shuffle_knobs[track] = new ParameterKnob(shuffle, shuffle_labels[track], this->get_label());
-				}
+				for (uint8_t track = 0; track < shuffle_knob_count; ++track)
+					this->lane_shuffle_knobs[track] = make_shuffle_amount_knob(track, this->get_label());
 			#endif
 		}
 
@@ -269,17 +282,15 @@ public:
 			if (this->lane_mutation_knob != nullptr)
 				page.knobs[5] = LaneKnob(this->lane_mutation_knob, this->lane_mutation_knob, "Mut");
 
-			static const char* const shuffle_short_labels[shuffle_knob_count] = {"Shuf0", "Shuf1"};
-			for (uint8_t track = 0; track < shuffle_knob_count; ++track) {
-				ParameterKnob* shuffle = this->lane_shuffle_knobs[track];
-				if (shuffle == nullptr)
-					continue;
-				// -1..1, no shuffle in the middle
-				page.knobs[6 + track] = LaneKnob(shuffle, shuffle, shuffle_short_labels[track], true);
-				page.knobs[6 + track].add_detent(0.5);	// no shuffle
-				// shuffle is shared by the whole system, so freezing this lane doesn't stop it
-				page.knobs[6 + track].frozen_with_lane = false;
-			}
+			#ifdef ENABLE_SHUFFLE
+				static const char* const shuffle_short_labels[shuffle_knob_count] = {"Shuf0", "Shuf1"};
+				for (uint8_t track = 0; track < shuffle_knob_count; ++track) {
+					page.knobs[6 + track] = shuffle_amount_lane_knob(
+						this->lane_shuffle_knobs[track],
+						shuffle_short_labels[track]
+					);
+				}
+			#endif
 			return true;
 		}
 
@@ -300,6 +311,10 @@ public:
 						pattern->get_direct_control(control),
 						pattern_short_labels[control]
 					);
+					#ifdef ENABLE_SCREEN
+						// flash in the pattern's colour, as in its menu pages
+						page.knobs[half * 4 + control].set_colour(pattern->get_colour());
+					#endif
 				}
 			}
 			snprintf(

@@ -8,6 +8,9 @@ controls" are described in [direct-controls.md](direct-controls.md).
 
 - The knobs follow the **selected lane**. Device bank button N shows page N
   of that lane's behaviour.
+- Each lane remembers its bank. Selecting a lane brings back the bank it was
+  last on, and lights that Bank button. (Not saved with the project: every
+  lane starts on bank 1.)
 - Selecting a lane or page flashes its layout, e.g. `Lane 1: Groups (1/8)`
   over the 8 labels in two rows of four. Pressing the current one again
   shows it again, as a reminder.
@@ -22,10 +25,37 @@ controls" are described in [direct-controls.md](direct-controls.md).
 - FlexiArp's 4 patterns each have their own density group, so its Dens1–4
   are one per pattern.
 
+**Turing** (`include/behaviours/behaviour_turingmachine.h`), two per page,
+one on each row:
+- pages 1–2 "TM 1/2", "TM 3/4": probability, steps, duration, mutation lock
+  amount;
+- pages 3–4 "Out 1/2", "Out 3/4": lowest note, highest note, mode, octave.
+  - Mode sets what happens to notes outside low–high, at each end: drop
+    them, or wrap them by octaves. Four positions: both drop, low wraps,
+    high wraps, both wrap.
+- Pages 5–8 are free (e.g. for a combined output later).
+
+## Session button: find the page in the menu
+
+- **Session** shows the menu page for what the knobs are editing: the
+  selected lane's current bank.
+- Press again for the next page of that bank, e.g. TM 1 then TM 2, or Out 1
+  then Out 2. After the last one, it goes back to where the menu was.
+- **Shift + Session** goes straight back.
+- Changing bank or lane mid-way keeps the place to go back to.
+- Which pages: EucDrums/FlexiArp "Groups" → the page with the densities;
+  pattern banks → each pattern's page. Turing → each pattern's or output's
+  page. Other lanes → the behaviour's own page.
+- While MIDI Learn is on, Session keeps its old job: choosing whether the
+  APC40 takes part.
+- Console: `lanes page`, `lanes page back`.
+
 ## Turning a knob
 
 - It edits the setting's **base value**. Modulation still applies on top.
 - The screen flashes e.g. `Kick: Steps 12`, with a bar.
+- The flash is in the pattern's colour for pattern knobs (as in its menu
+  pages), and the lane's colour otherwise.
 - Rings follow the value, and are only rewritten when they've drifted, so a
   turn is never fought.
 
@@ -44,7 +74,7 @@ The ring then shows a single dot instead of a bar, and the flash says why,
 e.g. `Density 1 0.60 (master x0)`.
 
 Shuffle knobs are never held by freeze, because shuffle is shared by the whole
-system.
+system. Nor are output settings, such as Turing's note limits and octave.
 
 ## Detents
 
@@ -60,20 +90,28 @@ pan pot's centre click.
   - Centre = as set (x1).
   - Fully left = x0.
   - Fully right = x1.5.
-- The density knobs show and set **what you hear** (group × master), so their
-  rings move when master turns.
+- The density knobs show and set the **effective** value (group × master), so
+  their rings move when master turns.
 - At x0 nothing is heard, so they show and set the stored values instead. You
   can set the groups up silently, then bring master in.
+
+## Freezing a Turing lane
+
+- The notes stop changing.
+- Steps and duration hold the values they had when it froze, modulation
+  included. Turns are kept and heard on unfreeze.
 
 ## For developers
 
 | What | Where |
 |---|---|
 | A page: 8 `LaneKnob`s and a name | `include/session/lane_knobs.h` |
-| A behaviour's pages | `get_lane_knob_page_count()` / `get_lane_knob_page()` in `behaviour_base.h`; EucDrums and FlexiArp in `behaviour_euclidian_base.h` |
-| Parameters on a page | `ParameterKnob`, `ScaledParameterKnob`, `find_parameter()` in `include/session/parameter_knob.h` |
+| A behaviour's pages | `get_lane_knob_page_count()` / `get_lane_knob_page()` in `behaviour_base.h`; EucDrums and FlexiArp in `behaviour_euclidian_base.h`; Turing in `behaviour_turingmachine.h` |
+| Parameters on a page | `ParameterKnob`, `ScaledParameterKnob`, `find_parameter()`, `whole_number_step()`, shuffle helpers in `include/session/parameter_knob.h` |
+| Settings with no Parameter | `FunctionKnob` (getter, setter, range) in `include/session/function_knob.h`, tested by `test/native/function_knob_test.cpp` |
 | Detent maths | `include/session/knob_mapping.h`, tested by `test/native/knob_mapping_test.cpp` |
 | APC40 side | `include/behaviours/behaviour_apc40mkii.h` |
+| Session button pages | a behaviour's `get_lane_knob_menu_pages()` (`behaviour_base.h`); the press rules in `include/session/menu_page_cycle.h`, tested by `test/native/menu_page_cycle_test.cpp`; the menu side in `session_loop()` |
 
 Per knob:
 - `add_detent(value)` adds a detent. Up to 2 per knob; ignored on controls

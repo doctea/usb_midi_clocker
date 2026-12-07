@@ -31,6 +31,7 @@
 
 class MenuItem;
 class ArrangementTrackBase;
+struct page_t;
 
 using namespace midi;
 
@@ -501,6 +502,18 @@ class DeviceBehaviourUltimateBase :
     // Session lane device-knob pages (session/lane_knobs.h): none by default.
     virtual uint8_t get_lane_knob_page_count() { return 0; }
     virtual bool get_lane_knob_page(uint8_t index, LaneKnobPage &page) { (void)index; (void)page; return false; }
+    #ifdef ENABLE_SCREEN
+        // The menu pages with the settings knob page `index` edits, in order, for the Session button
+        // (repeated presses go through them). Fills `pages` and returns how many; 0 = the behaviour's
+        // own page (routing_page_index).
+        static constexpr uint8_t max_lane_knob_menu_pages = 4;
+        virtual uint8_t get_lane_knob_menu_pages(uint8_t index, page_t **pages, uint8_t capacity) {
+            (void)index;
+            (void)pages;
+            (void)capacity;
+            return 0;
+        }
+    #endif
 
     // ---- saveloadlib-based settings (replaces old SaveableParameters system) ----
     // get_path_segment() returns the behaviour's label as its tree segment.

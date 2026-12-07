@@ -56,10 +56,11 @@ public:
 	bool select(uint8_t lane);
 	uint8_t selected() const { return selected_lane; }
 
-	// Which device-knob page is showing (one per APC40 device bank button). It stays the same when
-	// the lane changes, so the knobs always show the selected lane's page of that number.
+	// Which device-knob page is showing (one per APC40 device bank button). Each lane remembers its own,
+	// so selecting a lane brings back the page it was last on (page 1 to start with).
 	bool select_knob_page(uint8_t page);
-	uint8_t knob_page() const { return selected_knob_page; }
+	uint8_t knob_page() const { return lane_knob_pages[selected_lane]; }
+	uint8_t knob_page(uint8_t lane) const;
 	uint8_t knob_page_count(uint8_t lane);
 	bool get_knob_page(uint8_t lane, uint8_t page_index, LaneKnobPage& page);
 
@@ -90,6 +91,14 @@ public:
 	// Bumped by every select() or select_knob_page(), so session_loop() can show the knob page again.
 	uint32_t knob_page_requests() const { return knob_page_request_count; }
 
+	// The Session button. Each press shows the next menu page for the selected lane's current knob page
+	// (e.g. TM 1, then TM 2), then goes back to where the menu was. "Back" goes there straight away.
+	// Safe to call from controller callbacks: session_loop() does the jumps.
+	void request_menu_page_next() { ++menu_next_request_count; }
+	void request_menu_page_back() { ++menu_back_request_count; }
+	uint32_t menu_page_next_requests() const { return menu_next_request_count; }
+	uint32_t menu_page_back_requests() const { return menu_back_request_count; }
+
 	// The last lock change made through the lanes, for session_loop() to announce; no_lane when none.
 	static constexpr uint8_t no_lane = 255;
 	volatile uint8_t lock_feedback_lane = no_lane;
@@ -99,9 +108,11 @@ public:
 private:
 	int8_t lanes[lane_count];
 	volatile uint8_t selected_lane = 0;
-	volatile uint8_t selected_knob_page = 0;
+	volatile uint8_t lane_knob_pages[lane_count] = {};
 	volatile uint32_t change_revision = 0;
 	volatile uint32_t knob_page_request_count = 0;
+	volatile uint32_t menu_next_request_count = 0;
+	volatile uint32_t menu_back_request_count = 0;
 	char setting_labels[lane_count][8] = {};
 	LockButton lock_buttons[lane_count];
 

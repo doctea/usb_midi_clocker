@@ -95,6 +95,24 @@ Checks include/session/lock_button.h: press, hold and release from each lock
 state, Shift, and freeze-only lanes. The timing itself is tested in the
 apc40mkii library (tests/apc40_tests.cpp, "long presses").
 
+Function knob (a knob built from a getter and setter, e.g. a Turing pattern's
+shuffle group):
+
+    g++ -std=c++11 -Wall -Wextra -I include -I ../my_libraries/foundling/include test/native/function_knob_test.cpp -o function_knob_test && ./function_knob_test
+
+Checks include/session/function_knob.h: reads and writes through its
+functions, keeps values in range, and a two-value knob only ever lands on
+those two values. It does not check the Turing pages themselves.
+
+Session button menu pages:
+
+    g++ -std=c++11 -Wall -Wextra -I include test/native/menu_page_cycle_test.cpp -o menu_page_cycle_test && ./menu_page_cycle_test
+
+Checks include/session/menu_page_cycle.h: presses go through a bank's pages
+then back, Shift goes straight back, and changing bank mid-way keeps the
+place to go back to. It does not check which menu pages each behaviour
+names, or the menu itself.
+
 The connection test builds test/native/midi_connection_store_test.cpp with the
 Arduino-free MIDIConnectionStore and policy parser/formatter. It also compiles
 the production matrix public implementation, wrapper note refcount methods, and

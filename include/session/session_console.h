@@ -55,6 +55,8 @@ namespace session_console {
 		Serial_println("    lanes select <lane 1-8> - select a lane");
 		Serial_println("    lanes lock <lane 1-8> [off|lock|freeze] - set a lane's lock; no option = press Record Arm");
 		Serial_println("      lock = keep the current variation (knobs and modulation still work); freeze = nothing changes");
+		Serial_println("    lanes page - like the APC40 Session button: the menu's next page for the selected lane's knob bank");
+		Serial_println("    lanes page back - like Shift + Session: back to where the menu was");
 	}
 
 	// Accepts a candidate number from `lanes candidates`, a behaviour label, or "none".
@@ -95,6 +97,13 @@ namespace session_console {
 			}
 			session_lanes.select(static_cast<uint8_t>(lane - 1));
 			print_status();
+			return true;
+		}
+		if (strcmp(subcommand, "page") == 0) {
+			if (strcmp(arguments, "back") == 0)
+				session_lanes.request_menu_page_back();
+			else
+				session_lanes.request_menu_page_next();
 			return true;
 		}
 		if (strcmp(subcommand, "lock") == 0) {

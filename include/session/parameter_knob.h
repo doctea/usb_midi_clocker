@@ -13,6 +13,9 @@
 #include "parameter_list.h"
 #include "parameters/Parameter.h"
 #include "session/lane_knobs.h"
+#ifdef ENABLE_SHUFFLE
+	#include "sequencer/shuffle.h"
+#endif
 
 // The Parameter with this exact label, or nullptr. For finding the Parameters a knob page wants.
 inline FloatParameter* find_parameter(ParameterList* list, const char* label) {
@@ -23,6 +26,17 @@ inline FloatParameter* find_parameter(ParameterList* list, const char* label) {
 			return parameter;
 	}
 	return nullptr;
+}
+
+// One knob step per whole number, for a Parameter holding a whole number (or a bool) in a small range.
+// A finer step leaves the knob ring between values, so it gets pushed back.
+inline double whole_number_step(FloatParameter* parameter) {
+	if (parameter == nullptr)
+		return 0.01;
+	const float range = parameter->getMaximumDataLimit() - parameter->getMinimumDataLimit();
+	if (range < 1.0f)
+		return 0.01;
+	return 1.0 / range;
 }
 
 // One Parameter, as a knob. Its own host, so feedback reads "<owner>: <label> <value>".
@@ -69,9 +83,9 @@ public:
 	}
 };
 
-// A Parameter shown and set as the value you hear after a scale factor, e.g. a density group times the
+// A Parameter shown and set as its effective value after a scale factor, e.g. a density group times the
 // master density. Showing the scaled value makes the knob's ring move when the factor changes; turning
-// the knob sets the value you hear, by storing shown / factor. Scaled values past the top of the range
+// the knob sets the effective value, by storing shown / factor. Scaled values past the top of the range
 // show as full. With a factor of 0 there is nothing to hear, so the knob shows and sets the stored value
 // instead (e.g. set the groups up silently with master down, then bring master in), and reports itself
 // as held so the controller can show that.
@@ -101,10 +115,10 @@ public:
 		const float scale = current_factor();
 		if (scale < minimum_factor)
 			return parameter->getCurrentNormalValue();
-		const double heard = parameter->getCurrentNormalValue() * scale;
-		if (heard > 1.0)
+		const double effective = parameter->getCurrentNormalValue() * scale;
+		if (effective > 1.0)
 			return 1.0;
-		return heard;
+		return effective;
 	}
 
 	bool set(DirectControlHost& host, double value) const override {
@@ -125,7 +139,7 @@ public:
 		return nullptr;
 	}
 
-	// e.g. "0.45 (set 0.60)": what you hear, then what is stored; just the stored value when silenced
+	// e.g. "0.45 (set 0.60)": the effective value, then what is stored; just the stored value at x0
 	void format_value(const DirectControlHost&, double, char* buffer, size_t capacity) const override {
 		if (buffer == nullptr || capacity == 0)
 			return;
@@ -134,10 +148,36 @@ public:
 			return;
 		}
 		const float stored = parameter->getCurrentNormalValue();
-		char heard_text[16];
-		snprintf(heard_text, sizeof(heard_text), "%s", parameter->getFormattedValue(stored * current_factor()));
-		snprintf(buffer, capacity, "%s (set %s)", heard_text, parameter->getFormattedValue());
+		char effective_text[16];
+		snprintf(effective_text, sizeof(effective_text), "%s", parameter->getFormattedValue(stored * current_factor()));
+		snprintf(buffer, capacity, "%s (set %s)", effective_text, parameter->getFormattedValue());
 	}
 };
+
+#ifdef ENABLE_SHUFFLE
+	// The knob for a shuffle group's amount, or nullptr if it has no Parameter.
+	inline ParameterKnob* make_shuffle_amount_knob(uint8_t group, const char* owner_label) {
+		static const char* const labels[] = {"Shuffle 0", "Shuffle 1"};
+		if (group >= sizeof(labels) / sizeof(labels[0]))
+			return nullptr;
+		char parameter_label[24];
+		snprintf(parameter_label, sizeof(parameter_label), "Shuffle amount %u", static_cast<unsigned>(group));
+		FloatParameter* amount = find_parameter(shuffle_pattern_wrapper.getParameters(), parameter_label);
+		if (amount == nullptr)
+			return nullptr;
+		return new ParameterKnob(amount, labels[group], owner_label);
+	}
+
+	// -1..1 with no shuffle in the middle. Shuffle is shared by the whole system, so freezing a lane
+	// doesn't hold it.
+	inline LaneKnob shuffle_amount_lane_knob(ParameterKnob* knob, const char* short_label) {
+		if (knob == nullptr)
+			return LaneKnob();
+		LaneKnob lane_knob(knob, knob, short_label, true);
+		lane_knob.add_detent(0.5);
+		lane_knob.frozen_with_lane = false;
+		return lane_knob;
+	}
+#endif
 
 #endif
