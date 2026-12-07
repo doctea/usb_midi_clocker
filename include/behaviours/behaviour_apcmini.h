@@ -230,24 +230,24 @@ class DeviceBehaviour_APCMini : virtual public DeviceBehaviourUSBBase, virtual p
                     }
                     return true;
                 }
-#ifdef ENABLE_EUCLIDIAN
-                if (row==1 || row==2) {
-                    if (apcmini_shift_held) {
-                        bool any_unlocked = false;
-                        for (uint8_t i = 0; i < behaviour_euclidianrhythms->get_lock_target_count(); ++i) {
-                            SimplePattern* pattern = behaviour_euclidianrhythms->get_lock_target(i);
-                            if (pattern && !pattern->is_locked()) any_unlocked = true;
+                #ifdef ENABLE_EUCLIDIAN
+                    if (row==1 || row==2) {
+                        if (apcmini_shift_held) {
+                            bool any_unlocked = false;
+                            for (uint8_t i = 0; i < behaviour_euclidianrhythms->get_lock_target_count(); ++i) {
+                                SimplePattern* pattern = behaviour_euclidianrhythms->get_lock_target(i);
+                                if (pattern && !pattern->is_locked()) any_unlocked = true;
+                            }
+                            behaviour_euclidianrhythms->set_all_patterns_locked(any_unlocked);
+                        } else {
+                            uint8_t target = (row - 1) * APCMINI_DISPLAY_WIDTH + col;
+                            SimplePattern* pattern = behaviour_euclidianrhythms->get_lock_target(target);
+                            if (pattern) pattern->toggle_locked();
                         }
-                        behaviour_euclidianrhythms->set_all_patterns_locked(any_unlocked);
-                    } else {
-                        uint8_t target = (row - 1) * APCMINI_DISPLAY_WIDTH + col;
-                        SimplePattern* pattern = behaviour_euclidianrhythms->get_lock_target(target);
-                        if (pattern) pattern->toggle_locked();
+                        redraw_scenes_row(row, true);
+                        return true;
                     }
-                    redraw_scenes_row(row, true);
-                    return true;
-                }
-#endif
+                #endif
             }
             return false;
         }
