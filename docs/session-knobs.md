@@ -14,10 +14,13 @@ controls" are described in [direct-controls.md](direct-controls.md).
 - Labels are cut to 5 characters so they fit.
 - Knobs with nothing on them have their ring off.
 
-**EucDrums:**
+**EucDrums and FlexiArp** (they share this code, in
+`include/behaviours/behaviour_euclidian_base.h`):
 - page 1 "Groups": density groups 1–4 / master density, mutation, shuffle 0
   and 1;
 - then two patterns per page (steps, pulses, rotation, duration).
+- FlexiArp's 4 patterns each have their own density group, so its Dens1–4
+  are one per pattern.
 
 ## Turning a knob
 
@@ -67,7 +70,7 @@ pan pot's centre click.
 | What | Where |
 |---|---|
 | A page: 8 `LaneKnob`s and a name | `include/session/lane_knobs.h` |
-| A behaviour's pages | `get_lane_knob_page_count()` / `get_lane_knob_page()` in `behaviour_base.h` |
+| A behaviour's pages | `get_lane_knob_page_count()` / `get_lane_knob_page()` in `behaviour_base.h`; EucDrums and FlexiArp in `behaviour_euclidian_base.h` |
 | Parameters on a page | `ParameterKnob`, `ScaledParameterKnob`, `find_parameter()` in `include/session/parameter_knob.h` |
 | Detent maths | `include/session/knob_mapping.h`, tested by `test/native/knob_mapping_test.cpp` |
 | APC40 side | `include/behaviours/behaviour_apc40mkii.h` |
