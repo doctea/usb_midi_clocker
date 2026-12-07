@@ -21,12 +21,20 @@ When we flash bank knob positions on lane/bank switch, we could show the current
 
 If there is no dedicated Session settings page, we could consider creating one that consolidates all session-related controls and settings in a single location. This would make it easier for users to access and manage session parameters without having to navigate through multiple pages, improving the overall user experience and workflow efficiency.
 
-Thinking that having something like the Session button taking the user directly to the current lane or bank's page could improve navigation and make it quicker for users to access the relevant controls without having to manually locate the page each time.
+However, thinking that having something like the Session button taking the user directly to the current lane or bank's page would improve navigation and make it quicker for users to access the relevant controls without having to manually locate the page each time.  Pressing Session while already on that should probably quickjump back to the previous page.
+
+Changing lanes should probably open the same bank up that was previously open within that lane, maintaining the user's context and reducing the need to manually reselect the bank after switching lanes.
+
+We should definitely look into whether we can make the device knob popup display larger and more readable, providing better visual feedback for the user when switching lanes/banks.
 
 # FIXES
-
-- Mutation Amount knob feels like its fighting against you - only 8 discrete steps, and needs to be turned a lot to go through those; may be a bug in the feedback interferring?  do we need to adjust the feedback logic or the knob resolution?  send feedback value relative to the actual knob range?
 
 - Turning knobs for modulation/euclidian etc doesn't update immediately if clock isn't running... maybe we should continue updating the values and feedback when the clock is stopped, so that users get immediate visual feedback regardless of the clock state.
 
 - Drum Output controls say "already on this page" when quickjump attempted; should instead jump to the relevant Drum Output page or section, ensuring that the user is taken directly to the appropriate controls rather than being blocked by the "already on this page" message; or maybe we should jump back to the pattern page that has that drum output as its target, providing a more intuitive navigation experience, altho this is potentially problematic since multiple patterns could point at a single output
+
+# Knob improvements
+
+- Step controls (eg Turing Machine) should have a detent around where the phrase length is, and maybe multiples of that too, to make it easier to lock in specific step positions accurately.
+
+- Knobs should provide visual feedback when they are at key positions, such as the start or end of their range, or at commonly used values, to help users quickly identify important settings without having to look closely at the exact value.
