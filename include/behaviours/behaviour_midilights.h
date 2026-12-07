@@ -20,9 +20,9 @@
 
 //#include "parameters/MIDICCParameter.h"
 
-/*void midilights_control_change(byte number, byte value, byte channel);
-void midilights_note_on(byte pitch, byte value, byte channel);
-void midilights_note_off(byte pitch, byte value, byte channel);*/
+/*void midilights_control_change(byte channel, byte number, byte value);
+void midilights_note_on(byte channel, byte pitch, byte value);
+void midilights_note_off(byte channel, byte pitch, byte value);*/
 
 class DeviceBehaviour_MIDILights : virtual public DeviceBehaviourUSBBase, virtual public ClockedBehaviour { //}, public ModwheelReceiver {
     //using ClockedBehaviour::DeviceBehaviourUltimateBase;

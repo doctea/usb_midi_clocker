@@ -10,8 +10,8 @@
 #include "bpm.h"
 
 
-void lestrum_note_on(byte pitch, byte velocity, byte channel);
-void lestrum_note_off(byte pitch, byte velocity, byte channel);
+void lestrum_note_on(byte channel, byte note, byte velocity);
+void lestrum_note_off(byte channel, byte note, byte velocity);
 
 class DeviceBehaviour_LeStrum : virtual public DeviceBehaviourSerialBase {
     public:

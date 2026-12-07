@@ -28,8 +28,8 @@ midi::MidiInterface<USBSerialWrapper> midi_in_theremin(userial);
 
 // todo: move all this into a DeviceBehaviour!
 
-void handle_theremin_cc(byte cc_number, byte value, byte channel) {
-    Serial.printf("handle_theremin_cc(%i, %i, %i)!\n", cc_number, value, channel);
+void handle_theremin_cc(byte channel, byte cc_number, byte value) {
+    Serial.printf("handle_theremin_cc(%i, %i, %i)!\n", channel, cc_number, value);
 }
 
 void setup_serials() {

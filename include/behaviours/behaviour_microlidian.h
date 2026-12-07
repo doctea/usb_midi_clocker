@@ -22,9 +22,9 @@
 
 //#include "parameters/MIDICCParameter.h"
 
-void microlidian_control_change(byte number, byte value, byte channel);
-void microlidian_note_on(byte pitch, byte value, byte channel);
-void microlidian_note_off(byte pitch, byte value, byte channel);
+void microlidian_control_change(byte channel, byte number, byte value);
+void microlidian_note_on(byte channel, byte pitch, byte value);
+void microlidian_note_off(byte channel, byte pitch, byte value);
 
 class DeviceBehaviour_Microlidian : virtual public DeviceBehaviourUSBBase, virtual public DividedClockedBehaviour, virtual public MIDI_CC_Source { //}, public ModwheelReceiver {
     //using ClockedBehaviour::DeviceBehaviourUltimateBase;

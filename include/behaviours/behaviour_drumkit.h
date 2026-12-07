@@ -9,8 +9,8 @@
 
 #include "midi/Drums.h"
 
-void drumkit_note_on(byte pitch, byte velocity, byte channel);
-void drumkit_note_off(byte pitch, byte velocity, byte channel);
+void drumkit_note_on(byte channel, byte pitch, byte velocity);
+void drumkit_note_off(byte channel, byte pitch, byte velocity);
 
 class DeviceBehaviour_DrumKit : virtual public DeviceBehaviourSerialBase {
     public:
@@ -29,18 +29,18 @@ class DeviceBehaviour_DrumKit : virtual public DeviceBehaviourSerialBase {
             this->input_device->setHandleNoteOff(drumkit_note_off);
         }
 
-        virtual void receive_note_on(byte note, byte velocity, byte channel) override {
+        virtual void receive_note_on(byte channel, byte note, byte velocity) override {
             if (note==GM_NOTE_ACOUSTIC_SNARE)   note = GM_NOTE_ELECTRIC_SNARE;
             if (note==GM_NOTE_LOW_FLOOR_TOM)    note = GM_NOTE_HI_MID_TOM;
 
-            DeviceBehaviourSerialBase::receive_note_on(note, velocity, channel);
+            DeviceBehaviourSerialBase::receive_note_on(channel, note, velocity);
         }
 
-        virtual void receive_note_off(byte note, byte velocity, byte channel) override {
+        virtual void receive_note_off(byte channel, byte note, byte velocity) override {
             if (note==GM_NOTE_ACOUSTIC_SNARE)   note = GM_NOTE_ELECTRIC_SNARE;
             if (note==GM_NOTE_LOW_FLOOR_TOM)    note = GM_NOTE_HI_MID_TOM;
 
-            DeviceBehaviourSerialBase::receive_note_off(note, velocity, channel);
+            DeviceBehaviourSerialBase::receive_note_off(channel, note, velocity);
         }
 };
 
