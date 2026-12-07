@@ -59,12 +59,12 @@ public:
 // Does NOT add them to any menu — the caller does that per-channel.
 inline void ensure_shared_lowmemory_controls() {
     if (lowmemory_controls.parameter_amount_controls == nullptr)
-        lowmemory_controls.parameter_amount_controls = new ParameterMenuItem("Amounts", &lowmemory_controls.parameter, false);
+        lowmemory_controls.parameter_amount_controls = new ParameterMenuItem("Amounts and range", &lowmemory_controls.parameter, false);
 
     for (uint_fast8_t i = 0; i < MAX_SLOT_CONNECTIONS; i++) {
         if (lowmemory_controls.slot_rows[i] == nullptr) {
             char slot_label[MAX_SLOT_LABEL_LENGTH];
-            snprintf(slot_label, sizeof(slot_label), "Slot %i", (int)(i + 1));
+            snprintf(slot_label, sizeof(slot_label), "Modulation Slot %i", (int)(i + 1));
             lowmemory_controls.slot_rows[i] = new ParameterModSlotRow(slot_label, &lowmemory_controls.parameter, i);
         }
         if (i > 0) lowmemory_controls.slot_rows[i - 1]->link_next(lowmemory_controls.slot_rows[i]);
