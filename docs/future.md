@@ -21,9 +21,9 @@ When we flash bank knob positions on lane/bank switch, we could show the current
 
 If there is no dedicated Session settings page, we could consider creating one that consolidates all session-related controls and settings in a single location. This would make it easier for users to access and manage session parameters without having to navigate through multiple pages, improving the overall user experience and workflow efficiency.
 
-However, thinking that having something like the Session button taking the user directly to the current lane or bank's page would improve navigation and make it quicker for users to access the relevant controls without having to manually locate the page each time.  Pressing Session while already on that should probably quickjump back to the previous page.
+**Done** (b88e483; repeated presses cycle through the bank's pages, then back; Shift + Session goes straight back): However, thinking that having something like the Session button taking the user directly to the current lane or bank's page would improve navigation and make it quicker for users to access the relevant controls without having to manually locate the page each time.  Pressing Session while already on that should probably quickjump back to the previous page.
 
-Changing lanes should probably open the same bank up that was previously open within that lane, maintaining the user's context and reducing the need to manually reselect the bank after switching lanes.
+**Done** (b88e483): Changing lanes should probably open the same bank up that was previously open within that lane, maintaining the user's context and reducing the need to manually reselect the bank after switching lanes.
 
 We should definitely look into whether we can make the device knob popup display larger and more readable, providing better visual feedback for the user when switching lanes/banks.
 
