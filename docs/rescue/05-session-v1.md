@@ -94,6 +94,8 @@ Activator and Solo, audible, via routing pauses, with LEDs.
 ### 6. Scenes
 Scene Launch queues a song section, with correct RGB LEDs.
 
+**Status:** first slice done, not yet built. Lights fixed (playing = green, queued = blinking green), and the rules moved out of the APC40 code so the menu and a `scene` console command share them. How it works: [session-scenes.md](../session-scenes.md).
+
 ### 7. Device knobs: first page
 The device knobs follow the selected lane. Start with **one page for EucDrums** (4 densities, mutation amount, seed lock…).
 

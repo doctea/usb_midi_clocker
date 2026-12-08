@@ -32,6 +32,9 @@
 	#include "menu.h"
 	#include "menu_flash.h"
 	#include "session/menu_page_cycle.h"
+	#ifdef ENABLE_PROGRESSION
+		#include "session/session_scenes.h"
+	#endif
 #endif
 
 SessionLanes session_lanes;
@@ -451,6 +454,10 @@ void session_loop() {
 		static uint32_t reported_requests = 0;
 		static uint32_t handled_menu_next = 0;
 		static uint32_t handled_menu_back = 0;
+
+		#ifdef ENABLE_PROGRESSION
+			session_scenes_loop();
+		#endif
 
 		// the Session button is pressed in a controller callback; the page changes are done here
 		const uint32_t menu_back = session_lanes.menu_page_back_requests();

@@ -41,6 +41,7 @@
 #include <APC40Constants.h>
 #ifdef ENABLE_PROGRESSION
     #include "arranger.h"
+    #include "session/session_scenes.h"
 #endif
 #ifdef ENABLE_SESSION
     #include "session/session_lanes.h"
@@ -81,28 +82,131 @@ class DeviceBehaviour_APC40MKII : virtual public DeviceBehaviourUSBBase, virtual
         APC40Controller apc_controller;
 
         #ifdef ENABLE_PROGRESSION
-            uint8_t scene_bank = 0;
+            uint8_t scene_offset = 0;      // the section on the top Scene Launch button
+            uint8_t scene_flashed_offset = 0;
+            // Scene Launch long presses (session/scene_button.h); the section each button was pressed on
+            SceneButton scene_launch_buttons[APC40MKII::scene::NUM_SCENE_ROWS];
+            int8_t scene_launch_sections[APC40MKII::scene::NUM_SCENE_ROWS] = {};
             uint8_t scene_buttons_held = 0;
             int8_t scene_led_current = -2;
             int8_t scene_led_pending = -2;
-            int8_t scene_led_bank = -1;
+            int8_t scene_led_offset = -1;
+
+            // Scene Launch lights (see VERIFIED_BEHAVIOUR.md in the apc40mkii library): the MIDI channel
+            // picks the effect, the velocity the palette colour.
+            static constexpr uint8_t scene_channel_solid = 0;
+            static constexpr uint8_t scene_channel_blink = 14;     // blinks every beat, in time with the clock
+            static constexpr uint8_t scene_channel_blink_slow = 15;   // every half note: queued for 2 phrases
+            static constexpr uint8_t scene_colour_other = 1;       // dark grey: a section to choose
+            static constexpr uint8_t scene_colour_playing = 21;    // green
+
+            void draw_scene_launch_led(uint8_t button, int8_t section) {
+                const uint8_t note = APC40MKII::scene::SCENE_LAUNCH_ROW_1 + button;
+                if (!scene_valid(section)) {
+                    apc_controller.feedback.setButtonLED(note, scene_channel_solid, 0);
+                    return;
+                }
+                switch (scene_led(section)) {
+                    case SceneLed::current:
+                        apc_controller.feedback.setButtonLED(note, scene_channel_solid, scene_colour_playing);
+                        return;
+                    case SceneLed::queued:
+                        // no solid colour first, so it blinks between green and off
+                        apc_controller.feedback.setButtonLED(note, scene_channel_solid, 0);
+                        apc_controller.feedback.setButtonLED(note, scene_channel_blink, scene_colour_playing);
+                        return;
+                    case SceneLed::queued_two_phrases:
+                        apc_controller.feedback.setButtonLED(note, scene_channel_solid, 0);
+                        apc_controller.feedback.setButtonLED(note, scene_channel_blink_slow, scene_colour_playing);
+                        return;
+                    case SceneLed::other:
+                        apc_controller.feedback.setButtonLED(note, scene_channel_solid, scene_colour_other);
+                        return;
+                }
+            }
 
             void update_scene_launch_leds(bool force = false) {
-                if (!arranger || !apc_controller.device.isConnected()) return;
-                const int8_t current = arranger->current_section;
-                const int8_t pending = arranger->pending_phrase_section;
-                if (!force && current == scene_led_current && pending == scene_led_pending &&
-                        scene_bank == scene_led_bank) return;
-                for (uint8_t button = 0; button < APC40MKII::scene::NUM_SCENE_ROWS; ++button) {
-                    const int8_t section = scene_bank * APC40MKII::scene::NUM_SCENE_ROWS + button;
-                    const uint8_t colour = section == pending ? 2 : (section == current ? 1 : 0);
-                    apc_controller.feedback.setButtonLED(
-                        APC40MKII::scene::SCENE_LAUNCH_ROW_1 + button, 1, colour
-                    );
-                }
+                if (
+                    arranger == nullptr
+                    || !apc_controller.device.isConnected()
+                )
+                    return;
+                const int8_t current = scene_current();
+                const int8_t pending = scene_queued();
+                if (
+                    !force
+                    && current == scene_led_current
+                    && pending == scene_led_pending
+                    && scene_offset == scene_led_offset
+                )
+                    return;
+                for (uint8_t button = 0; button < APC40MKII::scene::NUM_SCENE_ROWS; ++button)
+                    draw_scene_launch_led(button, scene_offset + button);
                 scene_led_current = current;
                 scene_led_pending = pending;
-                scene_led_bank = scene_bank;
+                scene_led_offset = scene_offset;
+            }
+
+            #ifdef ENABLE_SCREEN
+                // "Sections 3-7" over their short names; one message, replaced as the view scrolls
+                void flash_scene_viewport() {
+                    static constexpr uint32_t viewport_message_key = 0x5343524cu;   // "SCRL"
+                    const uint8_t last = scene_offset + APC40MKII::scene::NUM_SCENE_ROWS - 1;
+                    char text[MENU_FLASH_TEXT_MAX];
+                    int used = snprintf(
+                        text,
+                        sizeof(text),
+                        "Sections %u-%u\n",
+                        static_cast<unsigned>(scene_offset + 1),
+                        static_cast<unsigned>(last + 1)
+                    );
+                    for (uint8_t section = scene_offset; section <= last; ++section) {
+                        if (
+                            used < 0
+                            || used >= static_cast<int>(sizeof(text))
+                        )
+                            break;
+                        const char* separator = " ";
+                        if (section == scene_offset)
+                            separator = "";
+                        used += snprintf(text + used, sizeof(text) - used, "%s%s", separator, get_section_name_short(section));
+                    }
+                    MenuFlashMessage message("Scene Launch", text, DEFAULT_FLASH_MESSAGE_MS, C_WHITE);
+                    message.update_key = viewport_message_key;
+                    message.wide = true;
+                    message_flash(message);
+                }
+            #endif
+
+            // The Scene Launch button an id from the library's long presses is for, if any.
+            static bool scene_launch_button(APC40ControlId id, uint8_t &button) {
+                if (
+                    id.kind != APC40ControlKind::Button
+                    || id.bank != 0
+                    || id.index < APC40MKII::scene::SCENE_LAUNCH_ROW_1
+                    || id.index >= APC40MKII::scene::SCENE_LAUNCH_ROW_1 + APC40MKII::scene::NUM_SCENE_ROWS
+                )
+                    return false;
+                button = id.index - APC40MKII::scene::SCENE_LAUNCH_ROW_1;
+                return true;
+            }
+
+            bool scene_launch_held(APC40ControlId id) {
+                uint8_t button;
+                if (!scene_launch_button(id, button))
+                    return false;
+                scene_apply(scene_launch_buttons[button].held(), scene_launch_sections[button]);
+                update_scene_launch_leds(true);
+                return true;
+            }
+
+            bool scene_launch_released(APC40ControlId id, bool was_held) {
+                uint8_t button;
+                if (!scene_launch_button(id, button))
+                    return false;
+                scene_apply(scene_launch_buttons[button].released(was_held), scene_launch_sections[button]);
+                update_scene_launch_leds(true);
+                return true;
             }
 
             void handle_scene_button(uint8_t channel, uint8_t note, bool pressed, bool learning) {
@@ -133,17 +237,21 @@ class DeviceBehaviour_APC40MKII : virtual public DeviceBehaviourUSBBase, virtual
                 if (scene_buttons_held & mask) return;
                 scene_buttons_held |= mask;
                 if (learning || arranger == nullptr) return;
+                // Bank Select scrolls the Scene Launch buttons one section at a time
                 if (button == bank_up_button) {
-                    if (scene_bank > 0) --scene_bank;
+                    if (scene_offset > 0)
+                        --scene_offset;
                 } else if (button == bank_down_button) {
-                    if ((scene_bank + 1) * APC40MKII::scene::NUM_SCENE_ROWS < NUM_SONG_SECTIONS) ++scene_bank;
+                    if (scene_offset + APC40MKII::scene::NUM_SCENE_ROWS < scene_count())
+                        ++scene_offset;
                 } else {
-                    const int8_t section = scene_bank * APC40MKII::scene::NUM_SCENE_ROWS + button;
-                    if (section >= NUM_SONG_SECTIONS) return;
-                    if (arranger->pending_phrase_section == section)
-                        arranger->cancel_phrase_section();
-                    else
-                        arranger->queue_phrase_section(section);
+                    // the rules are in session/scene_button.h; the hold and release come from the
+                    // library's long presses (see setup_record_arm_long_press())
+                    const int8_t section = scene_offset + button;
+                    if (!scene_valid(section))
+                        return;
+                    scene_launch_sections[button] = section;
+                    scene_apply(scene_launch_buttons[button].pressed(scene_queued() == section), section);
                 }
                 update_scene_launch_leds(true);
             }
@@ -246,7 +354,12 @@ class DeviceBehaviour_APC40MKII : virtual public DeviceBehaviourUSBBase, virtual
             void setup_record_arm_long_press() {
                 this->apc_controller.setMillisProvider([] { return millis(); });
                 this->apc_controller.setLongPressMs(long_press_ms);
+                // also Scene Launch: holding it waits for the end of the 2-phrase cycle
                 this->apc_controller.onButtonHeld = [this](APC40ControlId id) {
+                    #ifdef ENABLE_PROGRESSION
+                        if (this->scene_launch_held(id))
+                            return;
+                    #endif
                     uint8_t lane;
                     if (!record_arm_lane(id, lane))
                         return;
@@ -254,6 +367,10 @@ class DeviceBehaviour_APC40MKII : virtual public DeviceBehaviourUSBBase, virtual
                     this->lock_leds_checked_at = 0;
                 };
                 this->apc_controller.onButtonReleased = [this](APC40ControlId id, bool was_held) {
+                    #ifdef ENABLE_PROGRESSION
+                        if (this->scene_launch_released(id, was_held))
+                            return;
+                    #endif
                     uint8_t lane;
                     if (!record_arm_lane(id, lane))
                         return;
@@ -812,6 +929,13 @@ class DeviceBehaviour_APC40MKII : virtual public DeviceBehaviourUSBBase, virtual
             #endif
             #ifdef ENABLE_PROGRESSION
                 this->update_scene_launch_leds();
+                #ifdef ENABLE_SCREEN
+                    // Bank Select is pressed in a callback; the flash is shown from here
+                    if (this->scene_offset != this->scene_flashed_offset) {
+                        this->scene_flashed_offset = this->scene_offset;
+                        this->flash_scene_viewport();
+                    }
+                #endif
             #endif
             #ifdef ENABLE_SESSION
                 this->update_lane_select_leds();

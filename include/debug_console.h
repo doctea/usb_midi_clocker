@@ -11,6 +11,7 @@
 #include "midi/midi_note_debug_console.h"
 #include "apc40_debug_console.h"
 #include "session/session_console.h"
+#include "session/session_scenes_console.h"
 #ifdef ENABLE_USB
     #include <USBHost_t36.h>
     #include "usb/multi_usb_handlers.h"
@@ -115,6 +116,10 @@ bool execute_command(const char *command_line) {
 #ifdef ENABLE_SESSION
     } else if (strcmp(command, "lanes") == 0) {
         return session_console::execute(arg1, arg2);
+#endif
+#ifdef ENABLE_PROGRESSION
+    } else if (strcmp(command, "scene") == 0) {
+        return session_scenes_console::execute(arg1, arg2);
 #endif
     } else if (strcmp(command, "gate") == 0) {
         int bank = atoi(arg1);
@@ -829,6 +834,9 @@ bool execute_command(const char *command_line) {
 #endif
 #ifdef ENABLE_SESSION
         session_console::print_help();
+#endif
+#ifdef ENABLE_PROGRESSION
+        session_scenes_console::print_help();
 #endif
         Serial_println("  == hardware testing commands ==");
         #if defined(ENABLE_CV_INPUT) || defined(ENABLE_CV_OUTPUT)

@@ -1,0 +1,171 @@
+#pragma once
+
+// Scenes: Scene Launch N queues song section N, which starts when the current phrase ends, or, with
+// a long press, at the end of the current 2-phrase cycle.
+// The APC40, the Progression menu and the `scene` console command all go through these, so they
+// always agree. Controllers only translate presses into these calls and draw scene_led().
+
+#include "Config.h"
+
+#ifdef ENABLE_PROGRESSION
+
+#include <stdint.h>
+#include <stdio.h>
+#include "arranger.h"
+#include "session/scene_button.h"
+#ifdef ENABLE_SCREEN
+	#include "menu_flash.h"
+#endif
+
+// What a Scene Launch light shows.
+enum class SceneLed : uint8_t {
+	other,				// a section that is neither playing nor queued
+	current,			// playing now
+	queued,				// starts at the end of the phrase
+	queued_two_phrases	// starts at the end of the 2-phrase cycle
+};
+
+inline SceneLed scene_led_for(int8_t section, int8_t current, int8_t queued, uint8_t queued_phrases) {
+	if (section == queued) {
+		if (queued_phrases > 1)
+			return SceneLed::queued_two_phrases;
+		return SceneLed::queued;
+	}
+	if (section == current)
+		return SceneLed::current;
+	return SceneLed::other;
+}
+
+inline uint8_t scene_count() {
+	return NUM_SONG_SECTIONS;
+}
+
+inline bool scene_valid(int8_t section) {
+	return section >= 0 && section < NUM_SONG_SECTIONS;
+}
+
+// The section playing now, or -1 without an arranger.
+inline int8_t scene_current() {
+	if (arranger == nullptr)
+		return -1;
+	return arranger->current_section;
+}
+
+// The section queued to start, or -1.
+inline int8_t scene_queued() {
+	if (arranger == nullptr)
+		return -1;
+	return arranger->pending_phrase_section;
+}
+
+// How many phrases the queued section waits for: 1 = the end of this phrase, 2 = the end of the
+// 2-phrase cycle.
+inline uint8_t scene_queued_phrases() {
+	if (arranger == nullptr)
+		return 1;
+	return arranger->pending_phrase_cycle;
+}
+
+inline bool scene_queue(int8_t section, uint8_t phrases = 1) {
+	if (
+		arranger == nullptr
+		|| !scene_valid(section)
+	)
+		return false;
+	return arranger->queue_phrase_section(section, phrases);
+}
+
+inline void scene_cancel() {
+	if (arranger == nullptr)
+		return;
+	arranger->cancel_phrase_section();
+}
+
+// A short Scene Launch press, all at once: queue the section, or cancel it if it's already queued.
+inline bool scene_press(int8_t section, uint8_t phrases = 1) {
+	if (
+		arranger == nullptr
+		|| !scene_valid(section)
+	)
+		return false;
+	if (scene_queued() == section) {
+		scene_cancel();
+		return true;
+	}
+	return scene_queue(section, phrases);
+}
+
+// Does what a SceneButton (session/scene_button.h) says, for that button's section.
+inline void scene_apply(SceneAction action, int8_t section) {
+	switch (action) {
+		case SceneAction::queue_next_phrase:
+			scene_queue(section, 1);
+			return;
+		case SceneAction::queue_two_phrases:
+			scene_queue(section, 2);
+			return;
+		case SceneAction::cancel:
+			if (scene_queued() == section)
+				scene_cancel();
+			return;
+		case SceneAction::none:
+			return;
+	}
+}
+
+inline SceneLed scene_led(int8_t section) {
+	return scene_led_for(section, scene_current(), scene_queued(), scene_queued_phrases());
+}
+
+inline const char* scene_name(int8_t section) {
+	if (!scene_valid(section))
+		return "none";
+	return get_section_name(section);
+}
+
+#ifdef ENABLE_SCREEN
+	// Call from the main loop: flashes "Chorus 1 queued", "... queued, 2-phrase cycle", "... cancelled"
+	// or "... playing" when the queue changes, however it was changed (Scene Launch, menu or console).
+	inline void session_scenes_loop() {
+		static constexpr uint32_t queue_message_key = 0x5343454eu;	// "SCEN"
+		static bool started = false;
+		static int8_t announced = -1;
+		static uint8_t announced_phrases = 1;
+
+		const int8_t queued = scene_queued();
+		const uint8_t phrases = scene_queued_phrases();
+		if (!started) {
+			// not announced at startup
+			started = true;
+			announced = queued;
+			announced_phrases = phrases;
+			return;
+		}
+		if (
+			queued == announced
+			&& phrases == announced_phrases
+		)
+			return;
+		const int8_t previous = announced;
+		announced = queued;
+		announced_phrases = phrases;
+
+		char text[MENU_FLASH_TEXT_MAX];
+		if (scene_valid(queued)) {
+			if (phrases > 1)
+				snprintf(text, sizeof(text), "%s queued, %u-phrase cycle", scene_name(queued), static_cast<unsigned>(phrases));
+			else
+				snprintf(text, sizeof(text), "%s queued", scene_name(queued));
+		} else if (previous == scene_current()) {
+			snprintf(text, sizeof(text), "%s playing", scene_name(previous));
+		} else {
+			snprintf(text, sizeof(text), "%s cancelled", scene_name(previous));
+		}
+
+		MenuFlashMessage message("Scenes", text, DEFAULT_FLASH_MESSAGE_MS, C_WHITE);
+		message.update_key = queue_message_key;
+		message_flash(message);
+	}
+#endif
+
+#endif

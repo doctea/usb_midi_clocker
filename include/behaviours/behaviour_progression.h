@@ -16,6 +16,7 @@
 #include "midi/midi_mapper_matrix_manager.h"
 
 #include "behaviour_apcmini.h"  // so that we can use apcmini for UI
+#include "session/session_scenes.h"
 
 #include "mymenu/menuitems_scale.h"
 #include "mymenu/menuitems_notedisplay.h"
@@ -909,10 +910,10 @@ class VirtualBehaviour_Progression : virtual public VirtualBehaviourBase {
             section_bar->add(new LambdaNumberControl<int8_t>(
                 "Queued phrase",
                 [=] (int8_t section) -> void {
-                    if (section < 0) arranger->cancel_phrase_section();
-                    else arranger->queue_phrase_section(section);
+                    if (section < 0) scene_cancel();
+                    else scene_queue(section);
                 },
-                [=] () -> int8_t { return arranger->pending_phrase_section; },
+                [=] () -> int8_t { return scene_queued(); },
                 nullptr,
                 -1,
                 NUM_SONG_SECTIONS - 1,

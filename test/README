@@ -95,6 +95,14 @@ Checks include/session/lock_button.h: press, hold and release from each lock
 state, Shift, and freeze-only lanes. The timing itself is tested in the
 apc40mkii library (tests/apc40_tests.cpp, "long presses").
 
+Scene Launch button (press, hold and release):
+
+    g++ -std=c++11 -Wall -Wextra -I include test/native/scene_button_test.cpp -o scene_button_test && ./scene_button_test
+
+Checks include/session/scene_button.h: a tap queues for the next phrase or
+cancels a queued scene; holding queues for the 2-phrase cycle. It does not
+check the arranger's timing or the lights.
+
 Function knob (a knob built from a getter and setter, e.g. a Turing pattern's
 shuffle group):
 
