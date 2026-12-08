@@ -26,3 +26,11 @@ Teensy 4.1 firmware: a clock, MIDI/USB hub and generative sequencer for Eurorack
 - **Docs for the user:** plain language, short sections, no walls of dense text. Design questions get a **You:** line for the user to answer.
 - **Serial console** (`include/debug_console.h`): the user values console commands for inspecting and debugging. Add new ones in their own header, like `midi/midi_note_debug_console.h`.
 - **Do not commit to repos yourself, unless explicitly asked to for a task or session**.  You may ask to do so, and tell me what changes you intend to commit and why, if we reach solid milestones, but do not actually perform the commit unless explicitly instructed.
+
+### Keep checks proportionate.
+
+For small or visual changes (layout, labels, text sizes), reason from the code you've already read and hand it over for a hardware try. Don't build scratch harnesses, stub classes or throwaway compiles to prove simple arithmetic.
+If a fact would take more than a quick look to establish (screen size, how a library behaves), ask me in one line instead of digging. I can usually answer from the hardware straight away.
+Host tests are for real logic (state machines, rules, maths with edge cases), not for re-checking what a diff plainly does.
+Before a deep dive, say in one sentence what you're unsure about and why it matters.
+
