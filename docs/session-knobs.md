@@ -117,6 +117,38 @@ pan pot's centre click.
 - Steps and duration hold the values they had when it froze, modulation
   included. Turns are kept and heard on unfreeze.
 
+## Adding knob pages to another lane
+
+The simplest example to copy is Neutron, in `behaviour_midibass.h`. Turing
+(`behaviour_turingmachine.h`) shows several pages.
+
+1. **Override two functions** in the behaviour, inside
+   `#ifdef ENABLE_PARAMETERS`:
+   - `get_lane_knob_page_count()`: how many pages (1–8);
+   - `get_lane_knob_page(index, page)`: fill `page.name` and up to 8
+     `page.knobs[]`. Knobs 0–3 are the top row, 4–7 the bottom row.
+2. **Make the knobs on first use**, not in the constructor, because the
+   Parameters don't exist yet then. Keep them as members, built once.
+3. **Pick the knob type:**
+   - a Parameter → `ParameterKnob` (find it with `find_parameter()`; use
+     `whole_number_step()` for whole-number values);
+   - a plain getter/setter (no Parameter) → `FunctionKnob`, with a formatter
+     for named values like "off"/"on";
+   - note limits → `NoteLimitKnobs`: `build()` once, then `place()` puts
+     Low · High · Mode into three slots. Always use this, so note limits
+     look the same everywhere.
+4. **Short labels:** 4 characters at most, so a row fits the screen.
+5. **Per knob, if needed:** `centred`, `add_detent()`,
+   `frozen_with_lane = false` (for settings freeze shouldn't hold),
+   `set_colour()`.
+6. **Optional:** override `get_lane_knob_menu_pages()` (under
+   `ENABLE_SCREEN`) so the Session button finds the matching menu pages.
+   Without it, Session shows the behaviour's own page.
+7. **Docs:** add the lane's layout to the list at the top of this file.
+
+Nothing else needs changing: the APC40, the flashes and the per-lane banks
+pick the pages up automatically.
+
 ## For developers
 
 | What | Where |
