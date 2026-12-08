@@ -263,7 +263,7 @@ public:
 			this->build_lane_knobs();
 			page.name = "Groups";
 
-			static const char* const density_short_labels[density_knob_count] = {"Dens1", "Dens2", "Dens3", "Dens4"};
+			static const char* const density_short_labels[density_knob_count] = {"Den1", "Den2", "Den3", "Den4"};
 			for (uint8_t group = 0; group < density_knob_count; ++group) {
 				ScaledParameterKnob* density = this->lane_density_knobs[group];
 				if (density == nullptr)
@@ -283,7 +283,7 @@ public:
 				page.knobs[5] = LaneKnob(this->lane_mutation_knob, this->lane_mutation_knob, "Mut");
 
 			#ifdef ENABLE_SHUFFLE
-				static const char* const shuffle_short_labels[shuffle_knob_count] = {"Shuf0", "Shuf1"};
+				static const char* const shuffle_short_labels[shuffle_knob_count] = {"Shf0", "Shf1"};
 				for (uint8_t track = 0; track < shuffle_knob_count; ++track) {
 					page.knobs[6 + track] = shuffle_amount_lane_knob(
 						this->lane_shuffle_knobs[track],
@@ -296,7 +296,7 @@ public:
 
 		// two patterns per page: the top row edits the first, the bottom row the second
 		bool get_patterns_page(uint8_t index, LaneKnobPage& page) {
-			static const char* const pattern_short_labels[4] = {"Steps", "Pulse", "Rot", "Dur"};
+			static const char* const pattern_short_labels[4] = {"Stps", "Puls", "Rot", "Dur"};
 			const uint8_t first_pattern = (index - 1) * 2;
 			const char* pattern_names[2] = {"-", "-"};
 			for (uint8_t half = 0; half < 2; ++half) {

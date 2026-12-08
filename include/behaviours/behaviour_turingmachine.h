@@ -19,6 +19,7 @@
 #include "session/lane_knobs.h"
 #include "session/parameter_knob.h"
 #include "session/function_knob.h"
+#include "session/note_limit_knobs.h"
 
 #ifdef USE_UCLOCK
 	#include "uclock.h"
@@ -251,9 +252,7 @@ public:
 		};
 
 		struct OutputKnobs {
-			ParameterKnob* lowest = nullptr;
-			ParameterKnob* highest = nullptr;
-			FunctionKnob* limit_modes = nullptr;
+			NoteLimitKnobs limits;
 			FunctionKnob* octave = nullptr;
 		};
 
@@ -327,46 +326,6 @@ public:
 			);
 		}
 
-		// What happens to notes outside low..high, at each end: drop them, or wrap them by octaves.
-		// One knob for both ends: 0 = both drop, 1 = low wraps, 2 = high wraps, 3 = both wrap.
-		static double get_limit_modes(void* context) {
-			MIDINoteOutput* output = static_cast<MIDINoteOutput*>(context);
-			int modes = 0;
-			if (output->getLowestNoteMode() == NOTE_LIMIT_MODE::TRANSPOSE)
-				modes += 1;
-			if (output->getHighestNoteMode() == NOTE_LIMIT_MODE::TRANSPOSE)
-				modes += 2;
-			return modes;
-		}
-
-		static void set_limit_modes(void* context, double value) {
-			MIDINoteOutput* output = static_cast<MIDINoteOutput*>(context);
-			const int modes = static_cast<int>(value + 0.5);
-			NOTE_LIMIT_MODE lowest = NOTE_LIMIT_MODE::IGNORE;
-			if (modes & 1)
-				lowest = NOTE_LIMIT_MODE::TRANSPOSE;
-			NOTE_LIMIT_MODE highest = NOTE_LIMIT_MODE::IGNORE;
-			if (modes & 2)
-				highest = NOTE_LIMIT_MODE::TRANSPOSE;
-			output->setLowestNoteMode(lowest);
-			output->setHighestNoteMode(highest);
-		}
-
-		static void format_limit_modes(double value, char* buffer, size_t capacity) {
-			static const char* const names[4] = {
-				"lo drop, hi drop",
-				"lo wrap, hi drop",
-				"lo drop, hi wrap",
-				"lo wrap, hi wrap"
-			};
-			int modes = static_cast<int>(value + 0.5);
-			if (modes < 0)
-				modes = 0;
-			else if (modes > 3)
-				modes = 3;
-			snprintf(buffer, capacity, "%s", names[modes]);
-		}
-
 		void build_output_knobs(uint8_t index) {
 			MIDINoteOutput* output = this->outputs[index];
 			if (output == nullptr)
@@ -374,20 +333,7 @@ public:
 			OutputKnobs& knobs = this->lane_output_knobs[index];
 			const char* owner = this->output_names[index];
 
-			ParameterList* parameters = output->get_parameters();
-			knobs.lowest = this->make_knob(find_parameter(parameters, "Lowest note"), "Lowest note", owner, true);
-			knobs.highest = this->make_knob(find_parameter(parameters, "Highest note"), "Highest note", owner, true);
-
-			knobs.limit_modes = new FunctionKnob(
-				"Limits",
-				owner,
-				get_limit_modes,
-				set_limit_modes,
-				output,
-				0,
-				3
-			);
-			knobs.limit_modes->formatter = format_limit_modes;
+			knobs.limits.build(output, output->get_parameters(), owner);
 
 			knobs.octave = new FunctionKnob(
 				"Octave",
@@ -422,9 +368,9 @@ public:
 				PatternKnobs& knobs = this->lane_pattern_knobs[index];
 				LaneKnob* row = &page.knobs[half * LaneKnobPage::knobs_per_row];
 				place_knob(row[0], knobs.probability, knobs.probability, "Prob");
-				place_knob(row[1], knobs.steps, knobs.steps, "Steps");
+				place_knob(row[1], knobs.steps, knobs.steps, "Stps");
 				place_knob(row[2], knobs.duration, knobs.duration, "Dur");
-				place_knob(row[3], knobs.mutation_lock_amount, knobs.mutation_lock_amount, "MLAmt");
+				place_knob(row[3], knobs.mutation_lock_amount, knobs.mutation_lock_amount, "MLAm");
 				#ifdef ENABLE_SCREEN
 					// flash in the pattern's colour, as in its menu pages
 					TuringMachinePattern* pattern = this->get_turing_pattern(index);
@@ -437,7 +383,7 @@ public:
 			return true;
 		}
 
-		// top row: the first output, bottom row: the second; each low, high, limit modes, octave.
+		// top row: the first output, bottom row: the second; each the note-limit knobs, then octave.
 		// Freezing the lane holds the patterns, not the outputs, so these are never held by it.
 		bool get_outputs_page(uint8_t page_index, LaneKnobPage& page) {
 			for (uint8_t half = 0; half < things_per_page; ++half) {
@@ -446,12 +392,9 @@ public:
 					break;
 				OutputKnobs& knobs = this->lane_output_knobs[index];
 				LaneKnob* row = &page.knobs[half * LaneKnobPage::knobs_per_row];
-				place_knob(row[0], knobs.lowest, knobs.lowest, "Low");
-				place_knob(row[1], knobs.highest, knobs.highest, "High");
-				place_knob(row[2], knobs.limit_modes, knobs.limit_modes, "Mode");
+				knobs.limits.place(row);
 				place_knob(row[3], knobs.octave, knobs.octave, "Oct");
-				for (uint8_t knob = 0; knob < LaneKnobPage::knobs_per_row; ++knob)
-					row[knob].frozen_with_lane = false;
+				row[3].frozen_with_lane = false;
 			}
 			return true;
 		}

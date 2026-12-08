@@ -101,9 +101,10 @@ The device knobs follow the selected lane. Start with **one page for EucDrums** 
 - The device knobs follow the selected lane, a page per device bank button. How they behave: [session-knobs.md](../session-knobs.md).
 - EucDrums: page 1 "Groups", then two patterns per page.
 - **7b (next):** pages for FlexiArp, Turing, Skulpt, Neutron and Progression, in this order:
-  1. **Done, not yet built: a shared base class for EucDrums and FlexiArp** (your request). Both are a Euclidean sequencer plus an output processor, and most of their code is the same. The shared parts (sequencer set-up, tick/loop, lock, parameters, saving, menus, and the knob pages) move into one base. Each keeps its own outputs, label and note routing. Saved setting names stay the same, so old projects still load. FlexiArp then gets the same knob pages as EucDrums with no new page code.
-  2. **Done, not yet built: Turing.** Kept simple, at your request: two pages of patterns (probability, steps, duration, mutation lock amount), then two pages of outputs (low, high, drop/wrap mode, octave). Freezing also holds its modulated steps and duration, like the Euclidean lanes. A free page is left for a "combined" output later: one routing source carrying all 4 patterns' notes, with its own note limits.
-  3. Neutron, Skulpt, Progression.
+  1. **Done, tried on the hardware: a shared base class for EucDrums and FlexiArp** (your request). Both are a Euclidean sequencer plus an output processor, and most of their code is the same. The shared parts (sequencer set-up, tick/loop, lock, parameters, saving, menus, and the knob pages) move into one base. Each keeps its own outputs, label and note routing. Saved setting names stay the same, so old projects still load. FlexiArp then gets the same knob pages as EucDrums with no new page code.
+  2. **Done, tried on the hardware: Turing.** Kept simple, at your request: two pages of patterns (probability, steps, duration, mutation lock amount), then two pages of outputs (low, high, drop/wrap mode, octave). Freezing also holds its modulated steps and duration, like the Euclidean lanes. A free page is left for a "combined" output later: one routing source carrying all 4 patterns' notes, with its own note limits.
+  3. **Done, not yet built: Neutron.** One page: Low · High · Mode / Drone · MGun. The three note-limit knobs are now one shared group, used by Turing's outputs too, so they work the same everywhere (your request).
+  4. Skulpt, Progression. They'll use the same note-limit knobs.
 
 ---
 

@@ -7,6 +7,12 @@
 
 #include "midi_helpers.h"
 
+#ifdef ENABLE_PARAMETERS
+    #include "session/lane_knobs.h"
+    #include "session/function_knob.h"
+    #include "session/note_limit_knobs.h"
+#endif
+
 // TODO: rename this into DroneBehaviour or something
 class MIDIBassBehaviour : virtual public DeviceBehaviourUltimateBase {
     public:
@@ -246,6 +252,100 @@ class MIDIBassBehaviour : virtual public DeviceBehaviourUltimateBase {
 
         #ifdef ENABLE_SCREEN
             virtual MenuItemList *make_menu_items() override;
+        #endif
+
+        #ifdef ENABLE_PARAMETERS
+            // Session device-knob page (see docs/session-knobs.md):
+            //   Low · High · Mode · -
+            //   Drone · MGun · - · -
+            // Nothing here generates material, so freezing the lane holds none of these.
+            virtual uint8_t get_lane_knob_page_count() override {
+                return 1;
+            }
+
+            virtual bool get_lane_knob_page(uint8_t index, LaneKnobPage &page) override {
+                if (index >= this->get_lane_knob_page_count())
+                    return false;
+                this->build_lane_knobs();
+                page = LaneKnobPage();
+                page.name = "Notes";
+
+                LaneKnob *top = &page.knobs[0];
+                LaneKnob *bottom = &page.knobs[LaneKnobPage::knobs_per_row];
+                this->note_limit_knobs.place(top);
+                place_lane_knob(bottom[0], this->drone_knob, "Dron");
+                place_lane_knob(bottom[1], this->machinegun_knob, "MGun");
+                return true;
+            }
+
+        private:
+            NoteLimitKnobs note_limit_knobs;
+            FunctionKnob *drone_knob = nullptr;
+            FunctionKnob *machinegun_knob = nullptr;
+            bool lane_knobs_built = false;
+
+            // Parameters exist once setup is done, so the knobs are made on first use.
+            void build_lane_knobs() {
+                if (this->lane_knobs_built)
+                    return;
+                this->lane_knobs_built = true;
+
+                const char *owner = this->get_label();
+                this->note_limit_knobs.build(this, this->get_parameters(), owner);
+
+                this->drone_knob = new FunctionKnob(
+                    "Drone",
+                    owner,
+                    [](void *context) -> double {
+                        if (static_cast<MIDIBassBehaviour*>(context)->is_drone())
+                            return 1;
+                        return 0;
+                    },
+                    [](void *context, double value) {
+                        static_cast<MIDIBassBehaviour*>(context)->set_drone(value >= 0.5);
+                    },
+                    this,
+                    0,
+                    1
+                );
+                this->drone_knob->formatter = [](double value, char *buffer, size_t capacity) {
+                    if (value >= 0.5)
+                        snprintf(buffer, capacity, "on");
+                    else
+                        snprintf(buffer, capacity, "off");
+                };
+
+                // 0 = off, N = retrigger the held or droned note N times per beat (as in the menu)
+                this->machinegun_knob = new FunctionKnob(
+                    "Machinegun",
+                    owner,
+                    [](void *context) -> double {
+                        return static_cast<MIDIBassBehaviour*>(context)->get_machinegun();
+                    },
+                    [](void *context, double value) {
+                        static_cast<MIDIBassBehaviour*>(context)->set_machinegun(static_cast<int8_t>(value + 0.5));
+                    },
+                    this,
+                    0,
+                    4
+                );
+                this->machinegun_knob->formatter = [](double value, char *buffer, size_t capacity) {
+                    const int retriggers = static_cast<int>(value + 0.5);
+                    if (retriggers <= 0)
+                        snprintf(buffer, capacity, "off");
+                    else
+                        snprintf(buffer, capacity, "%i per beat", retriggers);
+                };
+            }
+
+            static void place_lane_knob(LaneKnob &slot, FunctionKnob *knob, const char *short_label) {
+                if (knob == nullptr)
+                    return;
+                slot = LaneKnob(knob, knob, short_label);
+                slot.frozen_with_lane = false;
+            }
+
+        public:
         #endif
 
 

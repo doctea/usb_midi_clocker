@@ -22,7 +22,7 @@ protected:
 struct LaneKnob {
 	DirectControlHost* host = nullptr;
 	const DirectControl* control = nullptr;
-	const char* short_label = nullptr;		// shown in the page layout (up to 5 characters)
+	const char* short_label = nullptr;		// shown in the page layout (up to 4 characters)
 
 	// Freezing the lane holds this knob's edits. False for settings that live outside the lane (e.g. the	
 	// global shuffle amounts), which keep working while the lane is frozen.
@@ -87,12 +87,12 @@ struct LaneKnobPage {
 };
 
 // Lays the knob labels out like the knobs themselves: two rows of four, in columns.
-// Labels are cut to 5 characters so a row (24 characters) fits the screen in a readable font.
-// e.g. "Dens1 Dens2 Dens3 Dens4\nMast  Mut   Shuf0 Shuf1"
+// Labels are cut to 4 characters so a row (19 characters) fits a 240-pixel screen in large text.
+// e.g. "Den1 Den2 Den3 Den4\nMast Mut  Shf0 Shf1"
 inline void lane_knob_page_layout(const LaneKnobPage& page, char* buffer, size_t capacity) {
 	if (buffer == nullptr || capacity == 0) return;
 	
-	static constexpr int column_width = 6;
+	static constexpr int column_width = 5;
 	static constexpr int label_width = column_width - 1;
 
 	buffer[0] = '\0';
@@ -108,7 +108,11 @@ inline void lane_knob_page_layout(const LaneKnobPage& page, char* buffer, size_t
 		if (page.knobs[knob].valid())
 			label = page.knobs[knob].label();
 
-		const int written = snprintf(buffer + used, capacity - used, "%-*.*s ", label_width, label_width, label);
+		// a space between columns, none after the last, so rows centre evenly
+		const char* format = "%-*.*s ";
+		if ((knob + 1) % LaneKnobPage::knobs_per_row == 0)
+			format = "%-*.*s";
+		const int written = snprintf(buffer + used, capacity - used, format, label_width, label_width, label);
 		if (written < 0 || static_cast<size_t>(written) >= capacity - used)
 			return;
 

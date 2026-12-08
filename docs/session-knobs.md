@@ -11,10 +11,11 @@ controls" are described in [direct-controls.md](direct-controls.md).
 - Each lane remembers its bank. Selecting a lane brings back the bank it was
   last on, and lights that Bank button. (Not saved with the project: every
   lane starts on bank 1.)
-- Selecting a lane or page flashes its layout, e.g. `Lane 1: Groups (1/8)`
-  over the 8 labels in two rows of four. Pressing the current one again
-  shows it again, as a reminder.
-- Labels are cut to 5 characters so they fit.
+- Selecting a lane or page flashes it: headed `Lane 1: Euclidian Rhythms`,
+  then the page in large text, e.g. `Groups (1/8)`, over the 8 labels in two
+  rows of four. Pressing the current one again shows it again, as a
+  reminder.
+- Labels are up to 4 characters, so a row fits the screen in large text.
 - Knobs with nothing on them have their ring off.
 
 **EucDrums and FlexiArp** (they share this code, in
@@ -22,18 +23,32 @@ controls" are described in [direct-controls.md](direct-controls.md).
 - page 1 "Groups": density groups 1–4 / master density, mutation, shuffle 0
   and 1;
 - then two patterns per page (steps, pulses, rotation, duration).
-- FlexiArp's 4 patterns each have their own density group, so its Dens1–4
+- FlexiArp's 4 patterns each have their own density group, so its Den1–4
   are one per pattern.
 
 **Turing** (`include/behaviours/behaviour_turingmachine.h`), two per page,
 one on each row:
 - pages 1–2 "TM 1/2", "TM 3/4": probability, steps, duration, mutation lock
   amount;
-- pages 3–4 "Out 1/2", "Out 3/4": lowest note, highest note, mode, octave.
-  - Mode sets what happens to notes outside low–high, at each end: drop
-    them, or wrap them by octaves. Four positions: both drop, low wraps,
-    high wraps, both wrap.
+- pages 3–4 "Out 1/2", "Out 3/4": the note-limit knobs (below), then
+  octave.
 - Pages 5–8 are free (e.g. for a combined output later).
+
+**Neutron** (`include/behaviours/behaviour_midibass.h`), one page "Notes":
+- top row: the note-limit knobs (below);
+- bottom row: Drone (off/on), MGun (off, 1–4 per beat).
+- Session shows Neutron's own menu page.
+
+## Note-limit knobs
+
+Every page with note limits uses the same three knobs, in this order:
+- **Low**, **High**: the lowest and highest note, one step per note. The
+  flash shows the note name.
+- **Mode**: what happens to notes outside low–high, at each end: drop
+  them, or wrap them by octaves. Four positions: both drop, low wraps,
+  high wraps, both wrap.
+
+Freezing a lane never holds them.
 
 ## Session button: find the page in the menu
 
@@ -74,7 +89,8 @@ The ring then shows a single dot instead of a bar, and the flash says why,
 e.g. `Density 1 0.60 (master x0)`.
 
 Shuffle knobs are never held by freeze, because shuffle is shared by the whole
-system. Nor are output settings, such as Turing's note limits and octave.
+system. Nor are note limits, Turing's octaves, or Neutron's drone and
+machinegun.
 
 ## Detents
 
@@ -106,7 +122,8 @@ pan pot's centre click.
 | What | Where |
 |---|---|
 | A page: 8 `LaneKnob`s and a name | `include/session/lane_knobs.h` |
-| A behaviour's pages | `get_lane_knob_page_count()` / `get_lane_knob_page()` in `behaviour_base.h`; EucDrums and FlexiArp in `behaviour_euclidian_base.h`; Turing in `behaviour_turingmachine.h` |
+| A behaviour's pages | `get_lane_knob_page_count()` / `get_lane_knob_page()` in `behaviour_base.h`; EucDrums and FlexiArp in `behaviour_euclidian_base.h`; Turing in `behaviour_turingmachine.h`; Neutron in `behaviour_midibass.h` |
+| Note-limit knobs | `NoteLimitKnobs` (`build()`, then `place()` into 3 slots) in `include/session/note_limit_knobs.h`. Use it for any page with note limits. The Mode knob is in `include/session/note_limit_modes.h`, tested by `test/native/note_limit_modes_test.cpp` |
 | Parameters on a page | `ParameterKnob`, `ScaledParameterKnob`, `find_parameter()`, `whole_number_step()`, shuffle helpers in `include/session/parameter_knob.h` |
 | Settings with no Parameter | `FunctionKnob` (getter, setter, range) in `include/session/function_knob.h`, tested by `test/native/function_knob_test.cpp` |
 | Detent maths | `include/session/knob_mapping.h`, tested by `test/native/knob_mapping_test.cpp` |

@@ -305,8 +305,9 @@ void SessionLanes::setup_saveable_settings() {
 		message_flash(message);
 	}
 
-	// What the device knobs now do: "Lane 1: Groups (1/8)" over the labels in two rows of four, laid
-	// out like the knobs. Lanes without knob pages just name their behaviour.
+	// What the device knobs now do: headed "Lane 1: Euclidian Rhythms", then the page in large text,
+	// e.g. "Groups (1/8)", over the labels in two rows of four, laid out like the knobs. Lanes without
+	// knob pages just name their behaviour.
 	static void flash_lane_knob_page(uint8_t lane, uint8_t page_index, uint32_t update_key) {
 		LaneKnobPage page;
 		const uint8_t page_count = session_lanes.knob_page_count(lane);
@@ -324,20 +325,38 @@ void SessionLanes::setup_saveable_settings() {
 		}
 
 		char source[MENU_FLASH_SOURCE_MAX];
-		snprintf(
+		const int source_length = snprintf(
 			source,
 			sizeof(source),
-			"Lane %u: %s (%u/%u)",
+			"Lane %u: %s",
 			static_cast<unsigned>(lane + 1),
+			session_lanes.lane_label(lane)
+		);
+		// a long behaviour name: drop "Lane " rather than the end of the name
+		if (source_length >= static_cast<int>(sizeof(source)))
+			snprintf(source, sizeof(source), "%u: %s", static_cast<unsigned>(lane + 1), session_lanes.lane_label(lane));
+
+		char text[MENU_FLASH_TEXT_MAX];
+		const int title_length = snprintf(
+			text,
+			sizeof(text),
+			"%s (%u/%u)\n",
 			page.name,
 			static_cast<unsigned>(page_index + 1),
 			static_cast<unsigned>(page_count)
 		);
-		char text[MENU_FLASH_TEXT_MAX];
-		lane_knob_page_layout(page, text, sizeof(text));
+		if (
+			title_length > 0
+			&& title_length < static_cast<int>(sizeof(text))
+		)
+			lane_knob_page_layout(page, text + title_length, sizeof(text) - title_length);
+
 		MenuFlashMessage message(source, text, DEFAULT_FLASH_MESSAGE_MS, session_lanes.lane_colour(lane, C_WHITE));
 		message.update_key = update_key;
-		message.max_text_size = 1;		// two rows of four 5-character labels fit at this size
+		// all three lines in large text, in a box as wide as the screen allows, so four 4-character
+		// labels fit a 240-pixel screen; the flash drops to a smaller size if they still don't
+		message.max_text_size = 2;
+		message.wide = true;
 		message_flash(message);
 	}
 

@@ -104,6 +104,15 @@ Checks include/session/function_knob.h: reads and writes through its
 functions, keeps values in range, and a two-value knob only ever lands on
 those two values. It does not check the Turing pages themselves.
 
+Note-limit Mode knob (the shared Low · High · Mode knobs' Mode):
+
+    g++ -std=c++11 -Wall -Wextra -I include -I ../my_libraries/foundling/include -isystem ../my_libraries/midihelpers/include test/native/note_limit_modes_test.cpp -o note_limit_modes_test && ./note_limit_modes_test
+
+Checks include/session/note_limit_modes.h against a fake target: each of the
+four positions sets both ends, the knob reads back modes set elsewhere, values
+are clamped, and the flash text. It does not check the Low and High knobs
+(they need the Parameters library) or any behaviour's page.
+
 Session button menu pages:
 
     g++ -std=c++11 -Wall -Wextra -I include test/native/menu_page_cycle_test.cpp -o menu_page_cycle_test && ./menu_page_cycle_test
