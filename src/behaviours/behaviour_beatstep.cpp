@@ -84,9 +84,21 @@ void beatstep_handle_control_change(uint8_t inChannel, uint8_t inNumber, uint8_t
         Serial_println("    beatstep - show the BeatStep's firmware version, settings and pattern as last reported");
         Serial_println("    beatstep resync - start the firmware handshake again (the BeatStep then re-sends everything)");
         Serial_println("    beatstep jump <step 1-16> - move the playhead to a step, on the next clock (needs patch v6, and the BeatStep playing)");
+        Serial_println("    beatstep rotate <n> - rotate the pattern n steps, + right, - left (needs patch v9)");
+        Serial_println("    beatstep rotation <n> - rotate the pattern to n steps right of home, 0 = home (needs patch v9)");
+        Serial_println("    beatstep window <step 1-16> - play from this step for the pattern length (needs patch v9)");
     }
 
-    // inspecting and debugging only: nothing here changes the pattern
+    void DeviceBehaviour_Beatstep::print_rotate_not_sent() {
+        Serial_printf(
+            "%s: not sent, needs patched firmware v%i (link: %s)\n",
+            this->get_label(),
+            BEATSTEP_PATCH_VERSION_ROTATE,
+            this->get_link_status()
+        );
+    }
+
+    // inspecting and debugging; 'rotate', 'rotation' and 'window' change the pattern
     bool DeviceBehaviour_Beatstep::execute_console_command(const char *subcommand, const char *arguments) {
         if (strcmp(subcommand, "resync") == 0) {
             this->link_reset();
@@ -103,6 +115,46 @@ void beatstep_handle_control_change(uint8_t inChannel, uint8_t inNumber, uint8_t
                 Serial_printf("%s: playhead sent to step %i\n", this->get_label(), step_number);
             else
                 Serial_printf("%s: not sent, needs patched firmware v%i (link: %s)\n", this->get_label(), BEATSTEP_PATCH_VERSION_PLAYHEAD, this->get_link_status());
+            return true;
+        }
+        if (strcmp(subcommand, "rotate") == 0) {
+            const int steps = atoi(arguments);
+            if (
+                steps == 0
+                || steps > BEATSTEP_ROTATE_BY_MAXIMUM
+                || steps < -BEATSTEP_ROTATE_BY_MAXIMUM
+            ) {
+                Serial_println("Usage: beatstep rotate <n>, n = 1 to 63 (right) or -1 to -63 (left)");
+                return true;
+            }
+            if (this->rotate_by(steps))
+                Serial_printf("%s: rotate by %i sent\n", this->get_label(), steps);
+            else
+                this->print_rotate_not_sent();
+            return true;
+        }
+        if (strcmp(subcommand, "rotation") == 0) {
+            if (arguments[0] < '0' || arguments[0] > '9') {
+                Serial_println("Usage: beatstep rotation <n>, n = 0 (home) to 127, wrapped to the pattern length");
+                return true;
+            }
+            const int steps = atoi(arguments);
+            if (this->set_rotation(steps))
+                Serial_printf("%s: rotation set to %i\n", this->get_label(), this->rotation);
+            else
+                this->print_rotate_not_sent();
+            return true;
+        }
+        if (strcmp(subcommand, "window") == 0) {
+            const int step_number = atoi(arguments);
+            if (step_number < 1 || step_number > BEATSTEP_NUM_STEPS) {
+                Serial_println("Usage: beatstep window <step 1-16>");
+                return true;
+            }
+            if (this->set_window_start(step_number - 1))
+                Serial_printf("%s: window starts at step %i\n", this->get_label(), step_number);
+            else
+                this->print_rotate_not_sent();
             return true;
         }
         if (subcommand[0] != '\0') {
@@ -127,6 +179,12 @@ void beatstep_handle_control_change(uint8_t inChannel, uint8_t inNumber, uint8_t
             this->sync_external,
             this->playhead,
             this->sounding_step
+        );
+        // patch v9 and later
+        Serial_printf(
+            "  rotation %i, window start %i (counted from 0; need v9)\n",
+            this->rotation,
+            this->window_start
         );
 
         Serial_println("  settings (raw values, -1 = not reported yet):");
@@ -229,6 +287,30 @@ void beatstep_handle_control_change(uint8_t inChannel, uint8_t inNumber, uint8_t
             direction->add_available_value(3, "Rnd");
             pattern_options->add(direction);
             menuitems->add(pattern_options);
+
+            // patch v9: rotate and window. neither restarts the pattern, so they can change mid-phrase
+            SubMenuItemBar *rotate_options = new SubMenuItemBar("Rotate and window");
+            rotate_options->add(new LambdaNumberControl<int8_t>(
+                "Rotation",
+                [=](int8_t steps) -> void { this->set_rotation(steps); },
+                [=]() -> int8_t { return this->get_rotation(); },
+                nullptr,
+                0,
+                BEATSTEP_NUM_STEPS - 1,
+                false,
+                false
+            ));
+            rotate_options->add(new LambdaNumberControl<int8_t>(
+                "Window start",
+                [=](int8_t step_number) -> void { this->set_window_start(step_number - 1); },
+                [=]() -> int8_t { return this->get_window_start() + 1; },
+                nullptr,
+                1,
+                BEATSTEP_NUM_STEPS,
+                false,
+                false
+            ));
+            menuitems->add(rotate_options);
 
             // indicate that there are queued settings to be sent
             menuitems->add(new CallbackMenuItem(

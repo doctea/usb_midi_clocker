@@ -31,7 +31,10 @@ every patched build (v1–v4), and SysEx still works exactly as before.
 | v3 | + change notifications + version query | 3 |
 | v4 | + powers up in **EXT SYNC** mode (LED on, internal tempo timer off) | 4 |
 | v5 | + clock-aligned pattern restart (fixes lost first note after step size / length change) | 5 |
-| **v6 (latest)** | + playhead / memory / transport / sync reporting, playhead jump | 6 |
+| v6 | + playhead / memory / transport / sync reporting, playhead jump | 6 |
+| v7 | + EXT SYNC LED stays on after the power-on LED animation | 7 |
+| v8 | + reports the step that actually sounds (CC 69) | 8 |
+| **v9 (latest)** | + rotate (SHIFT+CHAN+knob 4, CC 70/71) and window start (SHIFT+CHAN+knob 5, CC 72) | 9 |
 
 ## Channel-16 protocol (v3/v4)
 
@@ -47,7 +50,10 @@ side effects. Notes on ch16 and everything on other channels behave as stock.
 | CC 36–51 = v | step 1–16 on (v>0) / off (v=0) | `02 00 53 ss vv` |
 | CC 52+p = v | sequencer param p (raw SysEx value) | `02 00 50 pp vv` |
 | CC 65 = n | (v6) move playhead to step n (0–15, wrapped to pattern length) | — |
-| CC 117 (any) | version query → replies CC 117 = build number (3–6) | — |
+| CC 70 = n | (v9) rotate to n steps right of home (wrapped to the pattern length); not echoed | — |
+| CC 71 = v | (v9) rotate relative: 1–63 right by v, 65–127 left by 128−v | — |
+| CC 72 = n | (v9) window start step 0–15; not echoed | — |
+| CC 117 (any) | version query → replies CC 117 = build number (3–9) | — |
 | CC 118 ≥64 / <64 | change notifications on / off | — |
 | CC 119 (any) | bulk SysEx dump (below) | — |
 | PC 0–15 | recall memory 1–16 (v6: also updates the device's "current memory", as a panel recall does) | `05 01`…`05 10` |
@@ -94,6 +100,8 @@ length / step size / direction restarts the pattern (stock firmware behaviour).
   | 66 | loaded memory 1–16 (as last recalled/stored via panel, ch16 PC or SysEx `05`/`06`; 1 after power-up) |
   | 67 | transport: 127 playing, 0 stopped |
   | 68 | sync mode: 127 external, 0 internal |
+  | 70 | (v9) rotation from home, 0..length−1 |
+  | 72 | (v9) window start step, 0–15 |
   | 69 | (v8) the step that sounds, 0–15, after direction is applied. Sent straight after every CC 65 while playing, even when the same step sounds again. Not sent until the first step has sounded. |
 
   How direction relates the two (firmware `0x0800B5F8`): forward = playhead;
@@ -123,6 +131,27 @@ length / step size / direction restarts the pattern (stock firmware behaviour).
   F0 00 20 6B 7F 42 02 00 53 (ss vv)×16 F7   step on 7F/off 00 (42 bytes)
   ```
   The `02 00 pp` set message accepts many `cc vv` pairs per message (stock too).
+
+### Rotate and window (v9)
+
+On the BeatStep, hold SHIFT+CHAN:
+- **knob 4** rotates the pattern: clockwise right, anti-clockwise left, one step
+  per detent, no end stops;
+- **knob 5** moves the window start, wrapping both ways.
+
+How it behaves:
+- **Rotate** moves the stored steps (note and on/off) round inside the window,
+  wrapping. The playback position doesn't move: the next step simply plays the
+  shifted data. The changed steps are reported (CC 20–51) like any other edit,
+  and the BeatStep's LEDs, editing and memory store all see the rotated pattern.
+- **Home** is rotation 0. It resets on memory recall, length change and window
+  move. A memory stored while rotated has the rotated pattern as its home.
+- **Window:** playback runs from the start step for the pattern length,
+  wrapping past 16. Start 14 with length 4 plays steps 14, 15, 16, 1. Steps
+  outside the window keep their data. It's applied at playback, so changing it
+  never restarts the pattern or loses sync. It isn't stored in memories.
+- **CC 69** (sounding step) includes the window offset. **CC 65** (playhead)
+  doesn't; it's still the time position, 0..length−1.
 
 ### Things not covered (yet)
 
@@ -163,7 +192,7 @@ length / step size / direction restarts the pattern (stock firmware behaviour).
 ## Host side
 
 *This is a copy of `docs/BEATSTEP_PATCHED_FIRMWARE.md` from the
-`original-beatstep-firmware-fixes` repo (v6). Its two sections about the host
+`original-beatstep-firmware-fixes` repo (v6, with the v7–v9 additions). Its two sections about the host
 patch are left out here, because the host code has moved on: see
 [beatstep-plan.md](beatstep-plan.md) for what the host does now.*
 
