@@ -55,6 +55,9 @@ See docs/BEATSTEP_PATCHED_FIRMWARE.md.
 #define BEATSTEP_CC_TRANSPORT       67
 #define BEATSTEP_CC_SYNC            68
 #define BEATSTEP_CC_SOUNDING        69
+#define BEATSTEP_CC_ROTATION        70      // in/out: rotation from home, 0..length-1
+#define BEATSTEP_CC_ROTATE_BY       71      // in only: 1-63 right by n, 65-127 left by 128-n
+#define BEATSTEP_CC_WINDOW_START    72      // in/out: the step playback starts from, 0-15
 #define BEATSTEP_CC_VERSION         117
 #define BEATSTEP_CC_NOTIFY          118
 #define BEATSTEP_CC_DUMP            119
@@ -62,6 +65,8 @@ See docs/BEATSTEP_PATCHED_FIRMWARE.md.
 #define BEATSTEP_NUM_STEPS          16
 #define BEATSTEP_PATCH_VERSION_PLAYHEAD 6   // first patch version with CC 65-68
 #define BEATSTEP_PATCH_VERSION_SOUNDING 8   // first patch version with CC 69
+#define BEATSTEP_PATCH_VERSION_ROTATE   9   // first patch version with CC 70-72
+#define BEATSTEP_ROTATE_BY_MAXIMUM      63  // the most CC 71 moves in one message
 
 #define BEATSTEP_PROBE_DELAY_MS     250     // after USB connect, before the first probe
 #define BEATSTEP_PROBE_INTERVAL_MS  150
@@ -473,6 +478,9 @@ class DeviceBehaviour_Beatstep : virtual public DeviceBehaviourUSBBase, virtual 
             int8_t sync_external = -1;          // 1 external clock, 0 the BeatStep's own
             // reported by patch v8 and later; -1 = not reported
             int8_t sounding_step = -1;          // 0-15: the step that sounds, after direction is applied
+            // reported by patch v9 and later; -1 = not reported
+            int8_t rotation = -1;               // 0..length-1: how far the pattern is rotated right from home
+            int8_t window_start = -1;           // 0-15: playback runs from here for the pattern length, wrapping past 16
 
             bool is_playing() { return this->transport_playing > 0; }
 
@@ -508,6 +516,84 @@ class DeviceBehaviour_Beatstep : virtual public DeviceBehaviourUSBBase, virtual 
                 return true;
             }
 
+            bool supports_rotate() {
+                return this->is_patched_firmware()
+                    && this->patch_version >= BEATSTEP_PATCH_VERSION_ROTATE;
+            }
+
+            // the pattern length as the BeatStep last reported it, or 16 if not reported yet
+            int8_t get_reported_length() {
+                const int8_t length = this->seq_param[BEATSTEP_PATTERN_LENGTH];
+                if (length < BEATSTEP_PATTERN_LENGTH_MINIMUM || length > BEATSTEP_PATTERN_LENGTH_MAXIMUM)
+                    return BEATSTEP_NUM_STEPS;
+
+                return length;
+            }
+
+            // rotation and window start; 0 until the BeatStep reports them (or without patch v9)
+            int8_t get_rotation() {
+                if (this->rotation < 0) return 0;
+
+                return this->rotation;
+            }
+            int8_t get_window_start() {
+                if (this->window_start < 0) return 0;
+
+                return this->window_start;
+            }
+
+            // rotate the pattern so it sits 'steps' to the right of home (0 = home). the BeatStep wraps it to the
+            // pattern length. it moves the stored steps inside the window; the playback position doesn't move.
+            // the changed steps are reported back. needs patch v9.
+            bool set_rotation(uint8_t steps) {
+                if (!this->supports_rotate()) return false;
+
+                steps &= 0x7F;
+                this->send_ctrl_cc(BEATSTEP_CC_ROTATION, steps);
+                // the BeatStep doesn't echo a value the host set
+                this->rotation = steps % this->get_reported_length();
+                this->state_changes++;
+                return true;
+            }
+
+            // rotate by 'steps' from where it is now: positive = right, negative = left. needs patch v9.
+            // the BeatStep reports the new rotation itself.
+            bool rotate_by(int8_t steps) {
+                if (!this->supports_rotate()) return false;
+                if (steps == 0) return true;
+
+                if (steps > BEATSTEP_ROTATE_BY_MAXIMUM)
+                    steps = BEATSTEP_ROTATE_BY_MAXIMUM;
+                if (steps < -BEATSTEP_ROTATE_BY_MAXIMUM)
+                    steps = -BEATSTEP_ROTATE_BY_MAXIMUM;
+
+                uint8_t value = steps;
+                if (steps < 0)
+                    value = 128 + steps;
+                this->send_ctrl_cc(BEATSTEP_CC_ROTATE_BY, value);
+                return true;
+            }
+
+            // play from step 'start' (0-15) for the pattern length, wrapping past 16. never restarts the pattern.
+            // moving the window makes the current pattern home (rotation 0). needs patch v9.
+            bool set_window_start(uint8_t start) {
+                if (!this->supports_rotate()) return false;
+
+                start %= BEATSTEP_NUM_STEPS;
+                this->send_ctrl_cc(BEATSTEP_CC_WINDOW_START, start);
+                // the BeatStep doesn't echo a value the host set
+                this->window_start = start;
+                this->rotation = 0;
+                this->state_changes++;
+                return true;
+            }
+
+            // true if 'step' (0-15) is inside the window that plays
+            bool is_step_in_window(uint8_t step) {
+                const uint8_t offset = (step + BEATSTEP_NUM_STEPS - this->get_window_start()) % BEATSTEP_NUM_STEPS;
+                return offset < this->get_reported_length();
+            }
+
             bool is_patched_firmware() { return this->link_state==LINK_SYNCED; }
             // includes the patch version the BeatStep answered with, so you can tell which build is flashed
             char link_status_text[24] = "";
@@ -536,6 +622,8 @@ class DeviceBehaviour_Beatstep : virtual public DeviceBehaviourUSBBase, virtual 
                 this->transport_playing = -1;
                 this->sync_external = -1;
                 this->sounding_step = -1;
+                this->rotation = -1;
+                this->window_start = -1;
                 this->link_state = LINK_PROBING;
                 this->probe_attempts = 0;
                 this->heartbeat_misses = 0;
@@ -634,6 +722,11 @@ class DeviceBehaviour_Beatstep : virtual public DeviceBehaviourUSBBase, virtual 
                 } else if (number==BEATSTEP_CC_SOUNDING) {
                     // sent after every playhead report while playing, so it's kept while stopped too
                     this->sounding_step = value;
+                } else if (number==BEATSTEP_CC_ROTATION) {
+                    // resets to 0 on memory recall, length change and window move
+                    this->rotation = value;
+                } else if (number==BEATSTEP_CC_WINDOW_START) {
+                    this->window_start = value;
                 } else {
                     return false;
                 }
@@ -707,9 +800,11 @@ class DeviceBehaviour_Beatstep : virtual public DeviceBehaviourUSBBase, virtual 
             }
 
             // serial console: 'beatstep' shows what the firmware has reported, 'beatstep resync' redoes the handshake,
-            // 'beatstep jump <step>' moves the playhead. called from debug_console.h; the code is in behaviour_beatstep.cpp
+            // 'beatstep jump <step>' moves the playhead, 'beatstep rotate <n>' and 'beatstep window <step>' rotate and
+            // window the pattern. called from debug_console.h; the code is in behaviour_beatstep.cpp
             void print_console_help();
             bool execute_console_command(const char *subcommand, const char *arguments);
+            void print_rotate_not_sent();
 
             virtual void setup_saveable_settings() override {
                 DeviceBehaviourUltimateBase::setup_saveable_settings();

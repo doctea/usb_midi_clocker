@@ -63,20 +63,21 @@ class BeatstepPatternDisplay : public MenuItem {
 			// leave the octave off if the full name wouldn't fit under its step
 			const bool show_octave = (NOTE_NAME_CHARACTERS * tft->currentCharacterWidth()) <= cell_width;
 
-			int8_t length = beatstep->seq_param[BEATSTEP_PATTERN_LENGTH];
-			if (length < BEATSTEP_PATTERN_LENGTH_MINIMUM)
-				length = BEATSTEP_NUM_STEPS;	// not reported yet
-
 			// both are -1 when stopped, or with firmware before patch v6
 			const int8_t playhead = beatstep->get_playhead();
 			const int8_t playing_step = beatstep->get_playing_step();
 
+			// the playhead counts time from the window start (patch v9; 0 before), so draw it from there
+			int8_t playhead_cell = -1;
+			if (playhead >= 0)
+				playhead_cell = (playhead + beatstep->get_window_start()) % BEATSTEP_NUM_STEPS;
+
 			for (uint8_t step = 0; step < BEATSTEP_NUM_STEPS; step++) {
 				const int x = pos.x + (step * cell_width);
 				const bool step_is_on = beatstep->get_step_on(step) > 0;
-				const bool in_pattern = step < length;
+				const bool in_pattern = beatstep->is_step_in_window(step);
 
-				// steps past the pattern length are shown dimmed
+				// steps outside the window (the pattern length, from the window start) are shown dimmed
 				uint16_t outline_colour = GREY;
 				uint16_t fill_colour = BLACK;
 				uint16_t note_colour = GREY;
@@ -104,7 +105,7 @@ class BeatstepPatternDisplay : public MenuItem {
 				// the sounding step; in the other directions it isn't. with patch v8 the sounding step is
 				// reported and lit above; before v8 only the bar is shown in the other directions
 				uint16_t cursor_colour = BLACK;
-				if (step == playhead)
+				if (step == playhead_cell)
 					cursor_colour = C_WHITE;
 				tft->fillRect(x, cursor_y, cell_width - CELL_GAP, CURSOR_HEIGHT, cursor_colour);
 
