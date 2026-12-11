@@ -388,10 +388,18 @@ class MIDIOutputWrapper_Behaviour : public MIDIOutputWrapper {
             if (this->debug) Serial_printf("MIDIOutputWrapper_Behaviour\t%s\t#actual_sendNoteOn(pitch=%i,\tvelocity=%i,\tchannel=%i)\n", output->get_label(), pitch, velocity, channel);
             // The matrix has already applied and tracked connection quantisation.
             // Keep virtual behaviour handling, but mark this as a routed delivery.
+			MIDINoteTraceScope scope(
+				output->routed_note_trace_context,
+				note_trace_context
+			);
             output->sendRoutedNoteOn(pitch, velocity, channel);
         }
 
         virtual void actual_sendNoteOff(int8_t pitch, int8_t velocity, int8_t channel) override {  
+			MIDINoteTraceScope scope(
+				output->routed_note_trace_context,
+				note_trace_context
+			);
             output->sendRoutedNoteOff(pitch, velocity, channel);
         }
 

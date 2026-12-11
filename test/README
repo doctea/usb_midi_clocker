@@ -12,6 +12,17 @@ More information about PlatformIO Unit Testing:
 
 Standalone USB MIDI host regressions
 
+Connection popup recorder (a host C++ compiler only, no firmware):
+
+    g++ -std=c++11 -Wall -Wextra -Werror -I include test/native/midi_connection_monitor_test.cpp -o midi_connection_monitor_test
+    ./midi_connection_monitor_test
+
+This compiles the real display-free monitor. It checks exact route filtering,
+32-event overflow, held snapshots including all 128 pitches, freeze/clear/close,
+route changes, independent serial tracing, nested dispatch scopes and target
+outcome metadata. It does not exercise the behaviour range/tuning implementation,
+screen layout or physical MIDI delivery.
+
 Connection store and settings (g++ only, no firmware):
 
     g++ -std=c++11 -Wall -Wextra -I include test/native/midi_connection_policy_test.cpp -o midi_connection_policy_test && ./midi_connection_policy_test

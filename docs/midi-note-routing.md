@@ -55,6 +55,42 @@ Queries and edits used by routing UIs live in `MIDIRoutingModel`
 
 The matrix popup and the per-owner routing panels both use it.
 
+### Connection popup: live note feedback
+
+The connection controls appear first, with the keyboard, held notes and
+**MIDI Output Debug** history below them for just this source -> target pair.
+A source-only popup has no note display. The screen only shows the newest
+history rows that fit.
+
+- Capture starts on opening the popup and stops on Back or leaving the page.
+- **History: live/frozen** holds the history, not playback or the live keyboard.
+- **Clear note history** clears only these rows, never held notes or serial tracing.
+- The recorder keeps 32 events. `lost` counts overwritten events.
+- Already-held notes appear immediately; they are not added as invented history.
+
+The keyboard and held notes show the connection pitch, before target processing.
+The history shows pitches, channels, velocity and quantisation mode
+(`iScale`/`iChord` mean inherited):
+
+- `On`/`Off` are paired connection events; `HandOn`/`HandOff` are handoffs to
+  the target. A handoff alone does not establish the target's final output.
+- `B+`/`B-` show the base behaviour's observed Note On/Off, with
+  input -> connection pitch -> base output pitch. `R` means the range changed
+  it; `T` means tuning changed it. `X` means custom target code changed the
+  pitch before passing it to the base behaviour.
+- `D:R` and `D:T` mean the base behaviour dropped a note at the range or
+  tuning stage. Negative output pitches indicate an invalid result.
+- Paused or muted notes, unmatched offs, full ledgers and cleanup also appear.
+
+Custom behaviours may do more processing or not use the base path at all.
+These observations do not prove physical MIDI delivery or audible sound.
+
+To try it: open a playing connection, try Freeze/Clear, pause and Back. Feed a
+second source to the same target and check that its notes do not appear here.
+Try scale/chord quantisation, note limits and tuning, including a dropped note.
+Try two inputs mapping to one pitch: the keyboard should keep it lit until both
+release. Check the console trace remains independent.
+
 ### Routing panels
 
 Every behaviour that owns a matrix source or target shows a **MIDI routing**

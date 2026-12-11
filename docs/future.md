@@ -38,3 +38,12 @@ We should definitely look into whether we can make the device knob popup display
 - Step controls (eg Turing Machine) should have a detent around where the phrase length is, and maybe multiples of that too, to make it easier to lock in specific step positions accurately.
 
 - Knobs should provide visual feedback when they are at key positions, such as the start or end of their range, or at commonly used values, to help users quickly identify important settings without having to look closely at the exact value.
+
+
+# Project Management / scenes
+
+- Reset all settings to baseline when changing project/scene etc?  So that users start with a clean slate and avoid unintended carryover of settings from previous projects or scenes.  (Possibly make this optional or configurable to suit different user workflows)
+- Queued project switching: make able to switch on phrases, so that the transition occurs seamlessly at the start of the next phrase rather than immediately, allowing for more precise timing and avoiding abrupt changes during playback.
+- Consider adding a visual indicator for queued project switches, so that users can easily see which project will be activated next and plan their workflow accordingly.
+- Maybe do a blend/transition between the current project and the queued project, so that changes occur more smoothly rather than abruptly, enhancing the user experience during project switches.
+

@@ -5,6 +5,8 @@
 #include "midi/midi_out_wrapper.h"
 #include "midi/midi_mapper_matrix_manager.h"
 #include "midi/midi_routing_model.h"
+#include "mymenu/menu_midioutputwrapper.h"
+#include "mymenu/menuitems_notedisplay.h"
 
 #include "menuitems.h"
 
@@ -66,6 +68,8 @@ class MidiMatrixSelectorControl : /*virtual*/ public SelectorControl<int> {
         RESUME_ALL_TO_TARGET,
         DISCONNECT_OTHER_SOURCES_TO_TARGET,
         DISCONNECT_OTHER_TARGETS_FROM_SOURCE,
+		HISTORY_FREEZE,
+		HISTORY_CLEAR,
         _COUNT
     };
 
@@ -87,6 +91,35 @@ class MidiMatrixSelectorControl : /*virtual*/ public SelectorControl<int> {
     Mode context_return_mode = Mode::TARGET_SELECT;  // which list the context panel was opened from
 
     char ctx_scratch[40];
+	MIDIConnectionMonitor connection_monitor;
+	MIDIConnectionMonitor::HistorySnapshot history_status;
+	MIDIConnectionNoteState::entry_t connection_held[MIDI_CONNECTION_NOTE_CAPACITY];
+	NoteTracker connection_notes;
+	NoteDisplay connection_note_display;
+	#ifdef ENABLE_SCALES
+		quantise_mode_t connection_quantise_mode = QUANTISE_MODE_NONE;
+		NoteHarmonyDisplay connection_keyboard;
+	#endif
+	MIDIOutputWrapperDebugMenuItem connection_debug_display;
+
+	void start_connection_monitor() {
+		if (
+			sel_source < 0
+			|| sel_target < 0
+			|| sel_source >= midi_matrix_manager->sources_count
+			|| sel_target >= midi_matrix_manager->targets_count
+		) {
+			return;
+		}
+		connection_monitor.open(sel_source, sel_target);
+		midi_matrix_manager->connection_monitor = &connection_monitor;
+	}
+
+	void stop_connection_monitor() {
+		connection_monitor.close();
+		if (midi_matrix_manager->connection_monitor == &connection_monitor)
+			midi_matrix_manager->connection_monitor = nullptr;
+	}
 
     int wrap_index(int idx, int count) const {
         if (count <= 0) return 0;
@@ -122,6 +155,9 @@ class MidiMatrixSelectorControl : /*virtual*/ public SelectorControl<int> {
             case PopupRow::DISCONNECT_OTHER_TARGETS_FROM_SOURCE:
                 // with no target selected, every connection from the source is "other"
                 return sel_source >= 0 && midi_matrix_manager->connected_to_source_count(sel_source) > (sel_target >= 0 ? 1 : 0);
+			case PopupRow::HISTORY_FREEZE:
+			case PopupRow::HISTORY_CLEAR:
+				return sel_source >= 0 && sel_target >= 0;
             default:
                 return false;
         }
@@ -174,6 +210,11 @@ class MidiMatrixSelectorControl : /*virtual*/ public SelectorControl<int> {
                 return "Disconnect other sources->target";
             case PopupRow::DISCONNECT_OTHER_TARGETS_FROM_SOURCE:
                 return sel_target >= 0 ? "Disconnect other targets<-source" : "Disconnect all targets<-source";
+			case PopupRow::HISTORY_FREEZE:
+				connection_monitor.copy_history(history_status);
+				return history_status.frozen ? "History: frozen" : "History: live";
+			case PopupRow::HISTORY_CLEAR:
+				return "Clear note history";
             default:
                 return "";
         }
@@ -203,6 +244,7 @@ class MidiMatrixSelectorControl : /*virtual*/ public SelectorControl<int> {
         selected_context_index = 0;
         selected_value_index = 0;
         mode = Mode::CONTEXT_PANEL;
+		start_connection_monitor();
     }
 
     void toggle_connection_with_feedback(source_id_t source, target_id_t target) {
@@ -243,7 +285,27 @@ public:
     int actual_value_index = 0;
     int selected_source_index = -1;  // kept for display() compat; -1 = in source-select mode
 
-    MidiMatrixSelectorControl(const char *label) : SelectorControl(label, 0) {};
+	MidiMatrixSelectorControl(const char *label)
+		: SelectorControl(label, 0),
+		connection_note_display("Connection notes", &connection_notes),
+		#ifdef ENABLE_SCALES
+			connection_keyboard(
+				"Harmony",
+				&conductor->global_scale_identity.scale_number,
+				&conductor->global_scale_identity.root_note,
+				&connection_notes,
+				&connection_quantise_mode
+			),
+		#endif
+		connection_debug_display("MIDI Output Debug", &connection_monitor) {
+		connection_note_display.text_size = 1;
+		connection_note_display.single_row = true;
+		IF_MENU_PERF_PARTIAL_UPDATES(set_redraw_policy(REDRAW_ALWAYS);)
+	}
+
+	void on_hidden() override {
+		stop_connection_monitor();
+	}
 
     virtual const char* get_label_for_index(int index) {
         if (selected_source_index==-1)    
@@ -354,6 +416,8 @@ public:
             switch (row) {
                 case PopupRow::CONNECT_TOGGLE:
                     toggle_connection_with_feedback(sel_source, sel_target);
+					if (routing().is_connected(sel_source, sel_target))
+						start_connection_monitor();
                     break;
                 case PopupRow::PAUSE_TOGGLE:
                     routing().toggle_pause(sel_source, sel_target);
@@ -365,9 +429,11 @@ public:
                     routing().cycle_quantise(sel_source, sel_target);
                     break;
                 case PopupRow::JUMP_SOURCE:
+					stop_connection_monitor();
                     menu->jump_to_page_with_return(routing().source_page(sel_source));
                     break;
                 case PopupRow::JUMP_TARGET:
+					stop_connection_monitor();
                     menu->jump_to_page_with_return(routing().target_page(sel_target));
                     break;
                 case PopupRow::PAUSE_ALL_FROM_SOURCE:
@@ -388,6 +454,13 @@ public:
                 case PopupRow::DISCONNECT_OTHER_TARGETS_FROM_SOURCE:
                     popup_disconnect_others_from_source();
                     break;
+				case PopupRow::HISTORY_FREEZE:
+					connection_monitor.copy_history(history_status);
+					connection_monitor.set_frozen(!history_status.frozen);
+					break;
+				case PopupRow::HISTORY_CLEAR:
+					connection_monitor.clear();
+					break;
                 default: break;
             }
             return false;
@@ -413,6 +486,7 @@ public:
 
     virtual bool button_back() override {
         if (mode == Mode::CONTEXT_PANEL) {
+			stop_connection_monitor();
             if (context_return_mode == Mode::SOURCE_SELECT) {
                 mode = Mode::SOURCE_SELECT;
                 sel_source = -1;
@@ -457,6 +531,12 @@ public:
     }
 
     void display_context_panel(Coord pos) {
+		if (
+			sel_target >= 0
+			&& midi_matrix_manager->connection_monitor != &connection_monitor
+		) {
+			start_connection_monitor();
+		}
         tft->setTextSize(1);
         tft->setTextColor(C_WHITE, BLACK);
         const char *src_lbl = midi_matrix_manager->get_label_for_source_id(sel_source);
@@ -465,7 +545,23 @@ public:
         tft->setTextColor(this->get_colour_for_target_id(sel_target), BLACK);
         tft->printf("-> %.17s\n", tgt_lbl);
         tft->setTextColor(C_WHITE, BLACK);
-        tft->printf("-----\n");
+		const auto *policy = midi_matrix_manager->get_connection_policy(
+			sel_source,
+			sel_target
+		);
+		if (sel_target >= 0) {
+			if (policy == nullptr) {
+				tft->println("Disconnected");
+			} else if (policy->paused) {
+				tft->println("Paused");
+			} else if (midi_matrix_manager->is_silenced(sel_source, sel_target)) {
+				tft->println("Muted");
+			} else {
+				tft->println("Live");
+			}
+		} else {
+			tft->println("-----");
+		}
         selected_context_index = wrap_index(selected_value_index, get_num_available());
 
         for (int i = 0; i < get_num_available(); i++) {
@@ -478,10 +574,66 @@ public:
         colours(false, C_WHITE, BLACK);
         tft->setTextColor(tft->halfbright_565(C_WHITE), BLACK);
         tft->println("[turn]=scroll  [sel]=act/cycle  [back]=close");
+		if (sel_target < 0)
+			return;
+		const int row_height = tft->getRowHeight();
+
+		bool held_pitches[MIDI_NUM_NOTES] = {};
+		const auto held = connection_monitor.copy_held(
+			midi_matrix_manager->active_connection_notes,
+			connection_held,
+			MIDI_CONNECTION_NOTE_CAPACITY
+		);
+		for (uint16_t index = 0; index < held.count; ++index) {
+			const auto &entry = connection_held[index];
+			if (entry.emitted && is_valid_note(entry.output_pitch))
+				held_pitches[entry.output_pitch] = true;
+		}
+		for (int pitch = 0; pitch < MIDI_NUM_NOTES; ++pitch) {
+			const bool was_held = connection_notes.is_note_held(pitch);
+			if (was_held && !held_pitches[pitch]) {
+				connection_notes.held_note_off(pitch);
+			} else if (!was_held && held_pitches[pitch]) {
+				connection_notes.held_note_on(pitch, pitch);
+			}
+		}
+
+		pos.y = tft->getCursorY();
+		connection_note_display.tft = tft;
+		connection_debug_display.tft = tft;
+		#ifdef ENABLE_SCALES
+			connection_keyboard.tft = tft;
+			connection_quantise_mode = QUANTISE_MODE_NONE;
+			if (policy != nullptr) {
+				if (
+					policy->quantise_mode == MIDIConnectionQuantiseMode::FORCE_SCALE
+				) {
+					connection_quantise_mode = QUANTISE_MODE_SCALE;
+				} else if (
+					policy->quantise_mode == MIDIConnectionQuantiseMode::FORCE_CHORD
+				) {
+					connection_quantise_mode = QUANTISE_MODE_CHORD;
+				} else if (
+					policy->quantise_mode == MIDIConnectionQuantiseMode::INHERIT_BEHAVIOUR
+				) {
+					connection_quantise_mode = conductor->get_global_quantise_mode();
+				}
+			}
+			if (pos.y + row_height + 36 <= tft->height())
+				pos.y = connection_keyboard.display(pos, false, false);
+		#endif
+		if (pos.y + row_height * 2 <= tft->height())
+			pos.y = connection_note_display.display(pos, false, false);
+		connection_debug_display.display_connection_history(pos);
     }
 
     // classic fixed display version
     virtual int display(Coord pos, bool selected, bool opened) override {
+		if (
+			!opened
+			&& midi_matrix_manager->connection_monitor == &connection_monitor
+		)
+			stop_connection_monitor();
         pos.y = header(label, pos, selected, opened);
         num_values = this->get_num_available();
         tft->setTextSize(1);

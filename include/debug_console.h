@@ -9,6 +9,7 @@
 #include "project.h"
 #include "storage.h"
 #include "midi/midi_note_debug_console.h"
+#include "behaviours/behaviour_beatstep.h"
 #include "apc40_debug_console.h"
 #include "session/session_console.h"
 #include "session/session_scenes_console.h"
@@ -111,6 +112,14 @@ bool execute_command(const char *command_line) {
     if (strcmp(command, "notes") == 0) {
         execute_midi_note_debug_command(midi_matrix_manager, arg1, arg2);
         return true;
+#if defined(ENABLE_BEATSTEP) && defined(ENABLE_BEATSTEP_SYSEX)
+    } else if (strcmp(command, "beatstep") == 0) {
+        return behaviour_beatstep->execute_console_command(arg1, arg2);
+    #ifdef ENABLE_BEATSTEP_2
+    } else if (strcmp(command, "beatstep2") == 0) {
+        return behaviour_beatstep_2->execute_console_command(arg1, arg2);
+    #endif
+#endif
 #ifdef ENABLE_APC40_PROBE
     } else if (strcmp(command, "apc") == 0) {
         return apc40_probe::execute(arg1, arg2);
@@ -841,6 +850,9 @@ bool execute_command(const char *command_line) {
         Serial_println("    playnote <behaviour_label> <note_number> - Send a Note On message for the given note number to the behaviour with the given label");
         Serial_println("    stopnote <behaviour_label> <note_number> - Send a Note Off message for the given note number to the behaviour with the given label");
         Serial_println("    setdebugbehaviour <behaviour_label> <on|off> - Enable or disable debug output for the behaviour with the given label");
+#if defined(ENABLE_BEATSTEP) && defined(ENABLE_BEATSTEP_SYSEX)
+        behaviour_beatstep->print_console_help();
+#endif
 #ifdef ENABLE_APC40_PROBE
         Serial_println("    apc help - APC40 hardware probe commands (LEDs, rings, clock)");
 #endif

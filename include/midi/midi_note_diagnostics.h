@@ -13,7 +13,8 @@ enum class MIDINoteTraceKind : uint8_t {
     SOURCE_ON, SOURCE_OFF, PAIRED_ON, PAIRED_OFF, UNMATCHED_OFF, LEDGER_FULL,
     PAUSED_ON, PAUSED_OFF, MIGRATE, TARGET_MIGRATE, MIGRATE_RESULT, HELD,
     DISPATCH_ON, DISPATCH_OFF, SEND_ON, SEND_OFF, SUPPRESSED_OFF, REFCOUNT_LIMIT,
-    POLICY, CONNECT, DISCONNECT, RESET, PAUSE_RELEASE, CLEANUP, PANIC_DISCARD, PANIC_CHANNEL
+    POLICY, CONNECT, DISCONNECT, RESET, PAUSE_RELEASE, CLEANUP, PANIC_DISCARD, PANIC_CHANNEL,
+    TARGET_ON, TARGET_OFF, TARGET_RANGE_DROP, TARGET_TUNING_DROP
 };
 
 inline const char *midi_note_trace_kind_name(MIDINoteTraceKind kind) {
@@ -32,6 +33,8 @@ inline const char *midi_note_trace_kind_name(MIDINoteTraceKind kind) {
         MIDI_TRACE_NAME(DISCONNECT); MIDI_TRACE_NAME(RESET);
         MIDI_TRACE_NAME(PAUSE_RELEASE); MIDI_TRACE_NAME(CLEANUP);
         MIDI_TRACE_NAME(PANIC_DISCARD); MIDI_TRACE_NAME(PANIC_CHANNEL);
+        MIDI_TRACE_NAME(TARGET_ON); MIDI_TRACE_NAME(TARGET_OFF);
+        MIDI_TRACE_NAME(TARGET_RANGE_DROP); MIDI_TRACE_NAME(TARGET_TUNING_DROP);
 #undef MIDI_TRACE_NAME
     }
     return "UNKNOWN";
@@ -42,6 +45,7 @@ struct MIDINoteTraceEvent {
     uint32_t started_ms = 0;
     int8_t source = -1, target = -1;
     int8_t input_pitch = -1, output_pitch = -1;
+    int8_t target_input_pitch = -1, range_pitch = -1, target_pitch = -1;
     uint8_t input_channel = 0, output_channel = 0, velocity = 0;
     MIDINoteTraceKind kind = MIDINoteTraceKind::SOURCE_ON;
     int8_t refcount = -1;
@@ -98,9 +102,23 @@ private:
     uint16_t next = 0, used = 0;
 };
 
+class MIDINoteEventObserver {
+public:
+	virtual ~MIDINoteEventObserver() = default;
+	virtual bool accepts(int source, int target) const = 0;
+	virtual void record(const MIDINoteTraceEvent &event) = 0;
+};
+
 struct MIDINoteTraceContext {
     MIDINoteTrace *trace;
     MIDINoteTraceEvent event;
+	MIDINoteEventObserver *observer;
+
+	MIDINoteTraceContext(
+		MIDINoteTrace *trace,
+		const MIDINoteTraceEvent &event,
+		MIDINoteEventObserver *observer = nullptr
+	) : trace(trace), event(event), observer(observer) {}
 
     void record(MIDINoteTraceKind kind, uint8_t pitch, uint8_t channel, int8_t refcount, uint32_t now_ms) {
         event.time_ms = now_ms;
@@ -108,8 +126,32 @@ struct MIDINoteTraceContext {
         event.output_pitch = pitch;
         event.output_channel = channel;
         event.refcount = refcount;
-        trace->record(event);
+		if (trace != nullptr)
+			trace->record(event);
+		if (observer != nullptr)
+			observer->record(event);
     }
+
+	void record_target(
+		MIDINoteTraceKind kind,
+		int8_t target_input_pitch,
+		int8_t range_pitch,
+		int8_t target_pitch,
+		uint8_t channel,
+		uint32_t now_ms
+	) {
+		if (observer == nullptr)
+			return;
+
+		MIDINoteTraceEvent outcome = event;
+		outcome.time_ms = now_ms;
+		outcome.kind = kind;
+		outcome.target_input_pitch = target_input_pitch;
+		outcome.range_pitch = range_pitch;
+		outcome.target_pitch = target_pitch;
+		outcome.output_channel = channel;
+		observer->record(outcome);
+	}
 };
 
 class MIDINoteTraceScope {

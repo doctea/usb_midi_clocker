@@ -9,6 +9,7 @@
 #include "LinkedList.h"
 
 #include "midi/midi_mapper_matrix_types.h"
+#include "midi/midi_note_diagnostics.h"
 
 #include "notetracker.h"
 #include "Drums.h"
@@ -330,6 +331,7 @@ class DeviceBehaviourUltimateBase :
     // This is call-stack state, not held-note state: it is nonzero only while a
     // matrix wrapper is synchronously delivering a note through virtual methods.
     uint8_t routed_note_dispatch_depth = 0;
+	MIDINoteTraceContext *routed_note_trace_context = nullptr;
 
     class RoutedNoteDispatchScope {
         DeviceBehaviourUltimateBase &behaviour;
@@ -395,9 +397,33 @@ class DeviceBehaviourUltimateBase :
         // behaviour NoteTracker path below.
         if (is_processing_routed_note()) {
             int8_t output_note = apply_note_limits(note, this->getLowestNoteMode(), this->getHighestNoteMode(), get_effective_lowest_note(), get_effective_highest_note());
-            if (!is_valid_note(output_note))
+			if (!is_valid_note(output_note)) {
+				if (routed_note_trace_context != nullptr)
+					routed_note_trace_context->record_target(
+						MIDINoteTraceKind::TARGET_RANGE_DROP,
+						note,
+						output_note,
+						-1,
+						channel,
+						millis()
+					);
                 return;
+			}
+			const int8_t range_pitch = output_note;
             output_note += this->TUNING_OFFSET;
+			if (routed_note_trace_context != nullptr) {
+				auto kind = MIDINoteTraceKind::TARGET_TUNING_DROP;
+				if (is_valid_note(output_note))
+					kind = MIDINoteTraceKind::TARGET_OFF;
+				routed_note_trace_context->record_target(
+					kind,
+					note,
+					range_pitch,
+					output_note,
+					channel,
+					millis()
+				);
+			}
             if (is_valid_note(output_note))
                 this->actualSendNoteOff(output_note, velocity, channel);
             return;

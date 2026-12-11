@@ -894,7 +894,58 @@ static void routing_lists_tests() {
     assert(port_with_routes.count() > 2 && port_with_routes.entry(0).kind == E::LINK && port_with_routes.entry(2).kind == E::SECTION);
 }
 
+static void connection_monitor_routing_tests() {
+	Fixture matrix;
+	matrix.connect(0, 0);
+	matrix.connect(1, 0);
+	MIDIConnectionMonitor monitor;
+	MIDIConnectionMonitor::HistorySnapshot history;
+	monitor.open(0, 0);
+	matrix.connection_monitor = &monitor;
+	assert(matrix.enable_note_trace(1, 0));
+	matrix.processNoteOn(0, 60, 100, 1);
+	monitor.copy_history(history);
+	assert(history.count == 2);
+	assert(history.events[0].kind == MIDINoteTraceKind::PAIRED_ON);
+	assert(history.events[1].kind == MIDINoteTraceKind::SEND_ON);
+	assert(matrix.note_trace->count() == 0);
+	matrix.processNoteOn(1, 62, 90, 2);
+	monitor.copy_history(history);
+	assert(history.count == 2 && matrix.note_trace->count() > 0);
+	const auto serial_count = matrix.note_trace->count();
+	monitor.set_frozen(true);
+	matrix.processNoteOff(0, 60, 0, 1);
+	monitor.copy_history(history);
+	assert(history.count == 2 && matrix.outputs[0].events.back().type == 'F');
+	monitor.clear();
+	assert(matrix.note_trace->count() == serial_count);
+	assert(matrix.active_connection_notes.count() == 1);
+	monitor.set_frozen(false);
+	matrix.note_trace->enabled = false;
+	matrix.processNoteOn(0, 64, 100, 1);
+	monitor.copy_history(history);
+	assert(history.count == 2 && matrix.note_trace->count() == serial_count);
+	matrix.set_paused(0, 0, true);
+	monitor.copy_history(history);
+	bool released = false;
+	for (uint16_t index = 0; index < history.count; ++index)
+		released = released || history.events[index].kind == MIDINoteTraceKind::PAUSE_RELEASE;
+	assert(released && matrix.active_connection_notes.count() == 1);
+	matrix.connection_monitor = nullptr;
+}
+
 int main(int argc, char **argv) {
+	if (argc == 2 && strcmp(argv[1], "--connection-monitor") == 0) {
+		connection_monitor_routing_tests();
+		popup_tests();
+		diagnostic_ring_tests();
+		diagnostic_routing_tests();
+		diagnostic_console_tests();
+		diagnostic_target_and_overflow_tests();
+		diagnostic_collapsed_pitch_tests();
+		std::cout << "Connection popup monitor and MIDI diagnostic regressions passed\n";
+		return 0;
+	}
     if (argc == 2 && strcmp(argv[1], "--persistence-only") == 0) {
         persistence_tests();
         std::cout << "MIDI routing persistence and Changeset binding tests passed\n";
@@ -913,6 +964,7 @@ int main(int argc, char **argv) {
     diagnostic_console_tests();
     diagnostic_target_and_overflow_tests();
     diagnostic_collapsed_pitch_tests();
+	connection_monitor_routing_tests();
     std::cout << "MIDI connection tests passed: sparse capacity/order, pause/refcounts, activity, policy migration, save/load, popup\n";
     std::cout << "MIDI routing model tests passed: listings, summaries, bulk pause, policy cycling, candidates, popup bulk actions\n";
     std::cout << "MIDI routing panel list tests passed: owner layout, badges/held/activity, compact summaries, route editor, picker, section pause, shared buffer\n";

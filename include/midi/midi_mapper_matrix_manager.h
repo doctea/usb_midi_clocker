@@ -29,6 +29,7 @@
 #include "midi/midi_connection_note_state.h"
 #include "midi/midi_connection_store.h"
 #include "midi/midi_note_diagnostics.h"
+#include "midi/midi_connection_monitor.h"
 
 #include "scales.h"
 
@@ -147,6 +148,7 @@ class MIDIMatrixManager : public SHDynamic<0, 8> {
     DeviceBehaviourUltimateBase *target_transform_behaviour = nullptr;
     uint8_t target_transform_change_depth = 0;
     std::unique_ptr<MIDINoteTrace> note_trace;
+	MIDIConnectionMonitor *connection_monitor = nullptr;
 
     bool enable_note_trace(int source = -1, int target = -1) {
         if (source < -1 || source >= sources_count || target < -1 || target >= targets_count) {
@@ -191,9 +193,29 @@ class MIDIMatrixManager : public SHDynamic<0, 8> {
     void trace_note(MIDINoteTraceKind kind, int source, int target,
             int8_t input_pitch = -1, uint8_t input_channel = 0, int8_t output_pitch = -1,
             uint8_t output_channel = 0, uint8_t velocity = 0, bool emitted = false, uint32_t started_ms = 0) {
-        if (note_trace && note_trace->accepts(source, target))
-            note_trace->record(make_note_trace_event(kind, source, target, input_pitch, input_channel,
-                output_pitch, output_channel, velocity, emitted, started_ms));
+		const bool serial_recording = note_trace
+			&& note_trace->accepts(source, target);
+		const bool monitor_recording = connection_monitor != nullptr
+			&& connection_monitor->accepts(source, target);
+		if (!serial_recording && !monitor_recording)
+			return;
+
+		const auto event = make_note_trace_event(
+			kind,
+			source,
+			target,
+			input_pitch,
+			input_channel,
+			output_pitch,
+			output_channel,
+			velocity,
+			emitted,
+			started_ms
+		);
+		if (serial_recording)
+			note_trace->record(event);
+		if (monitor_recording)
+			connection_monitor->record(event);
     }
 
     void trace_note(MIDINoteTraceKind kind, const MIDIConnectionNoteState::entry_t &entry) {
@@ -204,13 +226,24 @@ class MIDIMatrixManager : public SHDynamic<0, 8> {
     void dispatch_connection_note(const MIDIConnectionNoteState::entry_t &entry,
             const routed_note_output_t &output, uint8_t velocity, bool on, bool resolved = false) {
         MIDIOutputWrapper *wrapper = targets[entry.target_id].wrapper;
-        const bool recording = note_trace && note_trace->accepts(entry.source_id, entry.target_id);
-        MIDINoteTraceContext context{note_trace.get(), MIDINoteTraceEvent{}};
+		const bool serial_recording = note_trace
+			&& note_trace->accepts(entry.source_id, entry.target_id);
+		const bool monitor_recording = connection_monitor != nullptr
+			&& connection_monitor->accepts(entry.source_id, entry.target_id);
+		const bool recording = serial_recording || monitor_recording;
+		MIDINoteTraceContext context{
+			note_trace.get(),
+			MIDINoteTraceEvent{},
+			connection_monitor
+		};
         if (recording) {
             context.event = make_note_trace_event(on ? MIDINoteTraceKind::DISPATCH_ON : MIDINoteTraceKind::DISPATCH_OFF,
                 entry.source_id, entry.target_id, entry.input_pitch, entry.input_channel,
                 output.pitch, output.channel, velocity, output.emitted, entry.started_ms);
-            note_trace->record(context.event);
+			if (serial_recording)
+				note_trace->record(context.event);
+			if (monitor_recording)
+				connection_monitor->record(context.event);
         }
         MIDINoteTraceScope scope(wrapper->note_trace_context, recording ? &context : nullptr);
         if (resolved) {

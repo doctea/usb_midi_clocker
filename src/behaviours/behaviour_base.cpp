@@ -108,7 +108,18 @@ void DeviceBehaviourUltimateBase::sendNoteOn(uint8_t note, uint8_t velocity, uin
 
     // quantised_note = this->recalculate_pitch(quantised_note);
     quantised_note = apply_note_limits(quantised_note, this->getLowestNoteMode(), this->getHighestNoteMode(), get_effective_lowest_note(), get_effective_highest_note());
-    if (!is_valid_note(quantised_note)) return;
+	if (!is_valid_note(quantised_note)) {
+		if (is_processing_routed_note() && routed_note_trace_context != nullptr)
+			routed_note_trace_context->record_target(
+				MIDINoteTraceKind::TARGET_RANGE_DROP,
+				note,
+				quantised_note,
+				-1,
+				channel,
+				millis()
+			);
+		return;
+	}
     this->current_transposed_note = quantised_note;
     this->current_channel = channel;
 
@@ -116,7 +127,21 @@ void DeviceBehaviourUltimateBase::sendNoteOn(uint8_t note, uint8_t velocity, uin
     if (!is_processing_routed_note())
         note_tracker_held_note_on(note, quantised_note, channel);
     
+	const int8_t range_pitch = quantised_note;
     quantised_note += this->TUNING_OFFSET;
+	if (is_processing_routed_note() && routed_note_trace_context != nullptr) {
+		auto kind = MIDINoteTraceKind::TARGET_TUNING_DROP;
+		if (is_valid_note(quantised_note))
+			kind = MIDINoteTraceKind::TARGET_ON;
+		routed_note_trace_context->record_target(
+			kind,
+			note,
+			range_pitch,
+			quantised_note,
+			channel,
+			millis()
+		);
+	}
     if (!is_valid_note(quantised_note)) return;
 
     this->actualSendNoteOn(quantised_note, velocity, channel);

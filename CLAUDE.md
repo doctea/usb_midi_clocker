@@ -24,7 +24,9 @@ Teensy 4.1 firmware: a clock, MIDI/USB hub and generative sequencer for Eurorack
 - **Separation:** controller code (APC40, APCMini…) only translates input into named actions and draws feedback. The rules live elsewhere. Menu, controllers and the serial console call the same functions. Heavy work runs in the main loop, never in USB or clock callbacks.
 - **Tests** are mainly for agents to check their assumptions. Prefer a few small C++ tests that run the real code. Don't write regex-extraction test harnesses. A passing host test is not proof that something works on the hardware, so don't report it as such.
 - **Docs for the user:** plain language, short sections, no walls of dense text. Design questions get a **You:** line for the user to answer.
-- **Serial console** (`include/debug_console.h`): the user values console commands for inspecting and debugging. Add new ones in their own header, like `midi/midi_note_debug_console.h`.
+- **Serial console** (`include/debug_console.h`): the user values console commands for inspecting and debugging.
+  - A command that belongs to one behaviour goes in that behaviour's own class and files, as methods called from `debug_console.h`. See `print_console_help()` and `execute_console_command()` in `behaviours/behaviour_beatstep.h`. Don't make separate console files for these.
+  - A command that isn't tied to one behaviour goes in its own header, like `midi/midi_note_debug_console.h`.
 - **Do not commit to repos yourself, unless explicitly asked to for a task or session**.  You may ask to do so, and tell me what changes you intend to commit and why, if we reach solid milestones, but do not actually perform the commit unless explicitly instructed.
 
 ### Keep checks proportionate.
