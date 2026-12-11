@@ -101,7 +101,8 @@ class BeatstepPatternDisplay : public MenuItem {
 				tft->drawRect(x, pos.y, cell_width - CELL_GAP, cell_height, outline_colour);
 
 				// the playhead bar: where the BeatStep is in the pattern, in time. playing forwards, that is
-				// the sounding step; in the other directions it isn't, so only the bar is shown
+				// the sounding step; in the other directions it isn't. with patch v8 the sounding step is
+				// reported and lit above; before v8 only the bar is shown in the other directions
 				uint16_t cursor_colour = BLACK;
 				if (step == playhead)
 					cursor_colour = C_WHITE;

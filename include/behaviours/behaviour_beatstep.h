@@ -41,6 +41,8 @@ Patched BeatStep firmware (1.2.0.3 + "cc16" patch) control protocol, all on MIDI
         the same CC numbers, reporting current values (step on/off as 0/127)
         (v6) CC 65 playhead 0-15 while playing, CC 66 loaded memory 1-16,
              CC 67 transport (127 playing / 0 stopped), CC 68 sync (127 external / 0 internal)
+        (v8) CC 69 the step that sounds, 0-15, after direction is applied; sent straight
+             after every CC 65, even when the same step sounds again
 With stock firmware nothing answers CC 117, and settings are sent as SysEx with nothing read back.
 See docs/BEATSTEP_PATCHED_FIRMWARE.md.
 */
@@ -52,12 +54,14 @@ See docs/BEATSTEP_PATCHED_FIRMWARE.md.
 #define BEATSTEP_CC_MEMORY          66
 #define BEATSTEP_CC_TRANSPORT       67
 #define BEATSTEP_CC_SYNC            68
+#define BEATSTEP_CC_SOUNDING        69
 #define BEATSTEP_CC_VERSION         117
 #define BEATSTEP_CC_NOTIFY          118
 #define BEATSTEP_CC_DUMP            119
 #define BEATSTEP_NUM_SEQ_PARAMS     13
 #define BEATSTEP_NUM_STEPS          16
 #define BEATSTEP_PATCH_VERSION_PLAYHEAD 6   // first patch version with CC 65-68
+#define BEATSTEP_PATCH_VERSION_SOUNDING 8   // first patch version with CC 69
 
 #define BEATSTEP_PROBE_DELAY_MS     250     // after USB connect, before the first probe
 #define BEATSTEP_PROBE_INTERVAL_MS  150
@@ -467,6 +471,8 @@ class DeviceBehaviour_Beatstep : virtual public DeviceBehaviourUSBBase, virtual 
             int8_t loaded_memory = -1;          // 1-16: the memory last recalled or stored
             int8_t transport_playing = -1;      // 1 playing, 0 stopped
             int8_t sync_external = -1;          // 1 external clock, 0 the BeatStep's own
+            // reported by patch v8 and later; -1 = not reported
+            int8_t sounding_step = -1;          // 0-15: the step that sounds, after direction is applied
 
             bool is_playing() { return this->transport_playing > 0; }
 
@@ -476,10 +482,17 @@ class DeviceBehaviour_Beatstep : virtual public DeviceBehaviourUSBBase, virtual 
 
                 return this->playhead;
             }
-            // the step that is sounding, or -1 when that isn't known.
-            // only forward playback is known: in the other directions the firmware plays a different step
-            // from the one it counts, and how they relate hasn't been checked on the hardware.
+            // the step that is sounding, or -1 when stopped or not known.
+            // patch v8 and later report it (CC 69), in every direction.
+            // before v8 only forward playback is known: in the other directions the firmware plays a
+            // different step from the one it counts (reverse, alternating and random; see
+            // docs/BEATSTEP_PATCHED_FIRMWARE.md).
             int8_t get_playing_step() {
+                if (!this->is_playing()) return -1;
+
+                if (this->patch_version >= BEATSTEP_PATCH_VERSION_SOUNDING)
+                    return this->sounding_step;
+
                 if (this->seq_param[BEATSTEP_DIRECTION] != 0) return -1;
 
                 return this->get_playhead();
@@ -522,6 +535,7 @@ class DeviceBehaviour_Beatstep : virtual public DeviceBehaviourUSBBase, virtual 
                 this->loaded_memory = -1;
                 this->transport_playing = -1;
                 this->sync_external = -1;
+                this->sounding_step = -1;
                 this->link_state = LINK_PROBING;
                 this->probe_attempts = 0;
                 this->heartbeat_misses = 0;
@@ -617,6 +631,9 @@ class DeviceBehaviour_Beatstep : virtual public DeviceBehaviourUSBBase, virtual 
                     this->transport_playing = value ? 1 : 0;
                 } else if (number==BEATSTEP_CC_SYNC) {
                     this->sync_external = value ? 1 : 0;
+                } else if (number==BEATSTEP_CC_SOUNDING) {
+                    // sent after every playhead report while playing, so it's kept while stopped too
+                    this->sounding_step = value;
                 } else {
                     return false;
                 }

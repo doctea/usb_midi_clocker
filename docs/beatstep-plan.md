@@ -100,7 +100,7 @@ Where the code is:
 - **Title:** "Pattern: memory 5", with ", stopped" and ", internal clock" added when they apply.
 - **Console:** `beatstep` also prints memory, playing, clock source and playhead. `beatstep jump <step 1-16>` moves the playhead, for trying the firmware. Nothing else in Nexus6 moves it.
 
-**Why only forwards:** the firmware reports where it is *in time*, counting up from the start. Playing in reverse, alternating or random, it sounds a different step from the one it counts. I don't know how they relate, so in those directions only the bar is shown.
+**Why only forwards (before v8):** the firmware reports where it is *in time*, counting up from the start. Playing in reverse, alternating or random, it sounds a different step from the one it counts. With firmware v8 the BeatStep also reports the step that sounds (CC 69), and the white box follows it in every direction. With v6 and v7, only the bar is shown in those directions.
 
 **Things to check on the hardware (after flashing v6):**
 - The link row reads "Patched v6, synced".
@@ -151,10 +151,8 @@ Not planned. Here so they aren't lost.
 - Keep patterns in the project; a pattern library.
 - The BeatStep as a Session lane: clips, mute, and a knob page (its 8 settings fit one page exactly).
 - Swing, gate and transpose as modulation targets.
-- Light the sounding step in reverse, Alt and Random, once we know how the firmware counts them.
 - Use the v6 playhead jump: re-align the pattern to the bar without Stop/Start, or play steps out of order.
 - Fills (double-time or reversed for the last bar), pattern chains, step record, following the project's key.
 - A console command that asks for the bulk dump and compares it with the mirror.
 
-**Firmware wishes:** all four from the first list are in v6 (playhead report, playhead jump, loaded memory, running and sync state). One new one:
-1. Report the step that is *sounding*, not just the position in time, so reverse, Alt and Random can be shown.
+**Firmware wishes:** all four from the first list are in v6 (playhead report, playhead jump, loaded memory, running and sync state). The sounding step is in v8 (CC 69). More ideas are in the firmware repo's `docs/IDEAS.md`.

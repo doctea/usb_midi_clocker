@@ -94,6 +94,12 @@ length / step size / direction restarts the pattern (stock firmware behaviour).
   | 66 | loaded memory 1–16 (as last recalled/stored via panel, ch16 PC or SysEx `05`/`06`; 1 after power-up) |
   | 67 | transport: 127 playing, 0 stopped |
   | 68 | sync mode: 127 external, 0 internal |
+  | 69 | (v8) the step that sounds, 0–15, after direction is applied. Sent straight after every CC 65 while playing, even when the same step sounds again. Not sent until the first step has sounded. |
+
+  How direction relates the two (firmware `0x0800B5F8`): forward = playhead;
+  reverse = length − 1 − playhead; alternating = forward on even passes and
+  reverse on odd ones; random = the firmware's random generator modulo the
+  length. In alternating and random, CC 69 is the only reliable way to know.
 
   The playhead changes every step, so expect one CC per step while playing.
   Host-originated jumps *are* reported (as the new step), unlike other values.

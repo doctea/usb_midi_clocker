@@ -121,11 +121,12 @@ void beatstep_handle_control_change(uint8_t inChannel, uint8_t inNumber, uint8_t
 
         // patch v6 and later; -1 = not reported
         Serial_printf(
-            "  memory %i, playing %i, external clock %i, playhead %i (counted from 0; kept while stopped)\n",
+            "  memory %i, playing %i, external clock %i, playhead %i, sounding step %i (counted from 0; kept while stopped; sounding step needs v8)\n",
             this->loaded_memory,
             this->transport_playing,
             this->sync_external,
-            this->playhead
+            this->playhead,
+            this->sounding_step
         );
 
         Serial_println("  settings (raw values, -1 = not reported yet):");
