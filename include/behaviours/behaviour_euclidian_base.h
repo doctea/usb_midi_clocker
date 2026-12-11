@@ -96,6 +96,37 @@ public:
 	virtual LaneLock get_lane_lock() override { return lane_lock_get(this->sequencer); }
 	virtual void set_lane_lock(LaneLock lock) override { lane_lock_set(this->sequencer, lock); }
 
+	// Session clips: a clip holds the settings and the variation (the "Variation" setting below).
+	// The lane is unlocked while a clip is applied, so it's heard; then the clip's variation is
+	// replayed and the lock put back, keeping a locked or frozen lane on the clip's variation.
+	// An unlocked lane mutates on from it at the next phrase.
+	LaneLock lock_before_clip = LaneLock::Unlocked;
+	uint32_t variation_before_clip = 0;
+	bool clip_variation_pending = false;
+	uint32_t clip_variation = 0;
+
+	virtual void begin_clip_launch() override {
+		this->lock_before_clip = this->get_lane_lock();
+		this->variation_before_clip = this->sequencer->get_seed_phrase();
+		this->clip_variation_pending = false;
+		if (this->lock_before_clip != LaneLock::Unlocked)
+			this->set_lane_lock(LaneLock::Unlocked);
+	}
+
+	virtual void end_clip_launch() override {
+		uint32_t variation = this->variation_before_clip;
+		if (this->clip_variation_pending) {
+			variation = this->clip_variation;
+			this->sequencer->apply_variation(variation);
+		}
+		this->clip_variation_pending = false;
+		this->sequencer->do_deferred_recomputes();
+		if (this->lock_before_clip == LaneLock::Unlocked)
+			return;
+		this->set_lane_lock(this->lock_before_clip);
+		this->sequencer->set_locked_seed(variation);
+	}
+
 	#ifdef ENABLE_PARAMETERS
 		// Session device-knob pages: "Groups" first, then two patterns per page.
 		static constexpr uint8_t density_knob_count = 4;
@@ -195,6 +226,20 @@ public:
 		// the sequencer and output processor are children; sl_setup_all calls their setup_saveable_settings()
 		register_child(this->sequencer);
 		register_child(this->output_processor);
+		// the variation, for Session clips only: snapshot scope, so it isn't saved with projects
+		register_setting(
+			new LSaveableSetting<uint32_t>(
+				"Variation",
+				"Session clip",
+				nullptr,
+				[this](uint32_t variation) {
+					this->clip_variation = variation;
+					this->clip_variation_pending = true;
+				},
+				[this]() -> uint32_t { return this->sequencer->get_seed_phrase(); }
+			),
+			SL_SCOPE_SNAPSHOT
+		);
 	}
 
 	#ifdef ENABLE_PARAMETERS

@@ -125,10 +125,10 @@ inline void midi_routing_format_owner_summary(MIDIMatrixManager &matrix, const M
     }
 }
 
-// Edit one route: pause, channel, quantise, jump to the far end, disconnect.
+// Edit one route: pause, channel, quantise, follow solo, jump to the far end, disconnect.
 class MIDIRouteEditSource : public ActionListSource {
     public:
-        enum Row : uint8_t { STATUS = 0, PAUSE, CHANNEL, QUANTISE, JUMP, DISCONNECT, ROW_COUNT };
+        enum Row : uint8_t { STATUS = 0, PAUSE, CHANNEL, QUANTISE, SOLO, JUMP, DISCONNECT, ROW_COUNT };
 
         void open(MIDIMatrixManager *matrix, source_id_t source, target_id_t target, MIDIRouteDirection direction) {
             this->matrix = matrix;
@@ -161,10 +161,15 @@ class MIDIRouteEditSource : public ActionListSource {
                     if (!connected) {
                         snprintf(out, size, "Disconnected");
                     } else {
+                        const char *state = "Live";
+                        if (row.policy.paused)
+                            state = "Paused";
+                        else if (row.silenced)
+                            state = "Muted";        // by Session mute/solo
                         snprintf(
                             out, size, 
                             "%s%s - %u held", 
-                            row.policy.paused ? "Paused" : "Live",
+                            state,
                             midi_routing_text::recently_active(row) ? "*" : " ", 
                             (unsigned)row.held_notes
                         );
@@ -183,6 +188,9 @@ class MIDIRouteEditSource : public ActionListSource {
                     snprintf(out, size, "Quantise: %s",
                         connected ? MIDIRoutingModel::quantise_mode_label(row.policy.quantise_mode) : "-");
                     break;
+                case SOLO:
+                    snprintf(out, size, "Follow solo: %s", connected && row.policy.follow_solo ? "yes" : "no");
+                    break;
                 case JUMP:
                     snprintf(out, size, "Go to %s", far_label());
                     break;
@@ -199,6 +207,7 @@ class MIDIRouteEditSource : public ActionListSource {
                 case PAUSE:     model().toggle_pause(source, target); break;
                 case CHANNEL:   model().cycle_channel(source, target, 1); break;
                 case QUANTISE:  model().cycle_quantise(source, target, 1); break;
+                case SOLO:      model().toggle_follow_solo(source, target); break;
                 case JUMP:      midi_routing_ui_jump_to_page(far_page()); break;
                 case DISCONNECT:
                     if (model().disconnect(source, target)) {
@@ -221,7 +230,8 @@ class MIDIRouteEditSource : public ActionListSource {
         virtual uint32_t generation() override {
             MIDIRouteRow row;
             if (!model().get_row(source, target, row)) return matrix->routing_revision;
-            return matrix->routing_revision * 131u + row.held_notes * 3u + (midi_routing_text::recently_active(row) ? 1u : 0u);
+            return matrix->routing_revision * 131u + matrix->silence_revision * 17u + row.held_notes * 3u
+                + (midi_routing_text::recently_active(row) ? 1u : 0u);
         }
 
     private:

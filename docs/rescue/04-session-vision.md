@@ -43,6 +43,19 @@ Make Nexus6 jammable:
 - **Morphing:** glide between two clips over N bars.
 - **Follow actions:** what plays next after a clip or scene.
 
+### Blending between clips and scenes (idea, 2026-12-10)
+
+Glide from one clip or scene to the next over some time, instead of snapping.
+
+- **Possible ways to ask for it:**
+  - a "glide time" setting, e.g. Shift + a knob (0 = snap, as now);
+  - press a pad while holding another = glide between them.
+- **What would blend:** number settings (densities, probabilities, note limits).
+  On/off and choice settings (steps, outputs) would switch at the end.
+- **The variation can't blend**, so it would change at the start.
+
+**You:** which way of asking for it feels right, when we get to it.
+
 ## The APC40 surface
 
 ### Device knobs ("lane remote control")

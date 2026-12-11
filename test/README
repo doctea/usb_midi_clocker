@@ -12,6 +12,19 @@ More information about PlatformIO Unit Testing:
 
 Standalone USB MIDI host regressions
 
+Connection store and settings (g++ only, no firmware):
+
+    g++ -std=c++11 -Wall -Wextra -I include test/native/midi_connection_policy_test.cpp -o midi_connection_policy_test && ./midi_connection_policy_test
+
+Checks include/midi/midi_connection_store.h: the 128-route limit, slot reuse
+and order, disallowed routes, and saving/loading a connection's settings
+(pause, channel, quantise, follow solo), including bad input.
+
+test/native/midi_connection_store_test.cpp holds the matrix-level tests (pause
+and note cleanup, save/load, routing model and lists, note diagnostics). They
+need the whole matrix manager, which only the removed JS harness could build
+(by cutting it out of the header), so they are not built at the moment.
+
 Restart serial diagnostics (Python 3 and a host C++ compiler):
 
     python test/restart_serial_host_test.py
@@ -42,36 +55,23 @@ readout, and modulation-only zero base. These do not measure physical CVs.
 From the project directory, using Node.js and g++ with UBSan support:
 
 	node test/apc_display_host_test.js
-	node test/usb_reconnect_host_test.js
-	node test/menu_page_host_test.js
-	node test/routing_page_host_test.js
-	node test/midi_connections_host_test.js
-	node test/playback_tick_host_test.js
+	node test/scene_load_host_test.js
 	node test/midibass_host_test.js
 	node test/actionlist_host_test.js
 
 These compile extracted production functions with mocked USB hardware, without
 running PlatformIO or installing firmware dependencies. The display/transmit
 test expects USBHost_t36 at ../my_libraries/USBHost_t36; USBHOST_T36_DIR can
-override that location.
+override that location. apc_display and scene_load need Node 14 or later.
+
+Removed (2026-12, they no longer built against the current code): the
+menu_page, usb_reconnect, midi_connections, playback_tick and routing_page JS
+harnesses. They are recoverable from git history.
 
 The APC40 MKII adapter host test (test/apc40mkii_host_test.js) was removed with
 the Session prototype: it extracted code by regex and depended on Session. The
 APC40 library keeps its own C++ tests in ../my_libraries/apc40mkii/tests/. The
 old script is recoverable from the rescue/2026-11-30-before-cleanup tag.
-
-The routing-page test compiles production behaviour-page setup, endpoint page
-lookup, and popup availability checks with mock menus. It covers behaviours
-that create custom pages without returning items (including Euclidian's four
-source roles), standard-page precedence, explicit destinations, and no-page
-behaviours. It does not build or upload firmware.
-It also checks that every supported matrix target ID has a non-black colour,
-including IDs beyond the original 30-colour palette.
-
-The playback-tick test compiles the production do_tick function with mock
-clock/behaviour dispatch and debug logging off. Across 768 ticks it verifies
-that clocks and behaviours are still dispatched without unconditional serial
-flushes. It does not measure real USB serial blocking or UI latency.
 
 The MIDIBass test compiles the production drone/machinegun behaviour, base
 Note On, and manager bar dispatch with mock transports. It checks source-first
@@ -95,13 +95,38 @@ Checks include/session/lock_button.h: press, hold and release from each lock
 state, Shift, and freeze-only lanes. The timing itself is tested in the
 apc40mkii library (tests/apc40_tests.cpp, "long presses").
 
-Scene Launch button (press, hold and release):
+Clip pads and Clip Stop (what a press does, and what happens at the bar):
 
-    g++ -std=c++11 -Wall -Wextra -I include test/native/scene_button_test.cpp -o scene_button_test && ./scene_button_test
+    g++ -std=c++11 -Wall -Wextra -I include test/native/clip_lane_test.cpp -o clip_lane_test && ./clip_lane_test
 
-Checks include/session/scene_button.h: a tap queues for the next phrase or
-cancels a queued scene; holding queues for the 2-phrase cycle. It does not
-check the arranger's timing or the lights.
+Checks include/session/clip_lane.h: storing, queueing, switching, relaunching,
+holding (at the phrase), cancelling, Clip Stop, let go and deleting a playing
+clip. It does not check the snapshots themselves, the bar timing or the lights.
+
+Lane mute and solo (which connections they silence):
+
+    g++ -std=c++11 -Wall -Wextra -I include test/native/lane_mute_test.cpp -o lane_mute_test && ./lane_mute_test
+
+Checks include/session/lane_mute.h: muting generators and destinations, solo
+keeping what feeds a soloed lane, two solos, "follow solo" for connections not
+on a lane, and mute winning over solo. It does not check the matrix or the
+lights.
+
+Solo buttons (what tapping and holding them does):
+
+    g++ -std=c++11 -Wall -Wextra -I include test/native/solo_buttons_test.cpp -o solo_buttons_test && ./solo_buttons_test
+
+Checks include/session/solo_buttons.h: a tap solos just that lane, a tap on a
+soloed lane un-solos it on release, and pressing while another is held adds or
+removes lanes. It does not check Shift (at the bar) or the lights.
+
+Launch button: Scene Launch buttons and clip pads (press, hold and release):
+
+    g++ -std=c++11 -Wall -Wextra -I include test/native/launch_button_test.cpp -o launch_button_test && ./launch_button_test
+
+Checks include/session/launch_button.h: a tap launches, or cancels something
+already queued; holding waits longer ("later"). It does not check the
+arranger's timing or the lights.
 
 Function knob (a knob built from a getter and setter, e.g. a Turing pattern's
 shuffle group):
@@ -130,66 +155,10 @@ then back, Shift goes straight back, and changing bank mid-way keeps the
 place to go back to. It does not check which menu pages each behaviour
 names, or the menu itself.
 
-The connection test builds test/native/midi_connection_store_test.cpp with the
-Arduino-free MIDIConnectionStore and policy parser/formatter. It also compiles
-the production matrix public implementation, wrapper note refcount methods, and
-popup actions against mock transports/menus. It covers the exact 128-route limit,
-slot reuse and delivery order, disallowed routes, pause/resume note cleanup and
-shared-pitch refcounts, activity timestamps, channel-policy migration, version 2
-save/load round trips, version 1 and legacy loading, malformed policy logging,
-and popup pause/jump/failure feedback. It also compiles the production
-MIDIRoutingModel and covers its sorted per-endpoint and per-owner listings,
-truncation, summaries, idempotent source/target/owner bulk pause and resume,
-channel/quantise cycling in both directions, connect results, add-candidates,
-disconnect-others, badge formatting, and the popup's bulk pause rows. Firmware
-builds/uploads remain manual.
-It also compiles the display-free routing panel lists (midi_routing_lists.h):
-per-owner Inputs/Outputs layout, route rows with badges, held counts and
-activity markers, compact summaries with truncation, the route editor (pause,
-channel, quantise, jump, disconnect), the add-connection picker, section
-pause/resume, rebuilding of the shared row buffer, and port "used by" link rows
-(formatting, ordering, dimming, and jumping to the behaviour's page).
-
 The ActionList test compiles mymenu's display-independent ActionListNavigator
 (menuitems_actionlist_core.h, expected at ../my_libraries/mymenu) and covers
 heading skip and wrap, empty lists, disabled rows, push/pop/back, select
 results, the depth limit, cursor clamping after list changes, and scrolling.
-
-The same runner tests the note recorder and console, including the real notes
-command parser/dispatch: timestamp ages and wrap, source/target/owner filtering,
-bounded history/overwrites, pairing mismatches, old/new quantisation migrations,
-shared-pitch suppression and counter saturation, target-transform handoffs,
-project reset/panic evidence, and ledger-full reporting. It runs both native and
-mock Arduino critical-section variants; assertions check that serial output and
-transport sends occur outside the diagnostic IRQ guards. These mocks do not
-verify physical MIDI delivery or interrupt latency on hardware.
-
-The reconnect test also compiles the actual main-loop USB polling wrapper,
-previous-phase panel/dump, and boot-time SD snapshot functions. It checks a
-simulated interrupted call, logger append/failure handling, and builds with
-SD enabled and disabled. The library's tests/enumeration_host_test.js checks
-retained record magic/phase validation, cache flushing, IRQ preservation, and
-simulated warm-boot snapshot isolation. It also exercises real hub port-control
-helpers under rejected/busy submissions and foreground retry, plus driver-owned
-control halt capture at setup/data/status stages without counting optional
-enumeration-string stalls. These are not physical retention or hub recovery
-tests; see debug_notes.md for usb_debug_test reset/watchdog hardware checks.
-
-The menu test expects mymenu and foundling at ../my_libraries. It uses C++11
-with exceptions disabled and UBSan to check flat-list resizing,
-debug-page membership, insertion failure, selection preservation, and retry.
-It also compiles GateManager's production gate-menu loop, checking all labels
-for two/four eight-gate banks and safe return on control allocation failure.
-It checks freeExtRam's required SMalloc output pointers, sampling cache, and
-failed/empty/full pool results using a host allocator stub.
-MENU_TEST_SANITIZERS=address,undefined optionally enables AddressSanitizer too.
-MENU_TEST_ARM_CXX can point to arm-none-eabi-g++ to additionally reproduce the
-custom-linker errors from libstdc++ nothrow wrappers and std::function's empty
-callback guard. It verifies that the production allocation and no-exceptions
-callback overrides avoid those errors. When using a Windows compiler from WSL, set TMPDIR
-to a Windows-accessible temporary directory and provide the compiler's WSL path.
-Flat-list arrays use new[]/delete[] so application allocator overrides apply;
-usb_teensy_clocker's override reserves internal RAM before spilling into PSRAM.
 
 USB MIDI congestion handling
 

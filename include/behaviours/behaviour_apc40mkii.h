@@ -45,6 +45,13 @@
 #endif
 #ifdef ENABLE_SESSION
     #include "session/session_lanes.h"
+    #include "session/session_mutes.h"
+#endif
+#if defined(ENABLE_SESSION) && !defined(ENABLE_APC40_CLIP_PADS)
+    // the pads store and launch Session clips (with ENABLE_APC40_CLIP_PADS they're modulation sources)
+    #define APC40_SESSION_CLIPS
+    #include "session/session_clips.h"
+    #include <APC40Palette.h>
 #endif
 
 // use parameter library adapter to handle cc events
@@ -84,8 +91,8 @@ class DeviceBehaviour_APC40MKII : virtual public DeviceBehaviourUSBBase, virtual
         #ifdef ENABLE_PROGRESSION
             uint8_t scene_offset = 0;      // the section on the top Scene Launch button
             uint8_t scene_flashed_offset = 0;
-            // Scene Launch long presses (session/scene_button.h); the section each button was pressed on
-            SceneButton scene_launch_buttons[APC40MKII::scene::NUM_SCENE_ROWS];
+            // Scene Launch long presses (session/launch_button.h); the section each button was pressed on
+            LaunchButton scene_launch_buttons[APC40MKII::scene::NUM_SCENE_ROWS];
             int8_t scene_launch_sections[APC40MKII::scene::NUM_SCENE_ROWS] = {};
             uint8_t scene_buttons_held = 0;
             int8_t scene_led_current = -2;
@@ -171,7 +178,7 @@ class DeviceBehaviour_APC40MKII : virtual public DeviceBehaviourUSBBase, virtual
                             separator = "";
                         used += snprintf(text + used, sizeof(text) - used, "%s%s", separator, get_section_name_short(section));
                     }
-                    MenuFlashMessage message("Scene Launch", text, DEFAULT_FLASH_MESSAGE_MS, C_WHITE);
+                    MenuFlashMessage message("Scenes", text, DEFAULT_FLASH_MESSAGE_MS, C_WHITE);
                     message.update_key = viewport_message_key;
                     message.wide = true;
                     message_flash(message);
@@ -245,7 +252,7 @@ class DeviceBehaviour_APC40MKII : virtual public DeviceBehaviourUSBBase, virtual
                     if (scene_offset + APC40MKII::scene::NUM_SCENE_ROWS < scene_count())
                         ++scene_offset;
                 } else {
-                    // the rules are in session/scene_button.h; the hold and release come from the
+                    // the rules are in session/launch_button.h; the hold and release come from the
                     // library's long presses (see setup_record_arm_long_press())
                     const int8_t section = scene_offset + button;
                     if (!scene_valid(section))
@@ -295,6 +302,220 @@ class DeviceBehaviour_APC40MKII : virtual public DeviceBehaviourUSBBase, virtual
                 session_lanes.select(channel - 1);
             }
 
+            #ifdef APC40_SESSION_CLIPS
+                // Clip pads (docs/session-clips.md): the 5 pad rows show the clip rows that line up with the
+                // Scene Launch buttons, so they scroll with them. The rules are in session/clip_lane.h.
+                static constexpr uint8_t clip_pad_rows = APC40MKII::scene::NUM_SCENE_ROWS;
+                static constexpr uint8_t clip_pad_count = clip_pad_rows * APC40MKII::NUM_TRACKS;
+                static constexpr uint8_t clip_channel_solid = 0;
+                static constexpr uint8_t clip_channel_blink = 14;      // blinks every beat: launches at the bar
+                static constexpr uint8_t clip_channel_blink_slow = 15; // every half note: launches at the phrase
+                static constexpr uint8_t clip_dim_percent = 35;        // stored pads: like the palette's dim colours
+                static constexpr uint8_t clip_stop_blink = 2;          // Clip Stop's own tempo blink
+                static constexpr uint8_t not_drawn = 0xFF;
+
+                // what each pad shows: its state and the lane's colour (0xFFFF = not drawn yet)
+                uint16_t drawn_clip_pads[clip_pad_rows][SessionLanes::lane_count] = {};
+                uint8_t drawn_clip_stops[SessionLanes::lane_count] = {};
+                int8_t drawn_clip_offset = -1;
+                bool clip_leds_drawn = false;
+                // each lane's colour, and the palette colours for it
+                uint16_t clip_colours_565[SessionLanes::lane_count] = {};
+                uint8_t clip_colours_bright[SessionLanes::lane_count] = {};
+                uint8_t clip_colours_dim[SessionLanes::lane_count] = {};
+                bool clip_colours_known[SessionLanes::lane_count] = {};
+                // the clip row each pad was pressed on, for its hold and release (the pads may have scrolled)
+                int8_t clip_pad_pressed_rows[clip_pad_count] = {};
+
+                // the clip row on the top pad row: the section on the top Scene Launch button
+                int8_t clip_row_offset() const {
+                    #ifdef ENABLE_PROGRESSION
+                        return this->scene_offset;
+                    #else
+                        return 0;
+                    #endif
+                }
+
+                // pad notes count up from the bottom row: 0-7 are the bottom row, 32-39 the top
+                static uint8_t clip_pad_note(uint8_t pad_row, uint8_t lane) {
+                    return ((clip_pad_rows - 1) - pad_row) * APC40MKII::NUM_TRACKS + lane;
+                }
+
+                // a pad stores (if empty, or with Shift) or launches at the next bar (incoming channels are 1-based)
+                void handle_clip_pad(uint8_t channel, uint8_t note, bool pressed) {
+                    if (
+                        channel != 1
+                        || !pressed
+                        || note >= clip_pad_rows * APC40MKII::NUM_TRACKS
+                    )
+                        return;
+                    const uint8_t lane = note % APC40MKII::NUM_TRACKS;
+                    const uint8_t pad_row = (clip_pad_rows - 1) - note / APC40MKII::NUM_TRACKS;
+                    const int8_t row = this->clip_row_offset() + pad_row;
+                    this->clip_pad_pressed_rows[note] = row;
+                    session_clips.press(lane, row, this->apc40mkii_shift_held);
+                }
+
+                // The clip pad an id from the library's long presses is for, if any.
+                static bool clip_pad(APC40ControlId id, uint8_t &note) {
+                    if (
+                        id.kind != APC40ControlKind::Pad
+                        || id.bank != 0
+                        || id.index >= clip_pad_count
+                    )
+                        return false;
+                    note = id.index;
+                    return true;
+                }
+
+                // holding a pad launches at the next phrase instead of the next bar
+                bool clip_pad_held(APC40ControlId id) {
+                    uint8_t note;
+                    if (!clip_pad(id, note))
+                        return false;
+                    session_clips.held(note % APC40MKII::NUM_TRACKS, this->clip_pad_pressed_rows[note]);
+                    return true;
+                }
+
+                bool clip_pad_released(APC40ControlId id, bool was_held) {
+                    uint8_t note;
+                    if (!clip_pad(id, note))
+                        return false;
+                    session_clips.released(note % APC40MKII::NUM_TRACKS, this->clip_pad_pressed_rows[note], was_held);
+                    return true;
+                }
+
+                // Clip Stop N: lane N goes home (how it was before its first clip) at the next bar.
+                // Shift + Clip Stop N lets go: the lane keeps its sound and stops following clips.
+                void handle_clip_stop(uint8_t channel, uint8_t note, bool pressed) {
+                    if (
+                        note != APC40MKII::scene::BUTTON_CLIP_STOP
+                        || channel < 1
+                        || channel > SessionLanes::lane_count
+                        || !pressed
+                    )
+                        return;
+                    if (this->apc40mkii_shift_held)
+                        session_clips.let_go(channel - 1);
+                    else
+                        session_clips.stop(channel - 1);
+                }
+
+                // The lane's colour as a palette colour: bright, or dim for stored pads.
+                // Lane colours are screen pastels (e.g. 255,200,200), which all look near-white on the pads,
+                // so the hue is kept and pushed to full strength first: pastel red becomes red.
+                static uint8_t clip_palette_colour(uint16_t colour_565, uint8_t percent) {
+                    static constexpr uint32_t grey_spread = 16;    // closer together than this: a grey, kept as is
+                    uint32_t red = ((colour_565 >> 11) & 0x1F) * 255 / 31;
+                    uint32_t green = ((colour_565 >> 5) & 0x3F) * 255 / 63;
+                    uint32_t blue = (colour_565 & 0x1F) * 255 / 31;
+                    const uint32_t highest = max(red, max(green, blue));
+                    const uint32_t lowest = min(red, min(green, blue));
+                    if (highest - lowest >= grey_spread) {
+                        const uint32_t spread = highest - lowest;
+                        red = (red - lowest) * 255 / spread;
+                        green = (green - lowest) * 255 / spread;
+                        blue = (blue - lowest) * 255 / spread;
+                    }
+                    return APC40MKII::palette::nearest(
+                        red * percent / 100,
+                        green * percent / 100,
+                        blue * percent / 100
+                    );
+                }
+
+                static uint16_t clip_lane_colour(uint8_t lane) {
+                    #ifdef ENABLE_SCREEN
+                        return session_lanes.lane_colour(lane, C_WHITE);
+                    #else
+                        (void)lane;
+                        return 0xFFFF;     // white
+                    #endif
+                }
+
+                // bright and dim: the lane's colour as palette colours
+                void draw_clip_pad(uint8_t note, ClipPadState state, uint8_t bright, uint8_t dim) {
+                    switch (state) {
+                        case ClipPadState::empty:
+                            this->apc_controller.feedback.setButtonLED(note, clip_channel_solid, 0);
+                            return;
+                        case ClipPadState::stored:
+                            this->apc_controller.feedback.setButtonLED(note, clip_channel_solid, dim);
+                            return;
+                        case ClipPadState::queued:
+                            // no solid colour first, so it blinks between the colour and off
+                            this->apc_controller.feedback.setButtonLED(note, clip_channel_solid, 0);
+                            this->apc_controller.feedback.setButtonLED(note, clip_channel_blink, bright);
+                            return;
+                        case ClipPadState::queued_phrase:
+                            this->apc_controller.feedback.setButtonLED(note, clip_channel_solid, 0);
+                            this->apc_controller.feedback.setButtonLED(note, clip_channel_blink_slow, bright);
+                            return;
+                        case ClipPadState::playing:
+                            this->apc_controller.feedback.setButtonLED(note, clip_channel_solid, bright);
+                            return;
+                    }
+                }
+
+                // Pads, in the lane's colour: off = empty, dim = stored, blinking = launches at the bar (slowly:
+                // at the phrase), bright = playing.
+                // Clip Stop: on = a clip is playing, blinking = going home at the bar. Only changes are sent.
+                void update_clip_leds(bool force = false) {
+                    if (!this->apc_controller.device.isConnected())
+                        return;
+                    const int8_t offset = this->clip_row_offset();
+                    if (
+                        force
+                        || !this->clip_leds_drawn
+                        || offset != this->drawn_clip_offset
+                    ) {
+                        memset(this->drawn_clip_pads, not_drawn, sizeof(this->drawn_clip_pads));
+                        if (
+                            force
+                            || !this->clip_leds_drawn
+                        )
+                            memset(this->drawn_clip_stops, not_drawn, sizeof(this->drawn_clip_stops));
+                        this->drawn_clip_offset = offset;
+                        this->clip_leds_drawn = true;
+                    }
+
+                    for (uint8_t lane = 0; lane < SessionLanes::lane_count; ++lane) {
+                        // the palette colours are only looked up again when the lane's colour changes
+                        const uint16_t colour = clip_lane_colour(lane);
+                        if (
+                            !this->clip_colours_known[lane]
+                            || this->clip_colours_565[lane] != colour
+                        ) {
+                            this->clip_colours_565[lane] = colour;
+                            this->clip_colours_bright[lane] = clip_palette_colour(colour, 100);
+                            this->clip_colours_dim[lane] = clip_palette_colour(colour, clip_dim_percent);
+                            this->clip_colours_known[lane] = true;
+                        }
+                        const uint8_t bright = this->clip_colours_bright[lane];
+                        for (uint8_t pad_row = 0; pad_row < clip_pad_rows; ++pad_row) {
+                            const ClipPadState state = session_clips.state(lane, offset + pad_row);
+                            const uint16_t drawn = (static_cast<uint16_t>(state) << 8) | bright;
+                            if (this->drawn_clip_pads[pad_row][lane] == drawn)
+                                continue;
+                            this->draw_clip_pad(clip_pad_note(pad_row, lane), state, bright, this->clip_colours_dim[lane]);
+                            this->drawn_clip_pads[pad_row][lane] = drawn;
+                        }
+                    }
+
+                    for (uint8_t lane = 0; lane < SessionLanes::lane_count; ++lane) {
+                        uint8_t state = 0;
+                        if (session_clips.stop_queued(lane))
+                            state = clip_stop_blink;
+                        else if (session_clips.playing(lane))
+                            state = 1;
+                        if (this->drawn_clip_stops[lane] == state)
+                            continue;
+                        this->apc_controller.feedback.setButtonLED(APC40MKII::scene::BUTTON_CLIP_STOP, lane, state);
+                        this->drawn_clip_stops[lane] = state;
+                    }
+                }
+            #endif
+
             uint32_t lock_leds_checked_at = 0;
             uint8_t drawn_lock_leds[SessionLanes::lane_count] = {};
 
@@ -322,6 +543,79 @@ class DeviceBehaviour_APC40MKII : virtual public DeviceBehaviourUSBBase, virtual
                     this->apc_controller.feedback.setButtonLED(APC40MKII::tracks::BUTTON_RECORD, lane, state);
                     this->drawn_lock_leds[lane] = state;
                 }
+            }
+
+            uint8_t drawn_mute_leds[SessionLanes::lane_count] = {};
+            uint8_t drawn_solo_leds[SessionLanes::lane_count] = {};
+            uint32_t mute_leds_checked_at = 0;
+
+            // Activator LEDs: on = the lane plays, off = muted (or nothing on the lane). Solo LEDs: on = soloed.
+            // Either flashes while a change waits for the bar (these LEDs can't blink by themselves).
+            void update_mute_solo_leds(bool force = false) {
+                if (!this->apc_controller.device.isConnected())
+                    return;
+                const uint32_t now = millis();
+                if (
+                    !force
+                    && (now - this->mute_leds_checked_at) < lock_led_check_interval_ms
+                )
+                    return;
+                this->mute_leds_checked_at = now;
+                const bool flash_phase_on = (now / lock_led_flash_ms) % 2 == 0;
+                for (uint8_t lane = 0; lane < SessionLanes::lane_count; ++lane) {
+                    uint8_t mute_state = 0;
+                    if (
+                        session_lanes.behaviour(lane) != nullptr
+                        && !session_mutes.muted(lane)
+                    )
+                        mute_state = 1;
+                    if (session_mutes.mute_waiting(lane))
+                        mute_state = flash_phase_on;
+                    if (
+                        force
+                        || this->drawn_mute_leds[lane] != mute_state
+                    ) {
+                        this->apc_controller.feedback.setButtonLED(APC40MKII::tracks::BUTTON_ACTIVATOR, lane, mute_state);
+                        this->drawn_mute_leds[lane] = mute_state;
+                    }
+
+                    uint8_t solo_state = session_mutes.soloed(lane);
+                    if (session_mutes.solo_waiting(lane))
+                        solo_state = flash_phase_on;
+                    if (
+                        force
+                        || this->drawn_solo_leds[lane] != solo_state
+                    ) {
+                        this->apc_controller.feedback.setButtonLED(APC40MKII::tracks::BUTTON_SOLO, lane, solo_state);
+                        this->drawn_solo_leds[lane] = solo_state;
+                    }
+                }
+            }
+
+            // Activator N mutes lane N; Solo N solos it (the rules for holding several are in
+            // session/solo_buttons.h); with Shift, at the next bar (docs/session-mute.md).
+            // Incoming channels are 1-based.
+            void handle_mute_solo(uint8_t channel, uint8_t note, bool pressed) {
+                if (
+                    channel < 1
+                    || channel > SessionLanes::lane_count
+                )
+                    return;
+                const uint8_t lane = channel - 1;
+                if (note == APC40MKII::tracks::BUTTON_SOLO) {
+                    if (pressed)
+                        session_mutes.press_solo(lane, this->apc40mkii_shift_held);
+                    else
+                        session_mutes.release_solo(lane);
+                }
+                else if (
+                    note == APC40MKII::tracks::BUTTON_ACTIVATOR
+                    && pressed
+                )
+                    session_mutes.press_mute(lane, this->apc40mkii_shift_held);
+                else
+                    return;
+                this->mute_leds_checked_at = 0;    // redraw on the next loop
             }
 
             // Record Arm N locks lane N (keeps its variation); holding it, or Shift + Record Arm, freezes it.
@@ -354,10 +648,15 @@ class DeviceBehaviour_APC40MKII : virtual public DeviceBehaviourUSBBase, virtual
             void setup_record_arm_long_press() {
                 this->apc_controller.setMillisProvider([] { return millis(); });
                 this->apc_controller.setLongPressMs(long_press_ms);
-                // also Scene Launch: holding it waits for the end of the 2-phrase cycle
+                // also Scene Launch (holding it waits for the end of the 2-phrase cycle) and the clip pads
+                // (holding one launches at the next phrase)
                 this->apc_controller.onButtonHeld = [this](APC40ControlId id) {
                     #ifdef ENABLE_PROGRESSION
                         if (this->scene_launch_held(id))
+                            return;
+                    #endif
+                    #ifdef APC40_SESSION_CLIPS
+                        if (this->clip_pad_held(id))
                             return;
                     #endif
                     uint8_t lane;
@@ -369,6 +668,10 @@ class DeviceBehaviour_APC40MKII : virtual public DeviceBehaviourUSBBase, virtual
                 this->apc_controller.onButtonReleased = [this](APC40ControlId id, bool was_held) {
                     #ifdef ENABLE_PROGRESSION
                         if (this->scene_launch_released(id, was_held))
+                            return;
+                    #endif
+                    #ifdef APC40_SESSION_CLIPS
+                        if (this->clip_pad_released(id, was_held))
                             return;
                     #endif
                     uint8_t lane;
@@ -918,6 +1221,10 @@ class DeviceBehaviour_APC40MKII : virtual public DeviceBehaviourUSBBase, virtual
             #ifdef ENABLE_SESSION
                 this->update_lane_select_leds(true);
                 this->update_lane_lock_leds(true);
+                this->update_mute_solo_leds(true);
+            #endif
+            #ifdef APC40_SESSION_CLIPS
+                this->update_clip_leds(true);
             #endif
         }
 
@@ -940,6 +1247,10 @@ class DeviceBehaviour_APC40MKII : virtual public DeviceBehaviourUSBBase, virtual
             #ifdef ENABLE_SESSION
                 this->update_lane_select_leds();
                 this->update_lane_lock_leds();
+                this->update_mute_solo_leds();
+            #endif
+            #ifdef APC40_SESSION_CLIPS
+                this->update_clip_leds();
             #endif
             this->synchronize_transport_state();
             #ifdef ENABLE_PARAMETERS_MIDI_LEARN
@@ -966,6 +1277,10 @@ class DeviceBehaviour_APC40MKII : virtual public DeviceBehaviourUSBBase, virtual
             #endif
             #ifdef ENABLE_SESSION
                 this->lane_leds_drawn = false;
+                session_mutes.forget_solo_buttons();
+            #endif
+            #ifdef APC40_SESSION_CLIPS
+                this->clip_leds_drawn = false;
             #endif
             this->apc40mkii_shift_held = false;
             #ifdef APC40_HAS_NOTE_INPUTS
@@ -994,6 +1309,11 @@ class DeviceBehaviour_APC40MKII : virtual public DeviceBehaviourUSBBase, virtual
             #ifdef ENABLE_SESSION
                 this->handle_track_select(inChannel, inNumber, inVelocity != 0);
                 this->handle_record_arm(inChannel, inNumber, inVelocity != 0);
+                this->handle_mute_solo(inChannel, inNumber, inVelocity != 0);
+            #endif
+            #ifdef APC40_SESSION_CLIPS
+                this->handle_clip_pad(inChannel, inNumber, inVelocity != 0);
+                this->handle_clip_stop(inChannel, inNumber, inVelocity != 0);
             #endif
             this->apc_transport.receiveMidiMessage(0x90, inChannel, inNumber, inVelocity);
             #ifdef APC40_HAS_NOTE_INPUTS
@@ -1016,6 +1336,9 @@ class DeviceBehaviour_APC40MKII : virtual public DeviceBehaviourUSBBase, virtual
                 this->apc40mkii_shift_held = false;
             #ifdef ENABLE_PROGRESSION
                 this->handle_scene_button(inChannel, inNumber, false, false);
+            #endif
+            #ifdef ENABLE_SESSION
+                this->handle_mute_solo(inChannel, inNumber, false);
             #endif
             this->apc_transport.receiveMidiMessage(0x80, inChannel, inNumber, inVelocity);
             #ifdef APC40_HAS_NOTE_INPUTS

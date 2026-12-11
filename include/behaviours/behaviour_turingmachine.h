@@ -99,6 +99,21 @@ public:
 		lane_lock_set(this->sequencer, lock);
 	}
 
+	// Session clips: a clip holds the settings and the notes (the patterns' events). The lane is
+	// unfrozen while a clip is applied, so it's heard, then frozen again on the clip's notes.
+	LaneLock lock_before_clip = LaneLock::Unlocked;
+
+	virtual void begin_clip_launch() override {
+		this->lock_before_clip = this->get_lane_lock();
+		if (this->lock_before_clip != LaneLock::Unlocked)
+			this->set_lane_lock(LaneLock::Unlocked);
+	}
+
+	virtual void end_clip_launch() override {
+		if (this->lock_before_clip != LaneLock::Unlocked)
+			this->set_lane_lock(this->lock_before_clip);
+	}
+
 	virtual void on_tick(uint32_t ticks) override {
 		if (sequencer->is_running())
 			sequencer->on_tick(ticks);

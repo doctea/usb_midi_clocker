@@ -85,11 +85,15 @@ A locked pattern blocks mutation and recalculation (`is_frozen()`), so modulatio
 ### 4. Mute and solo
 Activator and Solo, audible, via routing pauses, with LEDs.
 
+**Status:** done, not yet built. Mute/solo silence connections separately from hand-set pauses, and are saved with the project. Shift = at the next bar. Connections not on a lane have a "Follow solo" setting. A Solo tap solos just that lane; hold one Solo to add others. How it works: [session-mute.md](../session-mute.md).
+
 ### 5. Clips
 - Press an empty pad to keep the lane's current state there.
 - Press a full pad to launch it at the next bar. It remembers what it replaced, so **Clip Stop** reverts.
 - Another pad in the same lane switches. Shift + active pad commits tweaks into it.
 - Pad colours and effects show: empty, stored, playing, queued.
+
+**Status:** C1 done, not yet built: pads store, launch and stop clips, with lights in the lane's colour. Hold a pad = launch at the phrase; Clip Stop = home; Shift + Clip Stop = let go. Clips hold the variation too, and never change lock or freeze. 10 rows, one per song section, scrolling with the Scene Launch buttons. Not saved with the project yet (C2). How it works: [session-clips.md](../session-clips.md).
 
 ### 6. Scenes
 Scene Launch queues a song section, with correct RGB LEDs.

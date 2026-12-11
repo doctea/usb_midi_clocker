@@ -13,6 +13,7 @@ struct MIDIRouteRow {
     uint16_t held_notes = 0;
     uint32_t last_activity_ms = 0;
     bool has_activity = false;
+    bool silenced = false;      // by Session mute/solo
 };
 
 struct MIDIRouteSummary {
@@ -153,6 +154,14 @@ class MIDIRoutingModel {
     bool toggle_pause(source_id_t source, target_id_t target) {
         const MIDIConnectionPolicy *policy = matrix.get_connection_policy(source, target);
         return policy != nullptr && matrix.set_paused(source, target, !policy->paused);
+    }
+
+    bool toggle_follow_solo(source_id_t source, target_id_t target) {
+        const MIDIConnectionPolicy *policy = matrix.get_connection_policy(source, target);
+        if (policy == nullptr) return false;
+        MIDIConnectionPolicy updated = *policy;
+        updated.follow_solo = !updated.follow_solo;
+        return matrix.set_connection_policy(source, target, updated);
     }
 
     // channel steps through 0 (pass-through), 1..16, wrapping
@@ -344,6 +353,7 @@ class MIDIRoutingModel {
         row.held_notes = matrix.held_notes_for_connection(connection.source, connection.target);
         row.last_activity_ms = connection.last_activity_ms;
         row.has_activity = connection.has_activity;
+        row.silenced = connection.silenced;
     }
 
     void add_to_summary(const MIDIMatrixManager::connection_t &connection, MIDIRouteSummary &summary) const {

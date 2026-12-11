@@ -269,6 +269,34 @@ class MIDIMatrixManager : public SHDynamic<0, 8> {
         return set_connection_policy(source_id, target_id, updated);
     }
 
+    // A connection plays unless it's paused, or silenced by Session mute/solo.
+    static bool connection_plays(const connection_t &connection) {
+        return !connection.policy.paused
+            && !connection.silenced;
+    }
+
+    // Session mute/solo (session/session_mutes.h) silences connections without changing their saved
+    // policy, so hand-set pauses are left alone. Held notes are released, as for a pause.
+    // Returns true when it changed.
+    bool set_silenced(source_id_t source_id, target_id_t target_id, bool silenced) {
+        connection_t *connection = connections.find(source_id, target_id);
+        if (connection == nullptr)
+            return false;
+        if (connection->silenced == silenced)
+            return false;
+        connection->silenced = silenced;
+        ++silence_revision;
+        if (silenced)
+            release_connection_notes(source_id, target_id, true, nullptr, MIDINoteTraceKind::PAUSE_RELEASE);
+        return true;
+    }
+    bool is_silenced(source_id_t source_id, target_id_t target_id) const {
+        const connection_t *connection = find_connection(source_id, target_id);
+        return connection != nullptr && connection->silenced;
+    }
+    // bumped by set_silenced(), so screens can redraw (routing_revision is for saved changes)
+    uint32_t silence_revision = 0;
+
     template <typename Fn> void for_each_connection_from(source_id_t source_id, const Fn &fn) {
         connections.for_each_from(source_id, [&fn](const connection_t &entry) { fn(entry); });
     }
@@ -663,7 +691,7 @@ class MIDIMatrixManager : public SHDynamic<0, 8> {
         sources[source_id].last_activity_ms = now;
         sources[source_id].has_activity = true;
         connections.for_each_from(source_id, [&](connection_t &connection) {
-            if (!connection.policy.paused) {
+            if (connection_plays(connection)) {
                 const target_id_t target_id = connection.target;
                 stamp_connection_activity(connection, now);
                 //targets[target_id].wrapper->debug = true;
@@ -716,7 +744,7 @@ class MIDIMatrixManager : public SHDynamic<0, 8> {
         sources[source_id].last_activity_ms = now;
         sources[source_id].has_activity = true;
         connections.for_each_from(source_id, [&](connection_t &connection) {
-            if (!connection.policy.paused) {
+            if (connection_plays(connection)) {
                 const target_id_t target_id = connection.target;
                 stamp_connection_activity(connection, now);
                 //targets[target_id].wrapper->debug = true;
@@ -746,7 +774,7 @@ class MIDIMatrixManager : public SHDynamic<0, 8> {
         sources[source_id].last_activity_ms = now;
         sources[source_id].has_activity = true;
         connections.for_each_from(source_id, [&](connection_t &connection) {
-            if (!connection.policy.paused) {
+            if (connection_plays(connection)) {
                 const target_id_t target_id = connection.target;
                 stamp_connection_activity(connection, now);
                 /*Serial_printf("midi_matrix_manager#processControlChange(%i, %i, %i, %i): %i is connected to %i!\n",
@@ -769,7 +797,7 @@ class MIDIMatrixManager : public SHDynamic<0, 8> {
         sources[source_id].last_activity_ms = now;
         sources[source_id].has_activity = true;
         connections.for_each_from(source_id, [&](connection_t &connection) {
-            if (!connection.policy.paused) {
+            if (connection_plays(connection)) {
                 const target_id_t target_id = connection.target;
                 stamp_connection_activity(connection, now);
                 /*Serial_printf("midi_matrix_manager#processControlChange(%i, %i, %i, %i): %i is connected to %i!\n",

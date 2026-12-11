@@ -10,6 +10,7 @@
 #include "menuitems_lambda_selector.h"
 
 #include "session/session_lanes.h"
+#include "session/session_mutes.h"
 #include "behaviours/behaviour_base.h"
 
 // The selected-lane control, drawn in the colour of the behaviour on the selected lane.
@@ -85,6 +86,34 @@ void setup_menu_session() {
 	lock->add_available_value(static_cast<int8_t>(LaneLock::Locked), "Lock");
 	lock->add_available_value(static_cast<int8_t>(LaneLock::Frozen), "Freeze");
 	menu->add(lock);
+
+	// mute and solo for the selected lane, the same as the APC40's Activator and Solo (docs/session-mute.md)
+	auto* mute = new LambdaSelectorControl<int8_t>(
+		"Selected lane mute",
+		[](int8_t value) { session_mutes.set_muted(session_lanes.selected(), value != 0); },
+		[]() -> int8_t { return static_cast<int8_t>(session_mutes.muted(session_lanes.selected())); },
+		nullptr,
+		true
+	);
+	mute->add_available_value(0, "Active");
+	mute->add_available_value(1, "Muted");
+	menu->add(mute);
+	auto* solo = new LambdaSelectorControl<int8_t>(
+		"Selected lane solo",
+		// "Solo" solos just this lane, like a tap on its Solo button
+		[](int8_t value) {
+			if (value != 0)
+				session_mutes.solo_only(session_lanes.selected());
+			else
+				session_mutes.set_soloed(session_lanes.selected(), false);
+		},
+		[]() -> int8_t { return static_cast<int8_t>(session_mutes.soloed(session_lanes.selected())); },
+		nullptr,
+		true
+	);
+	solo->add_available_value(0, "Off");
+	solo->add_available_value(1, "Solo");
+	menu->add(solo);
 
 	static char lane_labels[SessionLanes::lane_count][8];
 	for (uint8_t lane = 0; lane < SessionLanes::lane_count; ++lane) {

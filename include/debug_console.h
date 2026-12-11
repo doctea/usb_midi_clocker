@@ -12,6 +12,8 @@
 #include "apc40_debug_console.h"
 #include "session/session_console.h"
 #include "session/session_scenes_console.h"
+#include "session/session_clips_console.h"
+#include "session/session_mutes_console.h"
 #ifdef ENABLE_USB
     #include <USBHost_t36.h>
     #include "usb/multi_usb_handlers.h"
@@ -116,6 +118,16 @@ bool execute_command(const char *command_line) {
 #ifdef ENABLE_SESSION
     } else if (strcmp(command, "lanes") == 0) {
         return session_console::execute(arg1, arg2);
+    } else if (strcmp(command, "clips") == 0) {
+        return session_clips_console::execute(arg1, arg2);
+    } else if (strcmp(command, "mutes") == 0) {
+        session_mutes_console::print_state();
+        return true;
+    } else if (
+        strcmp(command, "mute") == 0
+        || strcmp(command, "solo") == 0
+    ) {
+        return session_mutes_console::execute(command, arg1, arg2);
 #endif
 #ifdef ENABLE_PROGRESSION
     } else if (strcmp(command, "scene") == 0) {
@@ -834,6 +846,8 @@ bool execute_command(const char *command_line) {
 #endif
 #ifdef ENABLE_SESSION
         session_console::print_help();
+        session_clips_console::print_help();
+        session_mutes_console::print_help();
 #endif
 #ifdef ENABLE_PROGRESSION
         session_scenes_console::print_help();

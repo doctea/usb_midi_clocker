@@ -12,7 +12,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include "arranger.h"
-#include "session/scene_button.h"
+#include "session/launch_button.h"
 #ifdef ENABLE_SCREEN
 	#include "menu_flash.h"
 #endif
@@ -95,20 +95,21 @@ inline bool scene_press(int8_t section, uint8_t phrases = 1) {
 	return scene_queue(section, phrases);
 }
 
-// Does what a SceneButton (session/scene_button.h) says, for that button's section.
-inline void scene_apply(SceneAction action, int8_t section) {
+// Does what a Scene Launch button's LaunchButton (session/launch_button.h) says, for that button's
+// section: "launch" = at the next phrase, "later" = at the end of the 2-phrase cycle.
+inline void scene_apply(LaunchAction action, int8_t section) {
 	switch (action) {
-		case SceneAction::queue_next_phrase:
+		case LaunchAction::launch:
 			scene_queue(section, 1);
 			return;
-		case SceneAction::queue_two_phrases:
+		case LaunchAction::launch_later:
 			scene_queue(section, 2);
 			return;
-		case SceneAction::cancel:
+		case LaunchAction::cancel:
 			if (scene_queued() == section)
 				scene_cancel();
 			return;
-		case SceneAction::none:
+		case LaunchAction::none:
 			return;
 	}
 }

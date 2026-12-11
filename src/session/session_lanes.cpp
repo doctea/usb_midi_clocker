@@ -4,6 +4,7 @@
 #ifdef ENABLE_SESSION
 
 #include "session/session_lanes.h"
+#include "session/session_flash.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -36,6 +37,9 @@
 		#include "session/session_scenes.h"
 	#endif
 #endif
+
+#include "session/session_clips.h"
+#include "session/session_mutes.h"
 
 SessionLanes session_lanes;
 
@@ -296,70 +300,64 @@ void SessionLanes::setup_saveable_settings() {
 			SL_SCOPE_PROJECT
 		);
 	}
+	// mute and solo, as lanes in bits (bit 0 = lane 1); the rules are in session/session_mutes.h
+	register_setting(
+		new LSaveableSetting<uint8_t>(
+			"muted_lanes",
+			"Session",
+			nullptr,
+			[](uint8_t mask) { session_mutes.set_muted_mask(mask); },
+			[]() -> uint8_t { return session_mutes.muted_mask(); }
+		),
+		SL_SCOPE_PROJECT
+	);
+	register_setting(
+		new LSaveableSetting<uint8_t>(
+			"soloed_lanes",
+			"Session",
+			nullptr,
+			[](uint8_t mask) { session_mutes.set_soloed_mask(mask); },
+			[]() -> uint8_t { return session_mutes.soloed_mask(); }
+		),
+		SL_SCOPE_PROJECT
+	);
 }
 
 #ifdef ENABLE_SCREEN
-	// e.g. "Lane 3: Euclidian Rhythms", in the behaviour's colour; a newer message with the same key replaces it.
-	static void flash_lane_message(uint8_t lane, const char* text, uint32_t update_key) {
-		char source[MENU_FLASH_SOURCE_MAX];
-		snprintf(source, sizeof(source), "Lane %u", static_cast<unsigned>(lane + 1));
-		MenuFlashMessage message(source, text, DEFAULT_FLASH_MESSAGE_MS, session_lanes.lane_colour(lane, C_WHITE));
-		message.update_key = update_key;
-		message_flash(message);
-	}
-
-	// What the device knobs now do: headed "Lane 1: Euclidian Rhythms", then the page in large text,
-	// e.g. "Groups (1/8)", over the labels in two rows of four, laid out like the knobs. Lanes without
-	// knob pages just name their behaviour.
+	// What the device knobs now do: the lane's heading with "1/3" on the right, then the page name over
+	// the labels in two rows of four, laid out like the knobs, in large text if it fits.
 	static void flash_lane_knob_page(uint8_t lane, uint8_t page_index, uint32_t update_key) {
 		LaneKnobPage page;
 		const uint8_t page_count = session_lanes.knob_page_count(lane);
 		if (!session_lanes.get_knob_page(lane, page_index, page)) {
-			const char* label = session_lanes.lane_label(lane);
-			char text[MENU_FLASH_TEXT_MAX];
-			if (label[0] == '\0')
-				snprintf(text, sizeof(text), "(empty)");
+			const char* text = "no knob pages";
+			if (session_lanes.behaviour(lane) == nullptr)
+				text = "nothing on this lane";
 			else if (page_count > 0)
-				snprintf(text, sizeof(text), "%s: no knob page %u", label, static_cast<unsigned>(page_index + 1));
-			else
-				snprintf(text, sizeof(text), "%s", label);
-			flash_lane_message(lane, text, update_key);
+				text = "no such knob page";
+			flash_lane(lane, text, update_key);
 			return;
 		}
 
-		char source[MENU_FLASH_SOURCE_MAX];
-		const int source_length = snprintf(
-			source,
-			sizeof(source),
-			"Lane %u: %s",
-			static_cast<unsigned>(lane + 1),
-			session_lanes.lane_label(lane)
-		);
-		// a long behaviour name: drop "Lane " rather than the end of the name
-		if (source_length >= static_cast<int>(sizeof(source)))
-			snprintf(source, sizeof(source), "%u: %s", static_cast<unsigned>(lane + 1), session_lanes.lane_label(lane));
-
-		char text[MENU_FLASH_TEXT_MAX];
-		const int title_length = snprintf(
-			text,
-			sizeof(text),
-			"%s (%u/%u)\n",
-			page.name,
+		char corner[8];
+		snprintf(
+			corner,
+			sizeof(corner),
+			"%u/%u",
 			static_cast<unsigned>(page_index + 1),
 			static_cast<unsigned>(page_count)
 		);
+		char text[MENU_FLASH_TEXT_MAX];
+		const int name_length = snprintf(text, sizeof(text), "%s\n", page.name);
 		if (
-			title_length > 0
-			&& title_length < static_cast<int>(sizeof(text))
+			name_length > 0
+			&& name_length < static_cast<int>(sizeof(text))
 		)
-			lane_knob_page_layout(page, text + title_length, sizeof(text) - title_length);
+			lane_knob_page_layout(page, text + name_length, sizeof(text) - name_length);
 
-		MenuFlashMessage message(source, text, DEFAULT_FLASH_MESSAGE_MS, session_lanes.lane_colour(lane, C_WHITE));
-		message.update_key = update_key;
-		// all three lines in large text, in a box as wide as the screen allows, so four 4-character
-		// labels fit a 240-pixel screen; the flash drops to a smaller size if they still don't
+		MenuFlashMessage message = lane_flash_message(lane, text, update_key, corner);
+		// four 4-character labels a row fit a 240-pixel screen in large text; smaller if they don't
 		message.max_text_size = 2;
-		message.wide = true;
 		message_flash(message);
 	}
 
@@ -427,12 +425,7 @@ void SessionLanes::setup_saveable_settings() {
 			DeviceBehaviourUltimateBase::max_lane_knob_menu_pages
 		);
 		if (count == 0) {
-			const char* label = session_lanes.lane_label(lane);
-			if (label[0] == '\0')
-				label = "(empty)";
-			char text[MENU_FLASH_TEXT_MAX];
-			snprintf(text, sizeof(text), "%s: no menu page", label);
-			flash_lane_message(lane, text, update_key);
+			flash_lane(lane, "no menu page", update_key);
 			return;
 		}
 		open_menu_page(menu_page_cycle.next(indexes, count, menu->get_selected_page_index()));
@@ -447,6 +440,11 @@ void SessionLanes::setup_saveable_settings() {
 #endif
 
 void session_loop() {
+	// storing and launching clips (pads only record what to do)
+	session_clips.loop();
+	// mute and solo: changes at the bar, and keeping the matrix's silenced connections up to date
+	session_mutes.loop();
+
 	#ifdef ENABLE_SCREEN
 		static constexpr uint32_t select_message_key = 0x4c414e45u;	// "LANE"
 		static constexpr uint32_t lock_message_key = 0x4c4f434bu;	// "LOCK"
@@ -482,15 +480,13 @@ void session_loop() {
 		const uint8_t locked_lane = session_lanes.lock_feedback_lane;
 		if (locked_lane != SessionLanes::no_lane) {
 			session_lanes.lock_feedback_lane = SessionLanes::no_lane;
-			char text[MENU_FLASH_TEXT_MAX];
 			const char* state = "unlocked";
 			const LaneLock lock = session_lanes.lane_lock(locked_lane);
 			if (lock == LaneLock::Frozen)
 				state = "frozen";
 			else if (lock == LaneLock::Locked)
 				state = "locked";
-			snprintf(text, sizeof(text), "%s %s", session_lanes.lane_label(locked_lane), state);
-			flash_lane_message(locked_lane, text, lock_message_key);
+			flash_lane(locked_lane, state, lock_message_key);
 		}
 	#endif
 }

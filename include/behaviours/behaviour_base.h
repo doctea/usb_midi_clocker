@@ -499,6 +499,12 @@ class DeviceBehaviourUltimateBase :
     virtual LaneLock get_lane_lock() { return LaneLock::Unlocked; }
     virtual void set_lane_lock(LaneLock lock) { (void)lock; }
 
+    // Session clips (session/session_clips.h) apply a clip between these two calls. Behaviours with a
+    // lane lock unlock for the apply and lock again afterwards, so the clip is heard and the lane stays
+    // locked or frozen on it.
+    virtual void begin_clip_launch() {}
+    virtual void end_clip_launch() {}
+
     // Session lane device-knob pages (session/lane_knobs.h): none by default.
     virtual uint8_t get_lane_knob_page_count() { return 0; }
     virtual bool get_lane_knob_page(uint8_t index, LaneKnobPage &page) { (void)index; (void)page; return false; }

@@ -34,8 +34,8 @@ of clips; see [rescue/05-session-v1.md](rescue/05-session-v1.md).)
 ## For developers
 
 - What a Scene Launch press, hold and release do:
-  `include/session/scene_button.h`, tested by
-  `test/native/scene_button_test.cpp`. The arranger's
+  `include/session/launch_button.h` (shared with the clip pads), tested by
+  `test/native/launch_button_test.cpp`. The arranger's
   `queue_phrase_section(section, phrase_cycle)` (midihelpers) does the
   waiting: the section starts on a phrase number that's a multiple of the
   cycle.

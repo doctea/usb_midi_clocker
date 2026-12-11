@@ -23,6 +23,9 @@ struct MIDIConnectionPolicy {
     MIDIConnectionQuantiseMode quantise_mode = MIDIConnectionQuantiseMode::INHERIT_BEHAVIOUR;
     MIDIConnectionNoteMapMode note_map_mode = MIDIConnectionNoteMapMode::NONE;
     bool paused = false;
+    // Session solo (docs/session-mute.md): a connection that isn't on a lane is silenced while a lane
+    // is soloed only if this is set. Connections on a lane always follow solo.
+    bool follow_solo = false;
 };
 
 inline bool midi_connection_policy_valid(const MIDIConnectionPolicy &policy) {
@@ -50,7 +53,8 @@ inline bool midi_parse_connection_policy(const char *text, MIDIConnectionPolicy 
         const bool quantise = length == 8 && strncmp(key, "quantise", length) == 0;
         const bool note_map = length == 8 && strncmp(key, "note_map", length) == 0;
         const bool paused = length == 6 && strncmp(key, "paused", length) == 0;
-        if (version || channel || quantise || note_map || paused) {
+        const bool solo = length == 4 && strncmp(key, "solo", length) == 0;
+        if (version || channel || quantise || note_map || paused || solo) {
             if (equals == nullptr) return false;
             const char *value = equals + 1;
             while (value < end && isspace(static_cast<unsigned char>(*value))) ++value;
@@ -73,6 +77,9 @@ inline bool midi_parse_connection_policy(const char *text, MIDIConnectionPolicy 
             } else if (note_map) {
                 if (number > static_cast<unsigned int>(MIDIConnectionNoteMapMode::RESERVED)) return false;
                 policy.note_map_mode = static_cast<MIDIConnectionNoteMapMode>(number);
+            } else if (solo) {
+                if (number > 1) return false;
+                policy.follow_solo = number != 0;
             } else {
                 if (number > 1) return false;
                 policy.paused = number != 0;
@@ -84,11 +91,13 @@ inline bool midi_parse_connection_policy(const char *text, MIDIConnectionPolicy 
     return true;
 }
 
+// "solo=1" is only written when set, so existing saved routes stay as they were.
 inline bool midi_format_connection_policy(char *out, size_t size, const MIDIConnectionPolicy &policy) {
-    const int length = snprintf(out, size, "version=2;channel=%u;quantise=%u;note_map=%u;paused=%u",
+    const int length = snprintf(out, size, "version=2;channel=%u;quantise=%u;note_map=%u;paused=%u%s",
         static_cast<unsigned int>(policy.fixed_channel),
         static_cast<unsigned int>(policy.quantise_mode),
-        static_cast<unsigned int>(policy.note_map_mode), policy.paused ? 1u : 0u);
+        static_cast<unsigned int>(policy.note_map_mode), policy.paused ? 1u : 0u,
+        policy.follow_solo ? ";solo=1" : "");
     return length >= 0 && static_cast<size_t>(length) < size;
 }
 
@@ -104,6 +113,7 @@ public:
         MIDIConnectionPolicy policy;
         uint32_t last_activity_ms = 0;
         bool has_activity = false;
+        bool silenced = false;      // by Session mute/solo; not saved, and not part of the policy
     };
 
     MIDIConnectionStore() { clear(); }
