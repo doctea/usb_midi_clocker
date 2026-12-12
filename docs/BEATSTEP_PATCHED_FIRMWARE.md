@@ -209,6 +209,18 @@ Nexus6 (from v10):
 - The pattern display's title shows "change queued" while one waits.
 - Console: `beatstep mode <0-2>`, `beatstep changeon <0-5>`, `beatstep barsync`.
 
+Nexus6 modulation:
+- **Parameters:** Rotation, Window start, Length, Step size, Direction, Swing
+  and Gate can all be modulated. Length and step size need v10 to stay in phase;
+  rotation and window start need v9.
+- **Base value:** each Parameter's value is the base, and modulation is added on
+  top. The menu controls, console and saved scenes set the base. A change the
+  BeatStep reports (its panel, a memory recall, a rotation reset) becomes the
+  new base, and isn't sent back.
+- **Where:** on the BeatStep page, under "Modulation". Pick a Parameter, then
+  set its value, range and modulation slots with the shared controls. There's
+  no separate parameters page.
+
 ### Things not covered (yet)
 
 - Pad/knob mappings (SysEx groups 1–6) are **not** reported or dumped. Playhead,

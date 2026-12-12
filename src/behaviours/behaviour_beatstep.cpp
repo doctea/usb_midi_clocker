@@ -285,6 +285,7 @@ void beatstep_handle_control_change(uint8_t inChannel, uint8_t inNumber, uint8_t
     #include "menuitems_object_multitoggle.h"
     #include "mymenu/menuitems_harmony.h"
     #include "mymenu/menu_beatstep_pattern.h"
+    #include "mymenu/menu_lowmemory_shared.h"
 
     FLASHMEM //DeviceBehaviour_Beatstep::make_menu_items() causes a section type conflict with virtual void DeviceBehaviour_Beatstep::setup_callbacks()
     MenuItemList *DeviceBehaviour_Beatstep::make_menu_items() {
@@ -440,6 +441,11 @@ void beatstep_handle_control_change(uint8_t inChannel, uint8_t inNumber, uint8_t
             note_options->add(legato);
         
             menuitems->add(note_options);
+
+            // modulation: pick one of the Parameters (Rotation, Window start, Length, Step size, Direction, Swing,
+            // Gate), then set its base value, range and modulation slots with the shared controls below
+            menuitems->add(new SeparatorMenuItem("Modulation"));
+            add_lowmemory_parameter_controls(this->menuitems, "Parameter", this->get_parameters());
 
             menuitems->add(new CallbackMenuItem(
                 "Firmware link", [=](void) -> const char * { return this->get_link_status(); }
