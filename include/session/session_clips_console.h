@@ -14,6 +14,7 @@
 
 #include "saveloadlib.h"
 #include "session/session_clips.h"
+#include "session/console_lane.h"
 
 namespace session_clips_console {
 
@@ -25,6 +26,7 @@ namespace session_clips_console {
 		Serial_println("    clips letgo <lane 1-8> - like Shift + Clip Stop: keep the sound, stop following clips");
 		Serial_println("    clips clear <lane 1-8> <row 1-10> - delete a clip");
 		Serial_println("    clips info <lane 1-8> <row 1-10> - the settings a clip holds");
+		Serial_println("    clips scope <lane 1-8> - the lane's scene settings that clips leave alone (no SL_SCOPE_CLIP)");
 	}
 
 	inline char pad_symbol(ClipPadState state) {
@@ -63,7 +65,7 @@ namespace session_clips_console {
 		}
 		for (uint8_t lane = 0; lane < SessionClips::lane_count; ++lane) {
 			if (session_clips.stop_queued(lane))
-				Serial_printf("  lane %u: Clip Stop queued\n", static_cast<unsigned>(lane + 1));
+				Serial_printf("  %s: Clip Stop queued\n", SessionLanes::lane_name(lane));
 		}
 		Serial_printf(
 			"%u clips, %u bytes\n",
@@ -75,12 +77,12 @@ namespace session_clips_console {
 	inline void print_info(uint8_t lane, int8_t row) {
 		const SL_SnapshotSet* clip = session_clips.snapshot(lane, row);
 		if (clip == nullptr) {
-			Serial_printf("Lane %u clip %i: empty\n", static_cast<unsigned>(lane + 1), row + 1);
+			Serial_printf("%s clip %i: empty\n", SessionLanes::lane_name(lane), row + 1);
 			return;
 		}
 		Serial_printf(
-			"Lane %u clip %i: %u settings\n",
-			static_cast<unsigned>(lane + 1),
+			"%s clip %i: %u settings\n",
+			SessionLanes::lane_name(lane),
 			row + 1,
 			static_cast<unsigned>(clip->count)
 		);
@@ -93,20 +95,56 @@ namespace session_clips_console {
 		}
 	}
 
+	// Settings under host that a scene saves but a clip leaves alone; returns how many
+	inline unsigned print_left_out(ISaveableSettingHost* host, uint8_t depth = 0) {
+		if (
+			host == nullptr
+			|| depth >= 32
+		)
+			return 0;
+		unsigned count = 0;
+		for (uint8_t index = 0; index < host->setting_count; ++index) {
+			const ISaveableSettingHost::SettingEntry& slot = host->settings[index];
+			if (
+				slot.setting == nullptr
+				|| !(slot.mask & SL_SCOPE_SCENE)
+				|| (slot.mask & SL_SCOPE_CLIP)
+			)
+				continue;
+			Serial_printf("  %s / %s\n", host->get_path_segment(), slot.setting->label);
+			++count;
+		}
+		for (uint8_t index = 0; index < host->child_count; ++index)
+			count += print_left_out(host->children[index].host, depth + 1);
+		return count;
+	}
+
+	inline void print_scope(uint8_t lane) {
+		DeviceBehaviourUltimateBase* behaviour = session_lanes.behaviour(lane);
+		if (behaviour == nullptr) {
+			Serial_printf("%s: nothing on this lane\n", SessionLanes::lane_name(lane));
+			return;
+		}
+		Serial_printf(
+			"%s (%s): saved with the scene, left alone by clips:\n",
+			SessionLanes::lane_name(lane),
+			session_lanes.lane_title(lane)
+		);
+		const unsigned count = print_left_out(behaviour);
+		Serial_printf("%u settings\n", count);
+	}
+
 	// "<lane> <row>", both counted from 1
 	inline bool parse_lane_row(const char* text, uint8_t& lane, int8_t& row) {
-		int lane_number = 0;
-		int row_number = 0;
-		if (sscanf(text, "%d %d", &lane_number, &row_number) != 2)
+		const char* rest = "";
+		if (!parse_console_lane(text, lane, &rest))
 			return false;
+		const int row_number = atoi(rest);
 		if (
-			lane_number < 1
-			|| lane_number > SessionClips::lane_count
-			|| row_number < 1
+			row_number < 1
 			|| row_number > SessionClips::row_count
 		)
 			return false;
-		lane = static_cast<uint8_t>(lane_number - 1);
 		row = static_cast<int8_t>(row_number - 1);
 		return true;
 	}
@@ -124,19 +162,25 @@ namespace session_clips_console {
 			strcmp(subcommand, "stop") == 0
 			|| strcmp(subcommand, "letgo") == 0
 		) {
-			const int lane_number = atoi(arguments);
-			if (
-				lane_number < 1
-				|| lane_number > SessionClips::lane_count
-			) {
+			uint8_t lane = 0;
+			if (!parse_console_lane(arguments, lane)) {
 				Serial_printf("Usage: clips %s <lane 1-8>\n", subcommand);
 				return true;
 			}
 			if (strcmp(subcommand, "stop") == 0)
-				session_clips.stop(static_cast<uint8_t>(lane_number - 1));
+				session_clips.stop(lane);
 			else
-				session_clips.let_go(static_cast<uint8_t>(lane_number - 1));
+				session_clips.let_go(lane);
 			print_grid();
+			return true;
+		}
+		if (strcmp(subcommand, "scope") == 0) {
+			uint8_t lane = 0;
+			if (!parse_console_lane(arguments, lane)) {
+				Serial_println("Usage: clips scope <lane 1-8>");
+				return true;
+			}
+			print_scope(lane);
 			return true;
 		}
 

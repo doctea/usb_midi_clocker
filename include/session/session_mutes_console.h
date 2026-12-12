@@ -12,6 +12,7 @@
 #include <shared_debug.h>
 
 #include "session/session_mutes.h"
+#include "session/console_lane.h"
 
 namespace session_mutes_console {
 
@@ -24,13 +25,10 @@ namespace session_mutes_console {
 
 	inline void print_state() {
 		for (uint8_t lane = 0; lane < SessionMutes::lane_count; ++lane) {
-			const char* label = session_lanes.lane_label(lane);
-			if (label[0] == '\0')
-				label = "(empty)";
 			Serial_printf(
-				"  lane %u: %-20s %s%s%s%s\n",
-				static_cast<unsigned>(lane + 1),
-				label,
+				"  %s: %-20s %s%s%s%s\n",
+				SessionLanes::lane_name(lane),
+				session_lanes.lane_title(lane),
 				session_mutes.muted(lane) ? "muted" : "active",
 				session_mutes.soloed(lane) ? ", soloed" : "",
 				session_mutes.mute_waiting(lane) ? ", mute changes at the bar" : "",
@@ -42,20 +40,16 @@ namespace session_mutes_console {
 
 	// command is "mute" or "solo", then "<lane>", and optionally "add" (solo only) and "bar"
 	inline bool execute(const char* command, const char* lane_text, const char* rest) {
-		const int lane_number = atoi(lane_text);
-		if (
-			lane_number < 1
-			|| lane_number > SessionMutes::lane_count
-		) {
+		uint8_t lane = 0;
+		if (!parse_console_lane(lane_text, lane)) {
 			Serial_printf("Usage: %s <lane 1-8> [add] [bar]\n", command);
 			return true;
 		}
-		const uint8_t lane = static_cast<uint8_t>(lane_number - 1);
 		const bool at_bar = strstr(rest, "bar") != nullptr;
 		if (strcmp(command, "mute") == 0)
 			session_mutes.press_mute(lane, at_bar);
 		else if (strstr(rest, "add") != nullptr)
-			session_mutes.set_soloed(lane, !session_mutes.soloed(lane), at_bar);
+			session_mutes.toggle_soloed(lane, at_bar);
 		else {
 			session_mutes.press_solo(lane, at_bar);
 			session_mutes.release_solo(lane);

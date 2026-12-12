@@ -29,18 +29,13 @@
 		uint32_t update_key,
 		const char* corner = nullptr
 	) {
-		char source[MENU_FLASH_SOURCE_MAX];
-		snprintf(source, sizeof(source), "Lane %u", static_cast<unsigned>(lane + 1));
 		MenuFlashMessage message(
-			source,
+			SessionLanes::lane_name(lane),
 			text,
 			DEFAULT_FLASH_MESSAGE_MS,
 			session_lanes.lane_colour(lane, C_WHITE)
 		);
-		const char* label = session_lanes.lane_label(lane);
-		if (label[0] == '\0')
-			label = "(empty)";
-		message.set_title(label, corner);
+		message.set_title(session_lanes.lane_title(lane), corner);
 		message.update_key = update_key;
 		message.wide = true;
 		return message;

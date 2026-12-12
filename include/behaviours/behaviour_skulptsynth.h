@@ -209,6 +209,10 @@ class DeviceBehaviour_SkulptSynth
         virtual const char *get_label() override {
             return "SkulptSynth";
         }
+        // Session: can go on a lane (session/session_lanes.h)
+        virtual LaneRole get_lane_role() override {
+            return LaneRole::Destination;
+        }
         virtual bool transmits_midi_notes() { return true; }
         virtual bool supports_note_limits() { return true; }
         virtual PitchBendSupport get_pitch_bend_support() const override {

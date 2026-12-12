@@ -26,12 +26,12 @@ controls" are described in [direct-controls.md](direct-controls.md).
 - FlexiArp's 4 patterns each have their own density group, so its Den1–4
   are one per pattern.
 
-**Turing** (`include/behaviours/behaviour_turingmachine.h`), two per page,
-one on each row:
-- pages 1–2 "TM 1/2", "TM 3/4": probability, steps, duration, mutation lock
+**Turing** (`include/behaviours/behaviour_turingmachine.h`), one page per
+channel, "TM 1" to "TM 4":
+- top row: that pattern's probability, steps, duration, mutation lock
   amount;
-- pages 3–4 "Out 1/2", "Out 3/4": the note-limit knobs (below), then
-  octave.
+- bottom row: that output's note-limit knobs (below), then octave.
+- The whole page flashes in the pattern's colour.
 - Pages 5–8 are free (e.g. for a combined output later).
 
 **Neutron** (`include/behaviours/behaviour_midibass.h`), one page "Notes":
@@ -54,13 +54,14 @@ Freezing a lane never holds them.
 
 - **Session** shows the menu page for what the knobs are editing: the
   selected lane's current bank.
-- Press again for the next page of that bank, e.g. TM 1 then TM 2, or Out 1
-  then Out 2. After the last one, it goes back to where the menu was.
+- Press again for the next page of that bank, e.g. Turing's TM 1 pattern
+  page, then its output page. After the last one, it goes back to where the
+  menu was.
 - **Shift + Session** goes straight back.
 - Changing bank or lane mid-way keeps the place to go back to.
 - Which pages: EucDrums/FlexiArp "Groups" → the page with the densities;
-  pattern banks → each pattern's page. Turing → each pattern's or output's
-  page. Other lanes → the behaviour's own page.
+  pattern banks → each pattern's page. Turing → the channel's pattern page,
+  then its output page. Other lanes → the behaviour's own page.
 - While MIDI Learn is on, Session keeps its old job: choosing whether the
   APC40 takes part.
 - Console: `lanes page`, `lanes page back`.
@@ -70,7 +71,8 @@ Freezing a lane never holds them.
 - It edits the setting's **base value**. Modulation still applies on top.
 - The screen flashes e.g. `Kick: Steps 12`, with a bar.
 - The flash is in the pattern's colour for pattern knobs (as in its menu
-  pages), and the lane's colour otherwise.
+  pages) and for all of a Turing channel's page, and the lane's colour
+  otherwise.
 - Rings follow the value, and are only rewritten when they've drifted, so a
   turn is never fought.
 
@@ -116,6 +118,14 @@ pan pot's centre click.
 - The notes stop changing.
 - Steps and duration hold the values they had when it froze, modulation
   included. Turns are kept and heard on unfreeze.
+
+## Putting a behaviour on a lane
+
+Override `get_lane_role()` in the behaviour, returning `LaneRole::Generator`
+(it makes notes, e.g. Turing) or `LaneRole::Destination` (it plays them, e.g.
+Neutron). That's all: it then appears in the lane menus and `lanes
+candidates`. Its label is the lane's name everywhere, and its colour is the
+lane's colour.
 
 ## Adding knob pages to another lane
 

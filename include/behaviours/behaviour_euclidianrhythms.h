@@ -72,6 +72,10 @@ class VirtualBehaviour_EuclidianRhythms : public VirtualBehaviour_EuclidianBase 
     virtual const char *get_label() override {
         return (const char*)"Euclidian Rhythms";
     }
+    // Session: can go on a lane (session/session_lanes.h)
+    virtual LaneRole get_lane_role() override {
+        return LaneRole::Generator;
+    }
 
     virtual void sendNoteOn(uint8_t note, uint8_t velocity, uint8_t channel) override {
         // this was/should really be receive_note_on ...

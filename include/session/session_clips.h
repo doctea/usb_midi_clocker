@@ -62,7 +62,7 @@ private:
 		ClipLane::none, ClipLane::none, ClipLane::none, ClipLane::none
 	};
 	bool let_go_requests[lane_count] = {};
-	int8_t empty_lane_pressed = -1;		// a pad on a lane with nothing on it, to say so from loop()
+	LaneNotice empty_lane_notice;		// a pad on a lane with nothing on it, to say so from loop()
 
 	static bool valid(uint8_t lane, int8_t row);
 	void forget_lane(uint8_t lane);

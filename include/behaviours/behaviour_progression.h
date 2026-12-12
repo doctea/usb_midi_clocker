@@ -90,6 +90,10 @@ class VirtualBehaviour_Progression : virtual public VirtualBehaviourBase {
     virtual const char *get_label() override {
         return (const char*)"Progression";
     }
+    // Session: can go on a lane (session/session_lanes.h)
+    virtual LaneRole get_lane_role() override {
+        return LaneRole::Generator;
+    }
 
     virtual int getType() override {
         return BehaviourType::virt;
@@ -156,9 +160,9 @@ class VirtualBehaviour_Progression : virtual public VirtualBehaviourBase {
 
     virtual void setup_saveable_settings() override {
         DeviceBehaviourUltimateBase::setup_saveable_settings();
-        register_setting(new VarSetting<uint8_t>("Chord octave",    "Progression", &chord_octave), SL_SCOPE_SCENE);
-        register_setting(new VarSetting<uint8_t>("Bass octave",     "Progression", &bass_octave), SL_SCOPE_SCENE);
-        register_setting(new VarSetting<uint8_t>("Topline octave",  "Progression", &topline_octave), SL_SCOPE_SCENE);
+        register_setting(new VarSetting<uint8_t>("Chord octave",    "Progression", &chord_octave), SL_SCOPE_SCENE | SL_SCOPE_CLIP);
+        register_setting(new VarSetting<uint8_t>("Bass octave",     "Progression", &bass_octave), SL_SCOPE_SCENE | SL_SCOPE_CLIP);
+        register_setting(new VarSetting<uint8_t>("Topline octave",  "Progression", &topline_octave), SL_SCOPE_SCENE | SL_SCOPE_CLIP);
     }
 
 

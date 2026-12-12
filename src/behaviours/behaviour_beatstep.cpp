@@ -177,6 +177,14 @@ void beatstep_handle_control_change(uint8_t inChannel, uint8_t inNumber, uint8_t
     #include "mymenu/menuitems_harmony.h"
     #include "mymenu/menu_beatstep_pattern.h"
 
+    MenuItemList *DeviceBehaviour_Beatstep::make_menu_items_device() {
+        // dummy device menuitems
+        menuitems->add(new CallbackMenuItem(
+            "Firmware link", [=](void) -> const char * { return this->get_link_status(); }
+        ));
+        return this->menuitems;
+    }
+
     FLASHMEM //DeviceBehaviour_Beatstep::make_menu_items() causes a section type conflict with virtual void DeviceBehaviour_Beatstep::setup_callbacks()
     MenuItemList *DeviceBehaviour_Beatstep::make_menu_items() {
         DeviceBehaviourUltimateBase::make_menu_items();
@@ -281,9 +289,6 @@ void beatstep_handle_control_change(uint8_t inChannel, uint8_t inNumber, uint8_t
         
             menuitems->add(note_options);
 
-            menuitems->add(new CallbackMenuItem(
-                "Firmware link", [=](void) -> const char * { return this->get_link_status(); }
-            ));
             menuitems->add(new LambdaActionItem("Re-sync with BeatStep", [=]() -> void { this->link_reset(); } ));
         #endif
 

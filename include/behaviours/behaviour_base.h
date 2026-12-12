@@ -52,7 +52,7 @@ enum class PitchBendSupport : uint8_t {
 
 struct LaneKnobPage;    // session/lane_knobs.h
 
-#include "session/lane_lock_state.h"    // LaneLock
+#include "session/lane_lock_state.h"    // LaneLock, LaneRole
 
 // enum NOTE_MODE moved to midihelpers and renamed NOTE_LIMIT_MODE
 
@@ -518,6 +518,9 @@ class DeviceBehaviourUltimateBase :
         }
     }
 
+    // Session lanes: a behaviour that returns Generator or Destination can be put on a lane.
+    virtual LaneRole get_lane_role() { return LaneRole::None; }
+
     // Session lane lock: behaviours whose generated material can be held in place override these.
     // By default there is nothing to lock, so the lane's Record Arm stays dark.
     virtual bool supports_lane_lock() { return false; }                 // can freeze
@@ -560,16 +563,16 @@ class DeviceBehaviourUltimateBase :
         if (this->transmits_midi_notes()) {
             register_setting(new LSaveableSetting<int8_t>("lowest_note",       "Note restriction", nullptr,
                 [this](int8_t v) { this->setLowestNote(v); },
-                [this]() -> int8_t { return this->getLowestNote(); }), SL_SCOPE_SCENE);
+                [this]() -> int8_t { return this->getLowestNote(); }), SL_SCOPE_SCENE | SL_SCOPE_CLIP);
             register_setting(new LSaveableSetting<int8_t>("highest_note",      "Note restriction", nullptr,
                 [this](int8_t v) { this->setHighestNote(v); },
-                [this]() -> int8_t { return this->getHighestNote(); }), SL_SCOPE_SCENE);
+                [this]() -> int8_t { return this->getHighestNote(); }), SL_SCOPE_SCENE | SL_SCOPE_CLIP);
             register_setting(new LSaveableSetting<NOTE_LIMIT_MODE>("lowest_note_mode",  "Note restriction", nullptr,
                 [this](NOTE_LIMIT_MODE v) { this->setLowestNoteMode(v); },
-                [this]() -> NOTE_LIMIT_MODE { return this->getLowestNoteMode(); }), SL_SCOPE_SCENE);
+                [this]() -> NOTE_LIMIT_MODE { return this->getLowestNoteMode(); }), SL_SCOPE_SCENE | SL_SCOPE_CLIP);
             register_setting(new LSaveableSetting<NOTE_LIMIT_MODE>("highest_note_mode", "Note restriction", nullptr,
                 [this](NOTE_LIMIT_MODE v) { this->setHighestNoteMode(v); },
-                [this]() -> NOTE_LIMIT_MODE { return this->getHighestNoteMode(); }), SL_SCOPE_SCENE);
+                [this]() -> NOTE_LIMIT_MODE { return this->getHighestNoteMode(); }), SL_SCOPE_SCENE | SL_SCOPE_CLIP);
         }
 
         // Register FloatParameters as children so their save/load is handled by the tree

@@ -1,45 +1,18 @@
 #include "Config.h"
-#include "ConfigMidi.h"		// defines ENABLE_NEUTRON etc.
+#include "ConfigMidi.h"
 
 #ifdef ENABLE_SESSION
 
 #include "session/session_lanes.h"
-#include "session/session_flash.h"
 
+#include <initializer_list>
 #include <stdio.h>
 #include <string.h>
 
 #include "behaviours/behaviour_base.h"
-#ifdef ENABLE_EUCLIDIAN
-	#include "behaviours/behaviour_euclidianrhythms.h"
-#endif
-#ifdef ENABLE_FLEXIARP
-	#include "behaviours/behaviour_flexiarp.h"
-#endif
-#ifdef ENABLE_TURINGMACHINE
-	#include "behaviours/behaviour_turingmachine.h"
-#endif
-#ifdef ENABLE_PROGRESSION
-	#include "behaviours/behaviour_progression.h"
-#endif
-#ifdef ENABLE_SKULPTSYNTH
-	#include "behaviours/behaviour_skulptsynth.h"
-#endif
-#ifdef ENABLE_NEUTRON
-	#include "behaviours/behaviour_neutron.h"
-#endif
+#include "behaviours/behaviour_manager.h"
 
-#ifdef ENABLE_SCREEN
-	#include "menu.h"
-	#include "menu_flash.h"
-	#include "session/menu_page_cycle.h"
-	#ifdef ENABLE_PROGRESSION
-		#include "session/session_scenes.h"
-	#endif
-#endif
-
-#include "session/session_clips.h"
-#include "session/session_mutes.h"
+#include "session/session_mutes.h"		// saved with the lanes
 
 SessionLanes session_lanes;
 
@@ -49,37 +22,36 @@ SessionLanes::SessionLanes() {
 		lanes[lane] = no_candidate;
 }
 
+// Every behaviour that says it can go on a lane (get_lane_role()), generators first.
 // The behaviours are created during setup, so the list is filled in on first use rather than at construction.
 void SessionLanes::build_candidates() {
-	if (candidates_found > 0)
+	if (
+		candidates_found > 0
+		|| behaviour_manager == nullptr
+		|| behaviour_manager->behaviours == nullptr
+	)
 		return;
 
-	auto add = [this](DeviceBehaviourUltimateBase* behaviour, LaneRole role) {
-		if (behaviour == nullptr || candidates_found >= max_candidates)
-			return;
-		candidates[candidates_found].behaviour = behaviour;
-		candidates[candidates_found].role = role;
-		++candidates_found;
-	};
+	for (LaneRole role : {LaneRole::Generator, LaneRole::Destination}) {
+		for (DeviceBehaviourUltimateBase* behaviour : *behaviour_manager->behaviours) {
+			if (
+				behaviour == nullptr
+				|| behaviour->get_lane_role() != role
+				|| candidates_found >= max_candidates
+			)
+				continue;
+			candidates[candidates_found].behaviour = behaviour;
+			candidates[candidates_found].role = role;
+			++candidates_found;
+		}
+	}
+}
 
-	#ifdef ENABLE_EUCLIDIAN
-		add(behaviour_euclidianrhythms, LaneRole::Generator);
-	#endif
-	#ifdef ENABLE_FLEXIARP
-		add(behaviour_flexiarp, LaneRole::Generator);
-	#endif
-	#ifdef ENABLE_TURINGMACHINE
-		add(behaviour_turingmachine, LaneRole::Generator);
-	#endif
-	#ifdef ENABLE_PROGRESSION
-		add(behaviour_progression, LaneRole::Generator);
-	#endif
-	#ifdef ENABLE_SKULPTSYNTH
-		add(behaviour_skulptsynth, LaneRole::Destination);
-	#endif
-	#ifdef ENABLE_NEUTRON
-		add(behaviour_neutron, LaneRole::Destination);
-	#endif
+LaneRole SessionLanes::lane_role(uint8_t lane) {
+	DeviceBehaviourUltimateBase* assigned = behaviour(lane);
+	if (assigned == nullptr)
+		return LaneRole::None;
+	return assigned->get_lane_role();
 }
 
 uint8_t SessionLanes::candidate_count() {
@@ -147,6 +119,23 @@ const char* SessionLanes::lane_label(uint8_t lane) {
 	return assigned->get_label();
 }
 
+const char* SessionLanes::lane_title(uint8_t lane) {
+	const char* label = lane_label(lane);
+	if (label[0] == '\0')
+		return "(empty)";
+	return label;
+}
+
+const char* SessionLanes::lane_name(uint8_t lane) {
+	static_assert(lane_count == 8, "one name per lane");
+	static const char* const names[lane_count] = {
+		"Lane 1", "Lane 2", "Lane 3", "Lane 4", "Lane 5", "Lane 6", "Lane 7", "Lane 8"
+	};
+	if (lane >= lane_count)
+		return "Lane ?";
+	return names[lane];
+}
+
 #ifdef ENABLE_SCREEN
 	uint16_t SessionLanes::lane_colour(uint8_t lane, uint16_t empty_colour) {
 		DeviceBehaviourUltimateBase* assigned = behaviour(lane);
@@ -205,7 +194,7 @@ const char* SessionLanes::knob_held_reason(LaneLock lock, const LaneKnob& knob) 
 		knob.frozen_with_lane
 		&& lock == LaneLock::Frozen
 	)
-		return "frozen";
+		return lane_lock_name(LaneLock::Frozen);
 	if (knob.hold_source != nullptr)
 		return knob.hold_source->knob_held_reason();
 	return nullptr;
@@ -234,7 +223,7 @@ bool SessionLanes::set_lane_lock(uint8_t lane, LaneLock lock) {
 	if (lock == LaneLock::Locked && !lane_lock_without_freeze_supported(lane))
 		lock = LaneLock::Frozen;
 	behaviour(lane)->set_lane_lock(lock);
-	lock_feedback_lane = lane;
+	lock_notice.post(lane);
 	return true;
 }
 
@@ -321,174 +310,6 @@ void SessionLanes::setup_saveable_settings() {
 		),
 		SL_SCOPE_PROJECT
 	);
-}
-
-#ifdef ENABLE_SCREEN
-	// What the device knobs now do: the lane's heading with "1/3" on the right, then the page name over
-	// the labels in two rows of four, laid out like the knobs, in large text if it fits.
-	static void flash_lane_knob_page(uint8_t lane, uint8_t page_index, uint32_t update_key) {
-		LaneKnobPage page;
-		const uint8_t page_count = session_lanes.knob_page_count(lane);
-		if (!session_lanes.get_knob_page(lane, page_index, page)) {
-			const char* text = "no knob pages";
-			if (session_lanes.behaviour(lane) == nullptr)
-				text = "nothing on this lane";
-			else if (page_count > 0)
-				text = "no such knob page";
-			flash_lane(lane, text, update_key);
-			return;
-		}
-
-		char corner[8];
-		snprintf(
-			corner,
-			sizeof(corner),
-			"%u/%u",
-			static_cast<unsigned>(page_index + 1),
-			static_cast<unsigned>(page_count)
-		);
-		char text[MENU_FLASH_TEXT_MAX];
-		const int name_length = snprintf(text, sizeof(text), "%s\n", page.name);
-		if (
-			name_length > 0
-			&& name_length < static_cast<int>(sizeof(text))
-		)
-			lane_knob_page_layout(page, text + name_length, sizeof(text) - name_length);
-
-		MenuFlashMessage message = lane_flash_message(lane, text, update_key, corner);
-		// four 4-character labels a row fit a 240-pixel screen in large text; smaller if they don't
-		message.max_text_size = 2;
-		message_flash(message);
-	}
-
-	// Adds a menu page index to the list, unless it's invalid or already there (two patterns can share one
-	// page).
-	static void add_menu_page_index(int index, int* indexes, uint8_t& count, uint8_t capacity) {
-		if (
-			index < 0
-			|| index >= menu->get_number_pages()
-			|| count >= capacity
-		)
-			return;
-		for (uint8_t i = 0; i < count; ++i) {
-			if (indexes[i] == index)
-				return;
-		}
-		indexes[count++] = index;
-	}
-
-	// The menu pages for a lane's knob page, as menu indexes: the ones the behaviour names, else the
-	// behaviour's own page. Returns how many.
-	static uint8_t lane_menu_page_indexes(uint8_t lane, uint8_t knob_page, int* indexes, uint8_t capacity) {
-		DeviceBehaviourUltimateBase* behaviour = session_lanes.behaviour(lane);
-		if (behaviour == nullptr)
-			return 0;
-
-		page_t* pages[DeviceBehaviourUltimateBase::max_lane_knob_menu_pages] = {};
-		const uint8_t page_count = behaviour->get_lane_knob_menu_pages(
-			knob_page,
-			pages,
-			DeviceBehaviourUltimateBase::max_lane_knob_menu_pages
-		);
-		uint8_t count = 0;
-		for (uint8_t i = 0; i < page_count; ++i) {
-			if (pages[i] != nullptr)
-				add_menu_page_index(menu->get_index_for_page(pages[i]), indexes, count, capacity);
-		}
-		if (count == 0)
-			add_menu_page_index(behaviour->routing_page_index, indexes, count, capacity);
-		return count;
-	}
-
-	static MenuPageCycle menu_page_cycle;
-
-	static void open_menu_page(int index) {
-		if (
-			index < 0
-			|| index >= menu->get_number_pages()
-		)
-			return;
-		menu->close_overlay();
-		menu->open_page(index);
-	}
-
-	// Session button: the next of the selected lane's pages for its current knob page, then back.
-	static void show_next_lane_menu_page(uint32_t update_key) {
-		if (menu == nullptr)
-			return;
-		const uint8_t lane = session_lanes.selected();
-		int indexes[DeviceBehaviourUltimateBase::max_lane_knob_menu_pages];
-		const uint8_t count = lane_menu_page_indexes(
-			lane,
-			session_lanes.knob_page(),
-			indexes,
-			DeviceBehaviourUltimateBase::max_lane_knob_menu_pages
-		);
-		if (count == 0) {
-			flash_lane(lane, "no menu page", update_key);
-			return;
-		}
-		open_menu_page(menu_page_cycle.next(indexes, count, menu->get_selected_page_index()));
-	}
-
-	// Shift + Session: straight back to where the menu was before the cycle started.
-	static void show_menu_page_before_cycle() {
-		if (menu == nullptr)
-			return;
-		open_menu_page(menu_page_cycle.back(menu->get_selected_page_index()));
-	}
-#endif
-
-void session_loop() {
-	// storing and launching clips (pads only record what to do)
-	session_clips.loop();
-	// mute and solo: changes at the bar, and keeping the matrix's silenced connections up to date
-	session_mutes.loop();
-
-	#ifdef ENABLE_SCREEN
-		static constexpr uint32_t select_message_key = 0x4c414e45u;	// "LANE"
-		static constexpr uint32_t lock_message_key = 0x4c4f434bu;	// "LOCK"
-		static constexpr uint32_t menu_jump_message_key = 0x4a554d50u;	// "JUMP"
-		static uint32_t reported_requests = 0;
-		static uint32_t handled_menu_next = 0;
-		static uint32_t handled_menu_back = 0;
-
-		#ifdef ENABLE_PROGRESSION
-			session_scenes_loop();
-		#endif
-
-		// the Session button is pressed in a controller callback; the page changes are done here
-		const uint32_t menu_back = session_lanes.menu_page_back_requests();
-		if (menu_back != handled_menu_back) {
-			handled_menu_back = menu_back;
-			show_menu_page_before_cycle();
-		}
-		const uint32_t menu_next = session_lanes.menu_page_next_requests();
-		if (menu_next != handled_menu_next) {
-			handled_menu_next = menu_next;
-			show_next_lane_menu_page(menu_jump_message_key);
-		}
-
-		// selecting a lane or a knob page (even the same one again) shows what the knobs now do;
-		// requests start at 0, so the default selection isn't announced at startup
-		const uint32_t requests = session_lanes.knob_page_requests();
-		if (requests != reported_requests) {
-			reported_requests = requests;
-			flash_lane_knob_page(session_lanes.selected(), session_lanes.knob_page(), select_message_key);
-		}
-
-		const uint8_t locked_lane = session_lanes.lock_feedback_lane;
-		if (locked_lane != SessionLanes::no_lane) {
-			session_lanes.lock_feedback_lane = SessionLanes::no_lane;
-			const char* state = "unlocked";
-			const LaneLock lock = session_lanes.lane_lock(locked_lane);
-			if (lock == LaneLock::Frozen)
-				state = "frozen";
-			else if (lock == LaneLock::Locked)
-				state = "locked";
-			flash_lane(locked_lane, state, lock_message_key);
-		}
-	#endif
 }
 
 #endif

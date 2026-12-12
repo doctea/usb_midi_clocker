@@ -13,6 +13,7 @@
 #include <shared_debug.h>
 
 #include "session/session_lanes.h"
+#include "session/console_lane.h"
 #include "behaviours/behaviour_base.h"
 
 namespace session_console {
@@ -20,19 +21,19 @@ namespace session_console {
 	inline void print_status() {
 		Serial_printf("Session lanes (selected: %u)\n", static_cast<unsigned>(session_lanes.selected() + 1));
 		for (uint8_t lane = 0; lane < SessionLanes::lane_count; ++lane) {
-			const char* label = session_lanes.lane_label(lane);
-			if (label[0] == '\0')
-				label = "-";
 			const char* marker = " ";
 			if (lane == session_lanes.selected())
 				marker = ">";
 			const char* lock = "";
-			const LaneLock lane_lock = session_lanes.lane_lock(lane);
-			if (lane_lock == LaneLock::Frozen)
-				lock = " [frozen]";
-			else if (lane_lock == LaneLock::Locked)
-				lock = " [locked]";
-			Serial_printf("  %s lane %u: %s%s\n", marker, static_cast<unsigned>(lane + 1), label, lock);
+			if (session_lanes.lane_lock(lane) != LaneLock::Unlocked)
+				lock = lane_lock_name(session_lanes.lane_lock(lane));
+			Serial_printf(
+				"  %s %s: %s %s\n",
+				marker,
+				SessionLanes::lane_name(lane),
+				session_lanes.lane_title(lane),
+				lock
+			);
 		}
 	}
 
@@ -90,12 +91,12 @@ namespace session_console {
 			return true;
 		}
 		if (strcmp(subcommand, "select") == 0) {
-			const int lane = atoi(arguments);
-			if (lane < 1 || lane > SessionLanes::lane_count) {
+			uint8_t lane = 0;
+			if (!parse_console_lane(arguments, lane)) {
 				Serial_println("Usage: lanes select <lane 1-8>");
 				return true;
 			}
-			session_lanes.select(static_cast<uint8_t>(lane - 1));
+			session_lanes.select(lane);
 			print_status();
 			return true;
 		}
@@ -107,27 +108,24 @@ namespace session_console {
 			return true;
 		}
 		if (strcmp(subcommand, "lock") == 0) {
-			char* rest = nullptr;
-			const long lane = strtol(arguments, &rest, 10);
-			while (rest != nullptr && isspace(static_cast<unsigned char>(*rest)))
-				++rest;
-			if (lane < 1 || lane > SessionLanes::lane_count) {
+			uint8_t lane = 0;
+			const char* rest = "";
+			if (!parse_console_lane(arguments, lane, &rest)) {
 				Serial_println("Usage: lanes lock <lane 1-8> [off|freeze|lock]");
 				return true;
 			}
-			const uint8_t index = static_cast<uint8_t>(lane - 1);
-			if (!session_lanes.lane_lock_supported(index)) {
-				Serial_printf("lanes: lane %li has nothing to lock\n", lane);
+			if (!session_lanes.lane_lock_supported(lane)) {
+				Serial_printf("lanes: %s has nothing to lock\n", SessionLanes::lane_name(lane));
 				return true;
 			}
-			if (rest == nullptr || rest[0] == '\0')
-				session_lanes.press_lane_lock(index, false);
+			if (rest[0] == '\0')
+				session_lanes.press_lane_lock(lane, false);
 			else if (strcmp(rest, "off") == 0)
-				session_lanes.set_lane_lock(index, LaneLock::Unlocked);
+				session_lanes.set_lane_lock(lane, LaneLock::Unlocked);
 			else if (strcmp(rest, "freeze") == 0)
-				session_lanes.set_lane_lock(index, LaneLock::Frozen);
+				session_lanes.set_lane_lock(lane, LaneLock::Frozen);
 			else if (strcmp(rest, "lock") == 0)
-				session_lanes.set_lane_lock(index, LaneLock::Locked);
+				session_lanes.set_lane_lock(lane, LaneLock::Locked);
 			else {
 				Serial_println("Usage: lanes lock <lane 1-8> [off|freeze|lock]");
 				return true;
@@ -136,22 +134,18 @@ namespace session_console {
 			return true;
 		}
 		if (strcmp(subcommand, "assign") == 0) {
-			char* rest = nullptr;
-			const long lane = strtol(arguments, &rest, 10);
-			while (rest != nullptr && isspace(static_cast<unsigned char>(*rest)))
-				++rest;
+			uint8_t lane = 0;
+			const char* rest = "";
 			int8_t candidate_index = SessionLanes::no_candidate;
 			if (
-				lane < 1
-				|| lane > SessionLanes::lane_count
-				|| rest == nullptr
+				!parse_console_lane(arguments, lane, &rest)
 				|| rest[0] == '\0'
 				|| !parse_candidate(rest, candidate_index)
 			) {
 				Serial_println("Usage: lanes assign <lane 1-8> <candidate number|behaviour label|none>");
 				return true;
 			}
-			session_lanes.assign(static_cast<uint8_t>(lane - 1), candidate_index);
+			session_lanes.assign(lane, candidate_index);
 			print_status();
 			return true;
 		}

@@ -80,6 +80,8 @@ because each step brings back what's already playing.
 - `clips press <lane> <row> [phrase]`, `clips store|clear|info <lane> <row>`;
 - `clips stop <lane>`, `clips letgo <lane>`;
 - `clips info` lists every setting a clip holds.
+- `clips scope <lane>` lists the lane's settings that a scene saves but
+  clips leave alone.
 
 ## For developers
 
@@ -89,8 +91,17 @@ because each step brings back what's already playing.
 - Storing and launching: `SessionClips` in `include/session/session_clips.h`
   and `src/session/session_clips.cpp`.
   - A clip is an `SL_SnapshotSet` (saveloadlib) of the lane's behaviour at
-    `SL_SCOPE_SCENE | SL_SCOPE_SNAPSHOT`, leaving out `modslots`,
-    `range_minimum`, `range_maximum`, `locked` and `lock_allows_modulation`.
+    `SL_SCOPE_CLIP`.
+  - **What goes in a clip is decided where each setting is registered.**
+    Add `SL_SCOPE_CLIP` next to `SL_SCOPE_SCENE` for the sound: patterns,
+    densities, note limits, parameter values, the variation.
+  - Leave it off things a launch must not change: lock and freeze
+    (`locked`, `lock_allows_modulation`), modulation slots, parameter
+    ranges, and wiring (MIDI channels, CC numbers, inputs, which output a
+    pattern plays).
+  - Settings registered with no scope default to `SL_SCOPE_ALL`, which
+    includes `SL_SCOPE_CLIP`.
+  - Microlidian's snapshots use the same tag, for the whole device.
   - Clips are kept in PSRAM when there is some.
 - Presses only record what to do. `SessionClips::loop()` (called from
   `session_loop()`) stores clips, and launches them during the last tick
@@ -102,7 +113,7 @@ because each step brings back what's already playing.
     replay the stored "Variation" (seqlib's `apply_variation()`), then lock
     again on it.
   - **Turing** (`behaviour_turingmachine.h`): unfreeze, apply (its notes are
-    snapshot-scope settings), freeze again.
+    clip-scope settings), freeze again.
 - APC40: `behaviour_apc40mkii.h`, under `APC40_SESSION_CLIPS` (Session on,
   `ENABLE_APC40_CLIP_PADS` off). Lane colours go through the apc40mkii
   library's `APC40Palette.h`.

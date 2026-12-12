@@ -10,16 +10,10 @@
 
 #include <stdint.h>
 #include "storage.h"
-#include "behaviours/behaviour_base.h"		// LaneLock
+#include "behaviours/behaviour_base.h"		// LaneLock, LaneRole
 #include "session/lane_knobs.h"
 #include "session/lock_button.h"
-
-// Decides what mute will mean for a lane: generators have their outgoing connections paused,
-// destinations their incoming ones.
-enum class LaneRole : uint8_t {
-	Generator,
-	Destination
-};
+#include "session/lane_notice.h"
 
 // A behaviour that may be put on a lane.
 struct LaneCandidate {
@@ -30,12 +24,12 @@ struct LaneCandidate {
 class SessionLanes : public SHDynamic<0, 8> {
 public:
 	static constexpr uint8_t lane_count = 8;
-	static constexpr uint8_t max_candidates = 8;
+	static constexpr uint8_t max_candidates = 16;
 	static constexpr int8_t no_candidate = -1;
 
 	SessionLanes();
 
-	// The hand-picked list of behaviours that can go on a lane.
+	// The behaviours that can go on a lane: every one whose get_lane_role() isn't None.
 	uint8_t candidate_count();
 	const LaneCandidate* candidate(uint8_t index);
 	int8_t find_candidate(const char* label);
@@ -45,6 +39,9 @@ public:
 	int8_t assigned_candidate(uint8_t lane) const;
 	DeviceBehaviourUltimateBase* behaviour(uint8_t lane);
 	const char* lane_label(uint8_t lane);	// the behaviour's label, or "" when empty
+	const char* lane_title(uint8_t lane);	// the behaviour's label, or "(empty)", for showing
+	static const char* lane_name(uint8_t lane);	// "Lane 1"
+	LaneRole lane_role(uint8_t lane);		// None when empty
 
 	#ifdef ENABLE_SCREEN
 		// The behaviour's own colour, so a lane looks the same everywhere it is shown.
@@ -99,9 +96,8 @@ public:
 	uint32_t menu_page_next_requests() const { return menu_next_request_count; }
 	uint32_t menu_page_back_requests() const { return menu_back_request_count; }
 
-	// The last lock change made through the lanes, for session_loop() to announce; no_lane when none.
-	static constexpr uint8_t no_lane = 255;
-	volatile uint8_t lock_feedback_lane = no_lane;
+	// The last lock change made through the lanes, for session_loop() to announce.
+	LaneNotice lock_notice;
 
 	void setup_saveable_settings() override;
 

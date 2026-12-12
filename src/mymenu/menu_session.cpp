@@ -115,11 +115,8 @@ void setup_menu_session() {
 	solo->add_available_value(1, "Solo");
 	menu->add(solo);
 
-	static char lane_labels[SessionLanes::lane_count][8];
 	for (uint8_t lane = 0; lane < SessionLanes::lane_count; ++lane) {
-		snprintf(lane_labels[lane], sizeof(lane_labels[lane]), "Lane %u", static_cast<unsigned>(lane + 1));
-
-		auto* selector = new LaneAssignmentControl(lane_labels[lane], lane);
+		auto* selector = new LaneAssignmentControl(SessionLanes::lane_name(lane), lane);
 		selector->add_available_value(SessionLanes::no_candidate, "None");
 		for (uint8_t index = 0; index < session_lanes.candidate_count(); ++index)
 			selector->add_available_value(static_cast<int8_t>(index), session_lanes.candidate(index)->behaviour->get_label());

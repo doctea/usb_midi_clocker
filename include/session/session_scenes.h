@@ -15,6 +15,15 @@
 #include "session/launch_button.h"
 #ifdef ENABLE_SCREEN
 	#include "menu_flash.h"
+
+	// Every message about scenes looks the same: headed "Scenes", in white. A newer message with the
+	// same key replaces it; wide boxes fit more, e.g. a row of section names.
+	inline void flash_scenes(const char* text, uint32_t update_key, bool wide = false) {
+		MenuFlashMessage message("Scenes", text, DEFAULT_FLASH_MESSAGE_MS, C_WHITE);
+		message.update_key = update_key;
+		message.wide = wide;
+		message_flash(message);
+	}
 #endif
 
 // What a Scene Launch light shows.
@@ -163,9 +172,7 @@ inline const char* scene_name(int8_t section) {
 			snprintf(text, sizeof(text), "%s cancelled", scene_name(previous));
 		}
 
-		MenuFlashMessage message("Scenes", text, DEFAULT_FLASH_MESSAGE_MS, C_WHITE);
-		message.update_key = queue_message_key;
-		message_flash(message);
+		flash_scenes(text, queue_message_key);
 	}
 #endif
 

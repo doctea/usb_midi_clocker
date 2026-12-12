@@ -18,6 +18,7 @@
 #include "session/bar_due.h"
 #include "session/lane_mute.h"
 #include "session/solo_buttons.h"
+#include "session/lane_notice.h"
 #include "session/session_lanes.h"
 
 class SessionMutes {
@@ -37,6 +38,10 @@ public:
 	void set_muted(uint8_t lane, bool muted);
 	// Just this lane; the others stay as they are.
 	void set_soloed(uint8_t lane, bool soloed, bool at_bar = false);
+	// Solo or unsolo just this lane, from how it will be after the bar if a change is waiting.
+	void toggle_soloed(uint8_t lane, bool at_bar = false) {
+		set_soloed(lane, (solo_target() & lane_bit(lane)) == 0, at_bar);
+	}
 	// This lane and no others, like a tap on its Solo button.
 	void solo_only(uint8_t lane);
 
@@ -74,8 +79,9 @@ private:
 	SoloButtons solo_buttons;
 	bool solo_gesture_at_bar = false;				// Shift was held on a gesture's first Solo press
 	volatile uint32_t change_revision = 0;
-	volatile uint8_t feedback_lane = no_lane;		// the last lane pressed, for loop() to announce
-	volatile bool feedback_solo = false;			// ...and whether it was its solo or its mute
+	// the last lane changed, for loop() to announce: its mute, or its solo
+	enum : uint8_t { notice_mute, notice_solo };
+	LaneNotice notice;
 
 	BarDue bar;
 	bool synced = false;

@@ -3,7 +3,6 @@
 #ifdef ENABLE_SESSION
 
 #include <Arduino.h>
-#include <string.h>
 #include <shared_debug.h>
 #include "bpm.h"
 #include "session/bar_due.h"
@@ -13,9 +12,11 @@
 
 SessionClips session_clips;
 
-// What a clip holds: the lane's scene settings, plus the snapshot-only ones that make up its variation
-// (a Euclidean lane's "Variation", a Turing pattern's notes).
-static constexpr sl_scope_t clip_scope = SL_SCOPE_SCENE | SL_SCOPE_SNAPSHOT;
+// What a clip holds: the lane's settings tagged SL_SCOPE_CLIP, i.e. its sound and its variation (a
+// Euclidean lane's "Variation", a Turing pattern's notes). Settings a clip must not change (lock and
+// freeze, modulation slots, parameter ranges, wiring) are saved per scene without that tag.
+// "clips scope <lane>" lists them.
+static constexpr sl_scope_t clip_scope = SL_SCOPE_CLIP;
 
 // Clips can add up, so they go in PSRAM when the board has it (extmem_malloc falls back to RAM).
 static void* clip_alloc(size_t size) {
@@ -32,16 +33,6 @@ static void clip_free(void* memory) {
 	#else
 		free(memory);
 	#endif
-}
-
-// A clip keeps base values, not modulation: leave out the modulation slots and ranges. Lock and freeze
-// belong to Record Arm, so a clip never changes them either.
-static bool clip_setting_filter(SaveableSettingBase* setting, void*) {
-	return strcmp(setting->label, "modslots") != 0
-		&& strcmp(setting->label, "range_minimum") != 0
-		&& strcmp(setting->label, "range_maximum") != 0
-		&& strcmp(setting->label, "locked") != 0
-		&& strcmp(setting->label, "lock_allows_modulation") != 0;
 }
 
 static size_t snapshot_bytes(const SL_SnapshotSet* snapshot) {
@@ -73,7 +64,7 @@ void SessionClips::press(uint8_t lane, int8_t row, bool shifted) {
 	if (!valid(lane, row))
 		return;
 	if (session_lanes.behaviour(lane) == nullptr) {
-		this->empty_lane_pressed = lane;
+		this->empty_lane_notice.post(lane);
 		return;
 	}
 	if (lanes[lane].press(row, has_clip(lane, row), shifted) == ClipLane::PressResult::store)
@@ -191,9 +182,9 @@ void SessionClips::store(uint8_t lane, int8_t row) {
 		return;
 
 	SL_SnapshotSet* clip = new SL_SnapshotSet(clip_alloc, clip_free);
-	if (!clip->capture_host(behaviour, clip_scope, clip_setting_filter, nullptr)) {
+	if (!clip->capture_host(behaviour, clip_scope)) {
 		delete clip;
-		Warn_printf(F("Clips: couldn't store lane %u clip %i (out of memory?)\n"), lane + 1, row + 1);
+		Warn_printf(F("Clips: couldn't store %s clip %i (out of memory?)\n"), SessionLanes::lane_name(lane), row + 1);
 		flash_clip_message(lane, "clip %i: couldn't store", row);
 		return;
 	}
@@ -209,9 +200,9 @@ bool SessionClips::keep_home(uint8_t lane) {
 	if (behaviour == nullptr)
 		return false;
 	SL_SnapshotSet* home = new SL_SnapshotSet(clip_alloc, clip_free);
-	if (!home->capture_host(behaviour, clip_scope, clip_setting_filter, nullptr)) {
+	if (!home->capture_host(behaviour, clip_scope)) {
 		delete home;
-		Warn_printf(F("Clips: couldn't keep lane %u's settings for Clip Stop (out of memory?)\n"), lane + 1);
+		Warn_printf(F("Clips: couldn't keep %s's settings for Clip Stop (out of memory?)\n"), SessionLanes::lane_name(lane));
 		return false;
 	}
 	homes[lane] = home;
@@ -227,7 +218,7 @@ void SessionClips::apply(uint8_t lane, SL_SnapshotSet* clip) {
 		return;
 	behaviour->begin_clip_launch();
 	if (!clip->apply_strict())
-		Warn_printf(F("Clips: couldn't apply all of lane %u's clip\n"), lane + 1);
+		Warn_printf(F("Clips: couldn't apply all of %s's clip\n"), SessionLanes::lane_name(lane));
 	behaviour->end_clip_launch();
 }
 
@@ -237,10 +228,9 @@ void SessionClips::drop_home(uint8_t lane) {
 }
 
 void SessionClips::loop() {
-	if (this->empty_lane_pressed >= 0) {
-		flash_clip_message(this->empty_lane_pressed, "nothing on this lane");
-		this->empty_lane_pressed = -1;
-	}
+	uint8_t empty_lane;
+	if (this->empty_lane_notice.take(empty_lane))
+		flash_clip_message(empty_lane, "nothing on this lane");
 
 	for (uint8_t lane = 0; lane < lane_count; ++lane) {
 		// clips belong to the behaviour they were stored from

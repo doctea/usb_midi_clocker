@@ -14,8 +14,7 @@ SessionMutes session_mutes;
 
 void SessionMutes::changed(uint8_t lane, bool solo) {
 	++change_revision;
-	feedback_lane = lane;
-	feedback_solo = solo;
+	notice.post(lane, solo ? notice_solo : notice_mute);
 }
 
 void SessionMutes::press_mute(uint8_t lane, bool at_bar) {
@@ -123,11 +122,7 @@ void SessionMutes::sync() {
 		if (behaviour == nullptr)
 			continue;
 		owners[lane] = behaviour;
-		const LaneCandidate* candidate = session_lanes.candidate(session_lanes.assigned_candidate(lane));
-		if (
-			candidate != nullptr
-			&& candidate->role == LaneRole::Destination
-		)
+		if (session_lanes.lane_role(lane) == LaneRole::Destination)
 			state.destinations |= lane_bit(lane);
 	}
 
@@ -235,11 +230,10 @@ void SessionMutes::loop() {
 		sync();
 	}
 
-	if (feedback_lane != no_lane) {
-		const uint8_t lane = feedback_lane;
-		feedback_lane = no_lane;
-		announce(lane, feedback_solo);
-	}
+	uint8_t lane;
+	uint8_t what;
+	if (notice.take(lane, what))
+		announce(lane, what == notice_solo);
 }
 
 #endif

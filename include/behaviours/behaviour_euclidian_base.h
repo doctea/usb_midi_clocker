@@ -238,7 +238,7 @@ public:
 				},
 				[this]() -> uint32_t { return this->sequencer->get_seed_phrase(); }
 			),
-			SL_SCOPE_SNAPSHOT
+			SL_SCOPE_CLIP
 		);
 	}
 

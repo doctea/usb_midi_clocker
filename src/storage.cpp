@@ -255,15 +255,15 @@ register_setting(new VarSetting<uint8_t>("size_seqs",	 "Scene", &size_sequences)
 register_setting(new VarSetting<uint8_t>("size_steps",	"Scene", &size_steps),		SL_SCOPE_SCENE, false);
 
 // Clock multipliers — packed as 2-hex-chars-per-byte: "clock_mult=07060504..."
-register_setting(new PackedByteArraySetting("clock_mult",	"Clock", clock_multiplier, NUM_CLOCKS), SL_SCOPE_SCENE, false);
+register_setting(new PackedByteArraySetting("clock_mult",	"Clock", clock_multiplier, NUM_CLOCKS), SL_SCOPE_SCENE | SL_SCOPE_CLIP, false);
 // Clock delays — same format
-register_setting(new PackedByteArraySetting("clock_delay", "Clock", clock_delay,			NUM_CLOCKS), SL_SCOPE_SCENE, false);
+register_setting(new PackedByteArraySetting("clock_delay", "Clock", clock_delay,			NUM_CLOCKS), SL_SCOPE_SCENE | SL_SCOPE_CLIP, false);
 
 // Sequence rows — one nibble-hex setting per row, length from live size_steps pointer
 char lbl[20];
 for (uint8_t i = 0; i < NUM_SEQUENCES; i++) {
 	snprintf(lbl, sizeof(lbl), "seq_%u", i);
-	register_setting(new SequenceRowSetting(lbl, "Sequence", sequence_data[i], &size_steps), SL_SCOPE_SCENE, false);
+	register_setting(new SequenceRowSetting(lbl, "Sequence", sequence_data[i], &size_steps), SL_SCOPE_SCENE | SL_SCOPE_CLIP, false);
 }
 
 // // After setup, check usage:

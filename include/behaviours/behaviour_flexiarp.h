@@ -64,6 +64,10 @@ class VirtualBehaviour_FlexiArp : public VirtualBehaviour_EuclidianBase {
     virtual const char *get_label() override {
         return (const char*)"FlexiArp";
     }
+    // Session: can go on a lane (session/session_lanes.h)
+    virtual LaneRole get_lane_role() override {
+        return LaneRole::Generator;
+    }
 
     virtual bool transmits_midi_notes() override { return true; }
 

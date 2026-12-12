@@ -723,7 +723,7 @@ class DeviceBehaviour_Beatstep : virtual public DeviceBehaviourUSBBase, virtual 
                         [=](int8_t v) {
                             (this->*(saved_settings[i].setter_func))(v);
                         }
-                    ), SL_SCOPE_SCENE);
+                    ), SL_SCOPE_SCENE | SL_SCOPE_CLIP);
                 }
             }
         #endif
@@ -731,6 +731,7 @@ class DeviceBehaviour_Beatstep : virtual public DeviceBehaviourUSBBase, virtual 
         #ifdef ENABLE_SCREEN
             FLASHMEM
             virtual MenuItemList *make_menu_items() override;
+            virtual MenuItemList *make_menu_items_device() override;
         #endif
 
 };

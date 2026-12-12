@@ -82,6 +82,10 @@ public:
 	virtual const char* get_label() override {
 		return (const char*)"Turing Machine";
 	}
+	// Session: can go on a lane (session/session_lanes.h)
+	virtual LaneRole get_lane_role() override {
+		return LaneRole::Generator;
+	}
 
 	virtual int getType() override {
 		return BehaviourType::virt;
@@ -207,14 +211,10 @@ public:
 	}
 
 	#ifdef ENABLE_PARAMETERS
-		// Session device-knob pages: two patterns per page, then two outputs per page (see
-		// docs/session-knobs.md). The rest are free, e.g. for a combined output later.
-		static constexpr uint8_t things_per_page = 2;
-		static constexpr uint8_t pattern_page_count = (NUM_TURINGMACHINE_PATTERNS + things_per_page - 1) / things_per_page;
-		static constexpr uint8_t output_page_count = pattern_page_count;
-
+		// Session device-knob pages: one per TM channel (see docs/session-knobs.md). Top row: its
+		// pattern; bottom row: its output. The rest are free, e.g. for a combined output later.
 		virtual uint8_t get_lane_knob_page_count() override {
-			return pattern_page_count + output_page_count;
+			return NUM_TURINGMACHINE_PATTERNS;
 		}
 
 		virtual bool get_lane_knob_page(uint8_t index, LaneKnobPage& page) override {
@@ -222,38 +222,46 @@ public:
 				return false;
 			this->build_lane_knobs();
 			page = LaneKnobPage();
-			page.name = this->page_names[index];
-			if (index < pattern_page_count)
-				return this->get_patterns_page(index, page);
-			return this->get_outputs_page(index - pattern_page_count, page);
+			page.name = this->pattern_names[index];
+
+			this->place_pattern_row(index, &page.knobs[0]);
+			this->place_output_row(index, &page.knobs[LaneKnobPage::knobs_per_row]);
+
+			#ifdef ENABLE_SCREEN
+				// flash the whole page in the pattern's colour, as in its menu pages
+				TuringMachinePattern* pattern = this->get_turing_pattern(index);
+				if (pattern != nullptr) {
+					for (uint8_t knob = 0; knob < LaneKnobPage::knob_count; ++knob)
+						page.knobs[knob].set_colour(pattern->get_colour());
+				}
+			#endif
+			return true;
 		}
 
 		#ifdef ENABLE_SCREEN
-			// each knob page's patterns' or outputs' menu pages, in order
+			// the channel's pattern page, then its output page
 			virtual uint8_t get_lane_knob_menu_pages(uint8_t index, page_t** pages, uint8_t capacity) override {
-				const bool outputs_page = index >= pattern_page_count;
-				uint8_t first = index * things_per_page;
-				if (outputs_page)
-					first = (index - pattern_page_count) * things_per_page;
+				if (index >= NUM_TURINGMACHINE_PATTERNS)
+					return 0;
 
 				uint8_t count = 0;
-				for (uint8_t half = 0; half < things_per_page && count < capacity; ++half) {
-					const uint8_t thing = first + half;
-					if (thing >= NUM_TURINGMACHINE_PATTERNS)
-						break;
-					page_t* page = nullptr;
-					if (outputs_page) {
-						if (this->outputs[thing] != nullptr)
-							page = this->outputs[thing]->menu_page;
-					} else {
-						TuringMachinePattern* pattern = this->get_turing_pattern(thing);
-						// the pattern's page, not its parameter input's (it is both, and each has a menu_page)
-						if (pattern != nullptr)
-							page = pattern->BasePattern::menu_page;
-					}
-					if (page != nullptr)
-						pages[count++] = page;
-				}
+				TuringMachinePattern* pattern = this->get_turing_pattern(index);
+				// the pattern's page, not its parameter input's (it is both, and each has a menu_page)
+				if (
+					count < capacity
+					&& pattern != nullptr
+					&& pattern->BasePattern::menu_page != nullptr
+				)
+					pages[count++] = pattern->BasePattern::menu_page;
+
+				MIDINoteOutput* output = this->outputs[index];
+				if (
+					count < capacity
+					&& output != nullptr
+					&& output->menu_page != nullptr
+				)
+					pages[count++] = output->menu_page;
+
 				return count;
 			}
 		#endif
@@ -275,7 +283,6 @@ public:
 		OutputKnobs lane_output_knobs[NUM_TURINGMACHINE_PATTERNS];
 		char pattern_names[NUM_TURINGMACHINE_PATTERNS][8] = {};		// "TM 1": shown when a knob turns
 		char output_names[NUM_TURINGMACHINE_PATTERNS][8] = {};		// "Out 1"
-		char page_names[pattern_page_count + output_page_count][12] = {};
 		bool lane_knobs_built = false;
 
 		// A pattern's Parameter, e.g. "steps" finds "TM 0 steps" for the first pattern.
@@ -312,18 +319,6 @@ public:
 				snprintf(this->output_names[index], sizeof(this->output_names[index]), "Out %u", static_cast<unsigned>(index + 1));
 				this->build_pattern_knobs(index);
 				this->build_output_knobs(index);
-			}
-
-			for (uint8_t page = 0; page < pattern_page_count; ++page) {
-				const unsigned first = page * things_per_page + 1;
-				snprintf(this->page_names[page], sizeof(this->page_names[page]), "TM %u/%u", first, first + 1);
-				snprintf(
-					this->page_names[pattern_page_count + page],
-					sizeof(this->page_names[pattern_page_count + page]),
-					"Out %u/%u",
-					first,
-					first + 1
-				);
 			}
 		}
 
@@ -374,44 +369,22 @@ public:
 			slot = LaneKnob(host, control, short_label);
 		}
 
-		// top row: the first pattern, bottom row: the second; each probability, steps, duration, mutation lock
-		bool get_patterns_page(uint8_t page_index, LaneKnobPage& page) {
-			for (uint8_t half = 0; half < things_per_page; ++half) {
-				const uint8_t index = page_index * things_per_page + half;
-				if (index >= NUM_TURINGMACHINE_PATTERNS)
-					break;
-				PatternKnobs& knobs = this->lane_pattern_knobs[index];
-				LaneKnob* row = &page.knobs[half * LaneKnobPage::knobs_per_row];
-				place_knob(row[0], knobs.probability, knobs.probability, "Prob");
-				place_knob(row[1], knobs.steps, knobs.steps, "Stps");
-				place_knob(row[2], knobs.duration, knobs.duration, "Dur");
-				place_knob(row[3], knobs.mutation_lock_amount, knobs.mutation_lock_amount, "MLAm");
-				#ifdef ENABLE_SCREEN
-					// flash in the pattern's colour, as in its menu pages
-					TuringMachinePattern* pattern = this->get_turing_pattern(index);
-					if (pattern != nullptr) {
-						for (uint8_t knob = 0; knob < LaneKnobPage::knobs_per_row; ++knob)
-							row[knob].set_colour(pattern->get_colour());
-					}
-				#endif
-			}
-			return true;
+		// a pattern's row: probability, steps, duration, mutation lock amount
+		void place_pattern_row(uint8_t index, LaneKnob* row) {
+			PatternKnobs& knobs = this->lane_pattern_knobs[index];
+			place_knob(row[0], knobs.probability, knobs.probability, "Prob");
+			place_knob(row[1], knobs.steps, knobs.steps, "Stps");
+			place_knob(row[2], knobs.duration, knobs.duration, "Dur");
+			place_knob(row[3], knobs.mutation_lock_amount, knobs.mutation_lock_amount, "MLAm");
 		}
 
-		// top row: the first output, bottom row: the second; each the note-limit knobs, then octave.
+		// an output's row: the note-limit knobs, then octave.
 		// Freezing the lane holds the patterns, not the outputs, so these are never held by it.
-		bool get_outputs_page(uint8_t page_index, LaneKnobPage& page) {
-			for (uint8_t half = 0; half < things_per_page; ++half) {
-				const uint8_t index = page_index * things_per_page + half;
-				if (index >= NUM_TURINGMACHINE_PATTERNS)
-					break;
-				OutputKnobs& knobs = this->lane_output_knobs[index];
-				LaneKnob* row = &page.knobs[half * LaneKnobPage::knobs_per_row];
-				knobs.limits.place(row);
-				place_knob(row[3], knobs.octave, knobs.octave, "Oct");
-				row[3].frozen_with_lane = false;
-			}
-			return true;
+		void place_output_row(uint8_t index, LaneKnob* row) {
+			OutputKnobs& knobs = this->lane_output_knobs[index];
+			knobs.limits.place(row);
+			place_knob(row[3], knobs.octave, knobs.octave, "Oct");
+			row[3].frozen_with_lane = false;
 		}
 	#endif
 
