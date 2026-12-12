@@ -300,14 +300,16 @@ void beatstep_handle_control_change(uint8_t inChannel, uint8_t inNumber, uint8_t
         #ifdef ENABLE_BEATSTEP_SYSEX
             SubMenuItemBar *pattern_options = new SubMenuItemBar("Pattern options");
 
-            // hold length/step size/direction changes until the phrase ends. with patch v10 the BeatStep times
-            // length and step size changes itself ("Changes" below), so this only holds back direction changes
-            pattern_options->add(new LambdaToggleControl(
-                "Quantise",
-                [=](bool v) -> void { this->wait_before_changing = v; },
-                [=]() -> bool { return this->wait_before_changing; },
-                nullptr
-            ));
+            #ifdef ENABLE_BEATSTEP_STOCK_FIRMWARE
+                // hold length/step size/direction changes until the phrase ends. with patch v10 the BeatStep times
+                // length and step size changes itself ("Changes" below), so this only holds back direction changes
+                pattern_options->add(new LambdaToggleControl(
+                    "Quantise",
+                    [=](bool v) -> void { this->wait_before_changing = v; },
+                    [=]() -> bool { return this->wait_before_changing; },
+                    nullptr
+                ));
+            #endif
 
             pattern_options->add(new LambdaNumberControl<int8_t>(
                 "Length",   
@@ -391,16 +393,18 @@ void beatstep_handle_control_change(uint8_t inChannel, uint8_t inNumber, uint8_t
             change_options->add(change_timing);
             menuitems->add(change_options);
 
-            // indicate that there are queued settings to be sent
-            menuitems->add(new CallbackMenuItem(
-                "Queued status", [=](void) -> const char * {
-                    if (direction_queued || pattern_length_queued || step_size_queued) {
-                        return "Queued changes...";
-                    } else {
-                        return "[ nothing queued ]";
+            #ifdef ENABLE_BEATSTEP_STOCK_FIRMWARE
+                // indicate that there are queued settings to be sent
+                menuitems->add(new CallbackMenuItem(
+                    "Queued status", [=](void) -> const char * {
+                        if (direction_queued || pattern_length_queued || step_size_queued) {
+                            return "Queued changes...";
+                        } else {
+                            return "[ nothing queued ]";
+                        }
                     }
-                }
-            ));
+                ));
+            #endif
 
             SubMenuItemBar *note_options = new SubMenuItemBar("Note options");    
             LambdaNumberControl<int8_t> *swing = new LambdaNumberControl<int8_t>(

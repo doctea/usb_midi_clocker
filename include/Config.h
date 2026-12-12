@@ -178,6 +178,7 @@
     #define ENABLE_BEATSTEP
     //#define ENABLE_BEATSTEP_2       // experimental support for having two beatsteps attached
     #define ENABLE_BEATSTEP_SYSEX   // extra beatstep functionality
+    //#define ENABLE_BEATSTEP_STOCK_FIRMWARE   // also control stock (or pre-v10 patched) BeatStep firmware: settings, memory recall and step edits by SysEx, and the "Quantise" hold until the phrase end. off: those need the patched firmware
     ////#define ENABLE_BAMBLE
     ////#define ENABLE_BAMBLE_INPUT   // for collecting input from bambleweeny
     ////#define ENABLE_BAMBLE_OUTPUT  // for sending on the bamble ch1-4

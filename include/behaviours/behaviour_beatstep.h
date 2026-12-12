@@ -43,7 +43,9 @@ Patched BeatStep firmware (1.2.0.3 + "cc16" patch) control protocol, all on MIDI
              CC 67 transport (127 playing / 0 stopped), CC 68 sync (127 external / 0 internal)
         (v8) CC 69 the step that sounds, 0-15, after direction is applied; sent straight
              after every CC 65, even when the same step sounds again
-With stock firmware nothing answers CC 117, and settings are sent as SysEx with nothing read back.
+With stock firmware nothing answers CC 117. Nexus6 then only sends it clock and takes its notes: settings,
+memory recall and step edits need the patched firmware. Build with ENABLE_BEATSTEP_STOCK_FIRMWARE (Config.h)
+to send those to stock firmware as SysEx instead, and to hold changes until the phrase ends ("Quantise").
 See docs/BEATSTEP_PATCHED_FIRMWARE.md.
 */
 #define BEATSTEP_CTRL_CHANNEL       16
@@ -119,61 +121,8 @@ See docs/BEATSTEP_PATCHED_FIRMWARE.md.
 #define BEATSTEP_GATE_MINIMUM   0x32
 #define BEATSTEP_GATE_MAXIMUM   0x63
 
-#define BEATSTEP_SYSEX_BASE_ENCODER 0x20
-#define BEATSTEP_SYSEX_BASE_PADS    0x70
-#define NUM_ENCODERS                16
-#define NUM_PADS                    16
-#define CHANNEL_GLOBAL              0x41
-#define SYSEX_CHANNEL               0x02
-#define SYSEX_CCNOTE                0x03
-#define SYSEX_BEHAVIOUR             0x06
-#define SYSEX_PAD_MODE_OFF          0x00
-#define SYSEX_PAD_MODE_SILENT_CC_SWITCH 0x01
-#define SYSEX_PAD_MODE_MMC          0x07
-#define SYSEX_PAD_MODE_CC_SWITCH    0x08
-#define SYSEX_PAD_MODE_NOTE         0x09
-
-/*
-For future configuration of Beatstep pads, to implement a 'second sequencer' mode:-
-
-from https://www.untergeek.de/2014/11/taming-arturias-beatstep-sysex-codes-for-programming-via-ipad/
-
-PADS
-----
-The pads 1-16 have controller numbers 0x70 to 0x7F.
-    F0 00 20 6B 7F 42 02 00 01 cc vv F7
-        cc is the controller you like to program, 
-        vv sets the mode: 0=off, 1=Silent CC Switch, 7=MMC, 8=CC Switch, 9=Note, 0x0B=Program Change. Hm. Makes you wonder which modes the missing values might activate.
-            SILENT CC SWITCH MODE (VV=1) Works just like CC, but doesn’t light up the (red) pad LED while it is pressed, unlike the CC (vv=8) mode.
-
-    Setting the parameters: Send F0 00 20 6B 7F 42 02 00 and then…
-        …02 cc vv F7 to set MIDI channel (vv: channel-1, 0-15)
-        …03 cc vv F7 to set the CC (vv from 0-127)
-
-    The MIDI channel for all other parameters may be set to follow the global channel by using vv=0x41.
-
-ENCODERS
-----
-The encoders 1-16 have controller numbers 0x20 to 0x2F, the large volume dial has controller number 0x30.
-    F0 00 20 6B 7F 42 02 00 01 cc vv F7
-        cc is the controller you like to program, 
-        vv sets the mode: 0=off, 1=Midi CC, 4=RPN/NRPN.
-
-    Setting the parameters: Send F0 00 20 6B 7F 42 02 00 and then…
-        …02 cc vv F7 to set MIDI channel (vv: channel-1, 0-15)
-        …03 cc vv F7 to set the CC number that is used.
-        …06 cc vv F7 to set the behaviour: 0=Absolute, 1-3=Relative mode 1-3.
-            Relative modes 1-3 send a delta. The center values are 64, 0 and 16, respectively.
-            I.e. for RELATIVE1, turning a knob (slowly) clockwise yields 65, turning it anticlockwise yields 63. For RELATIVE2 it would be 1 and 127 respectively.
-
-Global MIDI channel – F0 00 20 6B 7F 42 02 00 50 0B nn F7 (MIDI channel-1, 0-15)
-
-STORE COMMAND:
-    F0 00 20 6B 7F 42 06 mm F7
-RECALL COMMAND:
-    F0 00 20 6B 7F 42 05 mm F7
-
-*/
+// notes on configuring the BeatStep's pads and encoders by SysEx (for a possible 'second sequencer' mode)
+// are in docs/beatstep-sysex-notes.md
 
 #ifdef ENABLE_BEATSTEP_SYSEX
     // a BeatStep setting as a modulatable Parameter. its value is the base value: modulation is added on top, and
@@ -245,7 +194,12 @@ class DeviceBehaviour_Beatstep : virtual public DeviceBehaviourUSBBase, virtual 
     public:
         #define BEATSTEP_NUM_PATTERNS 16
         bool auto_advance_pattern = false;   // todo: make configurable!
-        bool wait_before_changing = true;    // for quantising pattern parameters that otherwise force untimely pattern restarts
+        #ifdef ENABLE_BEATSTEP_STOCK_FIRMWARE
+            // hold length, step size and direction changes until the phrase ends: on stock or older firmware
+            // they restart the pattern straight away. (from patch v10 the BeatStep times length and step size
+            // changes itself, so then this only holds back direction changes.)
+            bool wait_before_changing = true;
+        #endif
 
         int8_t last_note = -1, current_note = -1;
 
@@ -347,30 +301,42 @@ class DeviceBehaviour_Beatstep : virtual public DeviceBehaviourUSBBase, virtual 
                 DividedClockedBehaviour::on_end_phrase_pre_clock(phrase);
             }
 
-            // runs at the start of each phrase, before that tick's clock is sent. patched firmware (v5 and later)
-            // applies a length or step size change on the next clock it gets, so sending queued changes here makes
-            // step 1 land on the phrase's first clock. (they used to go out a tick earlier, in
-            // on_end_phrase_pre_clock(), before the last clock of the old phrase, so they landed a clock early.)
-            virtual void on_phrase(uint32_t phrase) override {
-                DividedClockedBehaviour::on_phrase(phrase);
-                if (this->device==nullptr) return;
+            #ifdef ENABLE_BEATSTEP_STOCK_FIRMWARE
+                // runs at the start of each phrase, before that tick's clock is sent. patched firmware (v5 and later)
+                // applies a length or step size change on the next clock it gets, so sending queued changes here makes
+                // step 1 land on the phrase's first clock. (they used to go out a tick earlier, in
+                // on_end_phrase_pre_clock(), before the last clock of the old phrase, so they landed a clock early.)
+                virtual void on_phrase(uint32_t phrase) override {
+                    DividedClockedBehaviour::on_phrase(phrase);
+                    if (this->device==nullptr) return;
 
-                if (this->wait_before_changing) {
-                    // do queued changes
-                    if (this->pattern_length_queued) {
-                        this->set_sysex_parameter(BEATSTEP_GLOBAL, BEATSTEP_PATTERN_LENGTH, pattern_length);
-                        this->pattern_length_queued = false;
-                    }
-                    if (this->step_size_queued) {
-                        this->set_sysex_parameter(BEATSTEP_GLOBAL, BEATSTEP_STEP_SIZE, pattern_step_size);
-                        this->step_size_queued = false;
-                    }
-                    if (this->direction_queued) {
-                        this->set_sysex_parameter(BEATSTEP_GLOBAL, BEATSTEP_DIRECTION, direction);
-                        this->direction_queued = false;
+                    if (this->wait_before_changing) {
+                        // do queued changes
+                        if (this->pattern_length_queued) {
+                            this->set_sysex_parameter(BEATSTEP_GLOBAL, BEATSTEP_PATTERN_LENGTH, pattern_length);
+                            this->pattern_length_queued = false;
+                        }
+                        if (this->step_size_queued) {
+                            this->set_sysex_parameter(BEATSTEP_GLOBAL, BEATSTEP_STEP_SIZE, pattern_step_size);
+                            this->step_size_queued = false;
+                        }
+                        if (this->direction_queued) {
+                            this->set_sysex_parameter(BEATSTEP_GLOBAL, BEATSTEP_DIRECTION, direction);
+                            this->direction_queued = false;
+                        }
                     }
                 }
-            }
+
+                bool pattern_length_queued = false;
+                bool step_size_queued = false;
+                bool direction_queued = false;
+
+                // patch v10 times length and step size changes itself (change mode and timing), so there's no need
+                // to hold them back until the end of the phrase here
+                bool should_hold_pattern_changes() {
+                    return this->wait_before_changing && !this->supports_phase_lock();
+                }
+            #endif
 
             // recall one of the BeatStep's 16 memories; pattern_number counts from 0, so 0 is memory 1
             void send_preset_change(int pattern_number) {
@@ -385,11 +351,13 @@ class DeviceBehaviour_Beatstep : virtual public DeviceBehaviourUSBBase, virtual 
                     return;
                 }
 
-                // the firmware numbers its memories 1-16; memory 0 is a special (global) slot
-                uint8_t data[] = {
-                    0xF0, 0x00, 0x20, 0x6B, 0x7F, 0x42, 0x05, (uint8_t)(1 + pattern_number), 0xF7
-                };
-                this->device->sendSysEx(sizeof(data), data, true);
+                #ifdef ENABLE_BEATSTEP_STOCK_FIRMWARE
+                    // the firmware numbers its memories 1-16; memory 0 is a special (global) slot
+                    uint8_t data[] = {
+                        0xF0, 0x00, 0x20, 0x6B, 0x7F, 0x42, 0x05, (uint8_t)(1 + pattern_number), 0xF7
+                    };
+                    this->device->sendSysEx(sizeof(data), data, true);
+                #endif
             }
 
             // store the current pattern in one of the BeatStep's 16 memories; pattern_number counts from 0.
@@ -408,7 +376,6 @@ class DeviceBehaviour_Beatstep : virtual public DeviceBehaviourUSBBase, virtual 
 
             // pattern length settings
             int8_t pattern_length = 16;
-            bool pattern_length_queued = false;
             void setPatternLength(int8_t length) {
                 if (this->length_parameter != nullptr) {
                     this->length_parameter->set_base(length);
@@ -418,12 +385,14 @@ class DeviceBehaviour_Beatstep : virtual public DeviceBehaviourUSBBase, virtual 
             }
             void send_pattern_length(int8_t length) {
                 length = constrain(length,BEATSTEP_PATTERN_LENGTH_MINIMUM,BEATSTEP_PATTERN_LENGTH_MAXIMUM);
-                if (!this->should_hold_pattern_changes()) {
-                    this->set_sysex_parameter(BEATSTEP_GLOBAL, BEATSTEP_PATTERN_LENGTH, length);
-                } else {
-                    this->pattern_length_queued = true;
-                }
                 this->pattern_length = length;
+                #ifdef ENABLE_BEATSTEP_STOCK_FIRMWARE
+                    if (this->should_hold_pattern_changes()) {
+                        this->pattern_length_queued = true;
+                        return;
+                    }
+                #endif
+                this->set_sysex_parameter(BEATSTEP_GLOBAL, BEATSTEP_PATTERN_LENGTH, length);
             }
             int8_t getPatternLength() {
                 return pattern_length;
@@ -431,7 +400,6 @@ class DeviceBehaviour_Beatstep : virtual public DeviceBehaviourUSBBase, virtual 
 
             //step size settings
             int8_t pattern_step_size = 0;
-            bool step_size_queued = false;
             void setStepSize(int8_t step_size) {
                 if (this->step_size_parameter != nullptr) {
                     this->step_size_parameter->set_base(step_size);
@@ -441,12 +409,14 @@ class DeviceBehaviour_Beatstep : virtual public DeviceBehaviourUSBBase, virtual 
             }
             void send_step_size(int8_t step_size) {
                 step_size = constrain(step_size,BEATSTEP_PATTERN_STEP_SIZE_MINIMUM,BEATSTEP_PATTERN_STEP_SIZE_MAXIMUM);
-                if (!this->should_hold_pattern_changes()) {
-                    this->set_sysex_parameter(BEATSTEP_GLOBAL, BEATSTEP_STEP_SIZE, step_size);
-                } else {
-                    this->step_size_queued = true;
-                }
                 this->pattern_step_size = step_size;
+                #ifdef ENABLE_BEATSTEP_STOCK_FIRMWARE
+                    if (this->should_hold_pattern_changes()) {
+                        this->step_size_queued = true;
+                        return;
+                    }
+                #endif
+                this->set_sysex_parameter(BEATSTEP_GLOBAL, BEATSTEP_STEP_SIZE, step_size);
             }
             int8_t getStepSize() {
                 return pattern_step_size;
@@ -454,7 +424,6 @@ class DeviceBehaviour_Beatstep : virtual public DeviceBehaviourUSBBase, virtual 
 
             //playback direction settings
             int8_t direction = 0;
-            bool direction_queued = false;
             void setDirection(int8_t direction) {
                 if (this->direction_parameter != nullptr) {
                     this->direction_parameter->set_base(direction);
@@ -464,12 +433,15 @@ class DeviceBehaviour_Beatstep : virtual public DeviceBehaviourUSBBase, virtual 
             }
             void send_direction(int8_t direction) {
                 direction = constrain(direction,0,3);
-                if (!wait_before_changing) {
-                    this->set_sysex_parameter(BEATSTEP_GLOBAL, BEATSTEP_DIRECTION, direction);
-                } else {
-                    this->direction_queued = true;
-                }
                 this->direction = direction;
+                #ifdef ENABLE_BEATSTEP_STOCK_FIRMWARE
+                    if (this->wait_before_changing) {
+                        this->direction_queued = true;
+                        return;
+                    }
+                #endif
+                // never restarts the pattern, so it applies straight away
+                this->set_sysex_parameter(BEATSTEP_GLOBAL, BEATSTEP_DIRECTION, direction);
             }
             int8_t getDirection() {
                 return this->direction;
@@ -670,20 +642,30 @@ class DeviceBehaviour_Beatstep : virtual public DeviceBehaviourUSBBase, virtual 
                 return DividedClockedBehaviour::loop(ticks);
             }
 
-            // set a beatstep sysex parameter (goes out as a channel-16 CC when the patched firmware is present)
+            // set a sequencer setting or step, addressed as in Arturia's SysEx (pp 0x50 settings, 0x52 step notes,
+            // 0x53 step on/off). patched firmware gets it as a channel-16 CC. stock firmware gets nothing, unless
+            // built with ENABLE_BEATSTEP_STOCK_FIRMWARE, which sends it as SysEx.
             void set_sysex_parameter(byte pp, byte cc, byte vv) {
                 if (this->send_as_ctrl_cc(pp, cc, vv))
                     return;
-                const uint8_t data[] = { 0xF0,0x00,0x20,0x6B,0x7F,0x42,0x02,0x00,pp,cc,vv,0xF7 };
-                if (debug_sysex) {
-                    Serial_print("Sending Sysex to BeatStep\t[ ");
-                    for(uint32_t i = 0 ; i < sizeof(data) ; i++) 
-                        Serial_printf("%02x ", data[i]);
-                    Serial_printf("] (setting %02x,%02x to %02x)\n", pp, cc, vv);
-                }
-                if (this->device)
-                    this->device->sendSysEx(sizeof(data), data, true);
+                #ifdef ENABLE_BEATSTEP_STOCK_FIRMWARE
+                    this->send_sysex_parameter(pp, cc, vv);
+                #endif
             }
+
+            #ifdef ENABLE_BEATSTEP_STOCK_FIRMWARE
+                void send_sysex_parameter(byte pp, byte cc, byte vv) {
+                    const uint8_t data[] = { 0xF0,0x00,0x20,0x6B,0x7F,0x42,0x02,0x00,pp,cc,vv,0xF7 };
+                    if (debug_sysex) {
+                        Serial_print("Sending Sysex to BeatStep\t[ ");
+                        for(uint32_t i = 0 ; i < sizeof(data) ; i++) 
+                            Serial_printf("%02x ", data[i]);
+                        Serial_printf("] (setting %02x,%02x to %02x)\n", pp, cc, vv);
+                    }
+                    if (this->device)
+                        this->device->sendSysEx(sizeof(data), data, true);
+                }
+            #endif
 
             // incoming sysex from the beatstep. nothing reads it now: patched firmware reports its state as
             // channel-16 CCs, and stock firmware isn't polled. shown with debug_sysex, e.g. after request_dump().
@@ -750,9 +732,12 @@ class DeviceBehaviour_Beatstep : virtual public DeviceBehaviourUSBBase, virtual 
                 if (this->patch_version >= BEATSTEP_PATCH_VERSION_SOUNDING)
                     return this->sounding_step;
 
-                if (this->seq_param[BEATSTEP_DIRECTION] != 0) return -1;
-
-                return this->get_playhead();
+                #ifdef ENABLE_BEATSTEP_STOCK_FIRMWARE
+                    // v6/v7 only report the playhead, which is the sounding step when playing forwards
+                    if (this->seq_param[BEATSTEP_DIRECTION] == 0)
+                        return this->get_playhead();
+                #endif
+                return -1;
             }
 
             // move the playhead to a step, 0-15 (the BeatStep wraps it to the pattern length). needs patch v6.
@@ -768,12 +753,6 @@ class DeviceBehaviour_Beatstep : virtual public DeviceBehaviourUSBBase, virtual 
             bool supports_phase_lock() {
                 return this->is_patched_firmware()
                     && this->patch_version >= BEATSTEP_PATCH_VERSION_PHASE_LOCK;
-            }
-
-            // with patch v10 the BeatStep times step size and length changes itself (change mode and timing),
-            // so there's no need to hold them back until the end of the phrase here
-            bool should_hold_pattern_changes() {
-                return this->wait_before_changing && !this->supports_phase_lock();
             }
 
             void set_change_mode(int8_t mode) {
@@ -915,8 +894,13 @@ class DeviceBehaviour_Beatstep : virtual public DeviceBehaviourUSBBase, virtual 
                         snprintf(link_status_text, sizeof(link_status_text), "Patched v%u, synced", this->patch_version);
                         return link_status_text;
                     case LINK_STOCK:
-                        // settings and memory recall are still sent (as SysEx), but nothing is read back
-                        return "Stock fw, no readback";
+                        #ifdef ENABLE_BEATSTEP_STOCK_FIRMWARE
+                            // settings and memory recall are still sent (as SysEx), but nothing is read back
+                            return "Stock fw, no readback";
+                        #else
+                            // clock and notes only: settings need the patched firmware
+                            return "Stock fw: clock only";
+                        #endif
                     default:
                         return "Not connected";
                 }
@@ -1069,17 +1053,23 @@ class DeviceBehaviour_Beatstep : virtual public DeviceBehaviourUSBBase, virtual 
                 switch (p) {
                     case BEATSTEP_DIRECTION:
                         this->direction = value;
-                        this->direction_queued = false;
+                        #ifdef ENABLE_BEATSTEP_STOCK_FIRMWARE
+                            this->direction_queued = false;
+                        #endif
                         this->show_reported_value(this->direction_parameter, value);
                         break;
                     case BEATSTEP_STEP_SIZE:
                         this->pattern_step_size = value;
-                        this->step_size_queued = false;
+                        #ifdef ENABLE_BEATSTEP_STOCK_FIRMWARE
+                            this->step_size_queued = false;
+                        #endif
                         this->show_reported_value(this->step_size_parameter, value);
                         break;
                     case BEATSTEP_PATTERN_LENGTH:
                         this->pattern_length = value;
-                        this->pattern_length_queued = false;
+                        #ifdef ENABLE_BEATSTEP_STOCK_FIRMWARE
+                            this->pattern_length_queued = false;
+                        #endif
                         this->show_reported_value(this->length_parameter, value);
                         break;
                     case BEATSTEP_SWING:
@@ -1109,19 +1099,32 @@ class DeviceBehaviour_Beatstep : virtual public DeviceBehaviourUSBBase, virtual 
                 return false;
             }
 
-            // direct step editing; works with stock firmware too (via SysEx)
+            // direct step editing. stock firmware only gets it with ENABLE_BEATSTEP_STOCK_FIRMWARE (as SysEx).
             void set_step_note(uint8_t step, uint8_t note) {
                 if (step>=BEATSTEP_NUM_STEPS) return;
                 note &= 0x7F;
-                if (this->is_patched_firmware()) this->send_ctrl_cc(BEATSTEP_CC_STEP_NOTE + step, note);
-                else this->set_sysex_parameter(0x52, step, note);
                 this->step_note[step] = note;
+                if (this->is_patched_firmware()) {
+                    this->send_ctrl_cc(BEATSTEP_CC_STEP_NOTE + step, note);
+                    return;
+                }
+                #ifdef ENABLE_BEATSTEP_STOCK_FIRMWARE
+                    this->send_sysex_parameter(0x52, step, note);
+                #endif
             }
             void set_step_on(uint8_t step, bool on) {
                 if (step>=BEATSTEP_NUM_STEPS) return;
-                if (this->is_patched_firmware()) this->send_ctrl_cc(BEATSTEP_CC_STEP_ON + step, on ? 127 : 0);
-                else this->set_sysex_parameter(0x53, step, on ? 0x7F : 0x00);
+                uint8_t value = 0;
+                if (on)
+                    value = 127;
                 this->step_on[step] = on;
+                if (this->is_patched_firmware()) {
+                    this->send_ctrl_cc(BEATSTEP_CC_STEP_ON + step, value);
+                    return;
+                }
+                #ifdef ENABLE_BEATSTEP_STOCK_FIRMWARE
+                    this->send_sysex_parameter(0x53, step, value);
+                #endif
             }
             int8_t get_step_note(uint8_t step) { return step<BEATSTEP_NUM_STEPS ? this->step_note[step] : -1; }
             int8_t get_step_on(uint8_t step)   { return step<BEATSTEP_NUM_STEPS ? this->step_on[step]   : -1; }
