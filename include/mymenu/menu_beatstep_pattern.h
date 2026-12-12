@@ -17,7 +17,7 @@ class BeatstepPatternDisplay : public MenuItem {
 		static const int NOTE_NAME_CHARACTERS = 3;	// e.g. "C#4"
 		static const int CELL_GAP = 2;
 		static const int CURSOR_HEIGHT = 3;			// the playhead bar under the steps
-		static const int TITLE_LENGTH = 48;
+		static const int TITLE_LENGTH = 72;
 
 		DeviceBehaviour_Beatstep *beatstep = nullptr;
 
@@ -26,16 +26,17 @@ class BeatstepPatternDisplay : public MenuItem {
 			IF_MENU_PERF_PARTIAL_UPDATES(this->add_redraw_policy(REDRAW_ON_CUSTOM);)
 		}
 
-		// the label, then what patch v6 reports: the loaded memory, and anything that stops the BeatStep playing along.
-		// e.g. "Pattern: memory 5, stopped, internal clock"
+		// the label, then what patch v6 reports: the loaded memory, and anything that stops the BeatStep playing along,
+		// then (patch v10) whether a step size / length change is waiting. e.g. "Pattern: memory 5, stopped, internal clock"
 		void make_title(char *title, size_t size) {
 			char memory_text[16] = "";
 			if (beatstep->loaded_memory > 0)
 				snprintf(memory_text, sizeof(memory_text), ": memory %i", beatstep->loaded_memory);
 			const char *stopped_text = (beatstep->transport_playing == 0) ? ", stopped" : "";
 			const char *clock_text = (beatstep->sync_external == 0) ? ", internal clock" : "";
+			const char *queued_text = beatstep->change_pending ? ", change queued" : "";
 
-			snprintf(title, size, "%s%s%s%s", label, memory_text, stopped_text, clock_text);
+			snprintf(title, size, "%s%s%s%s%s", label, memory_text, stopped_text, clock_text, queued_text);
 		}
 
 		virtual int display(Coord pos, bool selected, bool opened) override {

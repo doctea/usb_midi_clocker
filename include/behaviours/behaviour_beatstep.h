@@ -58,6 +58,10 @@ See docs/BEATSTEP_PATCHED_FIRMWARE.md.
 #define BEATSTEP_CC_ROTATION        70      // in/out: rotation from home, 0..length-1
 #define BEATSTEP_CC_ROTATE_BY       71      // in only: 1-63 right by n, 65-127 left by 128-n
 #define BEATSTEP_CC_WINDOW_START    72      // in/out: the step playback starts from, 0-15
+#define BEATSTEP_CC_CHANGE_MODE     73      // in/out: how a step size / length change applies (BEATSTEP_CHANGE_MODE_*)
+#define BEATSTEP_CC_CHANGE_TIMING   74      // in/out: when it applies (BEATSTEP_CHANGE_TIMING_*)
+#define BEATSTEP_CC_BAR_SYNC        75      // in only: the next clock is the first beat of a bar
+#define BEATSTEP_CC_CHANGE_PENDING  76      // out only: 127 while a change waits, 0 when it has applied
 #define BEATSTEP_CC_VERSION         117
 #define BEATSTEP_CC_NOTIFY          118
 #define BEATSTEP_CC_DUMP            119
@@ -67,6 +71,22 @@ See docs/BEATSTEP_PATCHED_FIRMWARE.md.
 #define BEATSTEP_PATCH_VERSION_SOUNDING 8   // first patch version with CC 69
 #define BEATSTEP_PATCH_VERSION_ROTATE   9   // first patch version with CC 70-72
 #define BEATSTEP_ROTATE_BY_MAXIMUM      63  // the most CC 71 moves in one message
+#define BEATSTEP_PATCH_VERSION_PHASE_LOCK 10    // first patch version with CC 73-76
+
+// how the BeatStep applies a step size or pattern length change (patch v10, CC 73)
+#define BEATSTEP_CHANGE_MODE_RESTART    0   // step 1 starts on the change
+#define BEATSTEP_CHANGE_MODE_PHASE_LOCK 1   // carries on where it would be had it always run that way since Start
+#define BEATSTEP_CHANGE_MODE_KEEP_STEP  2   // the next step starts on the change, at the new rate
+#define BEATSTEP_CHANGE_MODE_MAXIMUM    2
+
+// when it applies (patch v10, CC 74)
+#define BEATSTEP_CHANGE_TIMING_STEP     0   // at the end of the current step
+#define BEATSTEP_CHANGE_TIMING_BEAT     1
+#define BEATSTEP_CHANGE_TIMING_BAR      2
+#define BEATSTEP_CHANGE_TIMING_PATTERN  3   // when the pattern wraps
+#define BEATSTEP_CHANGE_TIMING_4_BARS   4
+#define BEATSTEP_CHANGE_TIMING_8_BARS   5
+#define BEATSTEP_CHANGE_TIMING_MAXIMUM  5
 
 #define BEATSTEP_PROBE_DELAY_MS     250     // after USB connect, before the first probe
 #define BEATSTEP_PROBE_INTERVAL_MS  150
@@ -259,6 +279,19 @@ class DeviceBehaviour_Beatstep : virtual public DeviceBehaviourUSBBase, virtual 
                     this->set_restart_on_bar(true);
                 }
 
+                DividedClockedBehaviour::on_end_phrase_pre_clock(phrase);
+            }
+
+            // runs at the start of each phrase, before that tick's clock is sent. patched firmware (v5 and later)
+            // applies a length or step size change on the next clock it gets, so sending queued changes here makes
+            // step 1 land on the phrase's first clock. (they used to go out a tick earlier, in
+            // on_end_phrase_pre_clock(), before the last clock of the old phrase, so they landed a clock early.)
+            virtual void on_phrase(uint32_t phrase) override {
+                DividedClockedBehaviour::on_phrase(phrase);
+                if (this->device==nullptr) return;
+
+                this->send_bar_sync_if_wanted();
+
                 if (this->wait_before_changing) {
                     // do queued changes
                     if (this->pattern_length_queued) {
@@ -274,8 +307,6 @@ class DeviceBehaviour_Beatstep : virtual public DeviceBehaviourUSBBase, virtual 
                         this->direction_queued = false;
                     }
                 }
-
-                DividedClockedBehaviour::on_end_phrase_pre_clock(phrase);
             }
 
             // recall one of the BeatStep's 16 memories; pattern_number counts from 0, so 0 is memory 1
@@ -317,7 +348,7 @@ class DeviceBehaviour_Beatstep : virtual public DeviceBehaviourUSBBase, virtual 
             bool pattern_length_queued = false;
             void setPatternLength(int8_t length) {
                 length = constrain(length,BEATSTEP_PATTERN_LENGTH_MINIMUM,BEATSTEP_PATTERN_LENGTH_MAXIMUM);
-                if (!wait_before_changing) {
+                if (!this->should_hold_pattern_changes()) {
                     this->set_sysex_parameter(BEATSTEP_GLOBAL, BEATSTEP_PATTERN_LENGTH, length);
                 } else {
                     this->pattern_length_queued = true;
@@ -333,7 +364,7 @@ class DeviceBehaviour_Beatstep : virtual public DeviceBehaviourUSBBase, virtual 
             bool step_size_queued = false;
             void setStepSize(int8_t step_size) {
                 step_size = constrain(step_size,BEATSTEP_PATTERN_STEP_SIZE_MINIMUM,BEATSTEP_PATTERN_STEP_SIZE_MAXIMUM);
-                if (!wait_before_changing) {
+                if (!this->should_hold_pattern_changes()) {
                     this->set_sysex_parameter(BEATSTEP_GLOBAL, BEATSTEP_STEP_SIZE, step_size);
                 } else {
                     this->step_size_queued = true;
@@ -406,7 +437,7 @@ class DeviceBehaviour_Beatstep : virtual public DeviceBehaviourUSBBase, virtual 
                 int8_t *target_variable = nullptr;
                 void(DeviceBehaviour_Beatstep::*setter_func)(int8_t) = nullptr;
             };
-            #define BEATSTEP_NUM_SAVED_SETTINGS 6
+            #define BEATSTEP_NUM_SAVED_SETTINGS 8
 
             saved_setting_t saved_settings[BEATSTEP_NUM_SAVED_SETTINGS] {
                 { "Direction", &this->direction,         &DeviceBehaviour_Beatstep::setDirection },
@@ -414,7 +445,9 @@ class DeviceBehaviour_Beatstep : virtual public DeviceBehaviourUSBBase, virtual 
                 { "Steps",     &this->pattern_length,    &DeviceBehaviour_Beatstep::setPatternLength },
                 { "Swing",     &this->swing,             &DeviceBehaviour_Beatstep::setSwing },
                 { "Gate",      &this->gate,              &DeviceBehaviour_Beatstep::setGate },
-                { "Legato",    &this->legato,            &DeviceBehaviour_Beatstep::setLegato }     // 0=off, 1=on, 2=reset
+                { "Legato",    &this->legato,            &DeviceBehaviour_Beatstep::setLegato },    // 0=off, 1=on, 2=reset
+                { "Change mode", &this->change_mode,     &DeviceBehaviour_Beatstep::set_change_mode },
+                { "Change on", &this->change_timing,     &DeviceBehaviour_Beatstep::set_change_timing }
             };
 
             bool debug_sysex = false;
@@ -481,6 +514,15 @@ class DeviceBehaviour_Beatstep : virtual public DeviceBehaviourUSBBase, virtual 
             // reported by patch v9 and later; -1 = not reported
             int8_t rotation = -1;               // 0..length-1: how far the pattern is rotated right from home
             int8_t window_start = -1;           // 0-15: playback runs from here for the pattern length, wrapping past 16
+            // patch v10: how and when step size / length changes apply. these are what we want; the BeatStep forgets
+            // them at power-off, so they're sent after every handshake. a change on its panel is reported and kept here.
+            int8_t change_mode = BEATSTEP_CHANGE_MODE_PHASE_LOCK;
+            int8_t change_timing = BEATSTEP_CHANGE_TIMING_STEP;
+            bool change_pending = false;        // reported: a step size / length change is waiting to apply
+            // send a bar sync at the next phrase after connecting, so phase lock is right even if the BeatStep
+            // was plugged in mid-song. a MIDI Start does the same job, so it's skipped when one is sent.
+            bool bar_sync_on_connect = true;
+            bool bar_sync_wanted = false;
 
             bool is_playing() { return this->transport_playing > 0; }
 
@@ -514,6 +556,63 @@ class DeviceBehaviour_Beatstep : virtual public DeviceBehaviourUSBBase, virtual 
 
                 this->send_ctrl_cc(BEATSTEP_CC_PLAYHEAD, step);
                 return true;
+            }
+
+            bool supports_phase_lock() {
+                return this->is_patched_firmware()
+                    && this->patch_version >= BEATSTEP_PATCH_VERSION_PHASE_LOCK;
+            }
+
+            // with patch v10 the BeatStep times step size and length changes itself (change mode and timing),
+            // so there's no need to hold them back until the end of the phrase here
+            bool should_hold_pattern_changes() {
+                return this->wait_before_changing && !this->supports_phase_lock();
+            }
+
+            void set_change_mode(int8_t mode) {
+                if (mode < 0 || mode > BEATSTEP_CHANGE_MODE_MAXIMUM) return;
+
+                this->change_mode = mode;
+                if (this->supports_phase_lock())
+                    this->send_ctrl_cc(BEATSTEP_CC_CHANGE_MODE, mode);
+            }
+            int8_t get_change_mode() {
+                return this->change_mode;
+            }
+
+            void set_change_timing(int8_t timing) {
+                if (timing < 0 || timing > BEATSTEP_CHANGE_TIMING_MAXIMUM) return;
+
+                this->change_timing = timing;
+                if (this->supports_phase_lock())
+                    this->send_ctrl_cc(BEATSTEP_CC_CHANGE_TIMING, timing);
+            }
+            int8_t get_change_timing() {
+                return this->change_timing;
+            }
+
+            // tell the BeatStep that the next clock is the first beat of a bar (and of its 4- and 8-bar phrases).
+            // in phase lock it also lines the pattern up on that clock. needs patch v10.
+            bool send_bar_sync() {
+                if (!this->supports_phase_lock()) return false;
+
+                this->send_ctrl_cc(BEATSTEP_CC_BAR_SYNC, 0);
+                return true;
+            }
+
+            // called at the start of each phrase, before that tick's clock goes out
+            void send_bar_sync_if_wanted() {
+                if (!this->bar_sync_wanted) return;
+                if (!this->supports_phase_lock()) return;
+
+                this->bar_sync_wanted = false;
+                // tick 0 follows a Start, which already made this clock phrase zero. a second sync here would land
+                // after the Start but before the first clock, which v10 handles a clock late.
+                if (ticks == 0) return;
+                // with a delay or divisor the BeatStep's clocks don't line up with our phrases
+                if (this->get_delay_ticks() != 0 || this->get_divisor() != 1) return;
+
+                this->send_bar_sync();
             }
 
             bool supports_rotate() {
@@ -624,6 +723,8 @@ class DeviceBehaviour_Beatstep : virtual public DeviceBehaviourUSBBase, virtual 
                 this->sounding_step = -1;
                 this->rotation = -1;
                 this->window_start = -1;
+                this->change_pending = false;
+                this->bar_sync_wanted = false;
                 this->link_state = LINK_PROBING;
                 this->probe_attempts = 0;
                 this->heartbeat_misses = 0;
@@ -693,6 +794,12 @@ class DeviceBehaviour_Beatstep : virtual public DeviceBehaviourUSBBase, virtual 
                         if (debug_link) Serial_printf("beatstep: patched firmware v%i, enabling notifications\n", value);
                         this->link_state = LINK_SYNCED;
                         this->send_ctrl_cc(BEATSTEP_CC_NOTIFY, 127);
+                        if (this->supports_phase_lock()) {
+                            // it forgets these at power-off
+                            this->send_ctrl_cc(BEATSTEP_CC_CHANGE_MODE, this->change_mode);
+                            this->send_ctrl_cc(BEATSTEP_CC_CHANGE_TIMING, this->change_timing);
+                            this->bar_sync_wanted = this->bar_sync_on_connect;
+                        }
                         this->link_next_ms = millis() + BEATSTEP_HEARTBEAT_MS;
                     }
                     this->heartbeat_pending = false;
@@ -727,6 +834,15 @@ class DeviceBehaviour_Beatstep : virtual public DeviceBehaviourUSBBase, virtual 
                     this->rotation = value;
                 } else if (number==BEATSTEP_CC_WINDOW_START) {
                     this->window_start = value;
+                } else if (number==BEATSTEP_CC_CHANGE_MODE) {
+                    // changed on the BeatStep's panel: keep it, so it's sent again after a reconnect
+                    if (value <= BEATSTEP_CHANGE_MODE_MAXIMUM)
+                        this->change_mode = value;
+                } else if (number==BEATSTEP_CC_CHANGE_TIMING) {
+                    if (value <= BEATSTEP_CHANGE_TIMING_MAXIMUM)
+                        this->change_timing = value;
+                } else if (number==BEATSTEP_CC_CHANGE_PENDING) {
+                    this->change_pending = value >= 64;
                 } else {
                     return false;
                 }

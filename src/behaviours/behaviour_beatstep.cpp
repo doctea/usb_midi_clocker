@@ -87,6 +87,9 @@ void beatstep_handle_control_change(uint8_t inChannel, uint8_t inNumber, uint8_t
         Serial_println("    beatstep rotate <n> - rotate the pattern n steps, + right, - left (needs patch v9)");
         Serial_println("    beatstep rotation <n> - rotate the pattern to n steps right of home, 0 = home (needs patch v9)");
         Serial_println("    beatstep window <step 1-16> - play from this step for the pattern length (needs patch v9)");
+        Serial_println("    beatstep mode <0-2> - step size / length changes: 0 restart, 1 phase lock, 2 keep step (needs patch v10)");
+        Serial_println("    beatstep changeon <0-5> - apply them at: 0 end of step, 1 beat, 2 bar, 3 end of pattern, 4 = 4 bars, 5 = 8 bars (needs patch v10)");
+        Serial_println("    beatstep barsync - the next clock is the first beat of a bar; best sent just before one (needs patch v10)");
     }
 
     void DeviceBehaviour_Beatstep::print_rotate_not_sent() {
@@ -145,6 +148,47 @@ void beatstep_handle_control_change(uint8_t inChannel, uint8_t inNumber, uint8_t
                 this->print_rotate_not_sent();
             return true;
         }
+        if (strcmp(subcommand, "mode") == 0) {
+            const int mode = atoi(arguments);
+            if (
+                arguments[0] < '0'
+                || arguments[0] > '9'
+                || mode > BEATSTEP_CHANGE_MODE_MAXIMUM
+            ) {
+                Serial_println("Usage: beatstep mode <0-2>, 0 restart, 1 phase lock, 2 keep step");
+                return true;
+            }
+            this->set_change_mode(mode);
+            if (this->supports_phase_lock())
+                Serial_printf("%s: change mode %i sent\n", this->get_label(), mode);
+            else
+                Serial_printf("%s: change mode %i kept; it's sent once patch v10 is connected\n", this->get_label(), mode);
+            return true;
+        }
+        if (strcmp(subcommand, "changeon") == 0) {
+            const int timing = atoi(arguments);
+            if (
+                arguments[0] < '0'
+                || arguments[0] > '9'
+                || timing > BEATSTEP_CHANGE_TIMING_MAXIMUM
+            ) {
+                Serial_println("Usage: beatstep changeon <0-5>, 0 end of step, 1 beat, 2 bar, 3 end of pattern, 4 = 4 bars, 5 = 8 bars");
+                return true;
+            }
+            this->set_change_timing(timing);
+            if (this->supports_phase_lock())
+                Serial_printf("%s: change timing %i sent\n", this->get_label(), timing);
+            else
+                Serial_printf("%s: change timing %i kept; it's sent once patch v10 is connected\n", this->get_label(), timing);
+            return true;
+        }
+        if (strcmp(subcommand, "barsync") == 0) {
+            if (this->send_bar_sync())
+                Serial_printf("%s: bar sync sent\n", this->get_label());
+            else
+                Serial_printf("%s: not sent, needs patched firmware v%i\n", this->get_label(), BEATSTEP_PATCH_VERSION_PHASE_LOCK);
+            return true;
+        }
         if (strcmp(subcommand, "window") == 0) {
             const int step_number = atoi(arguments);
             if (step_number < 1 || step_number > BEATSTEP_NUM_STEPS) {
@@ -185,6 +229,14 @@ void beatstep_handle_control_change(uint8_t inChannel, uint8_t inNumber, uint8_t
             "  rotation %i, window start %i (counted from 0; need v9)\n",
             this->rotation,
             this->window_start
+        );
+        // patch v10 and later
+        Serial_printf(
+            "  change mode %i, change on %i, change queued %i, bar sync on connect %i (need v10)\n",
+            this->change_mode,
+            this->change_timing,
+            this->change_pending,
+            this->bar_sync_on_connect
         );
 
         Serial_println("  settings (raw values, -1 = not reported yet):");
@@ -248,7 +300,8 @@ void beatstep_handle_control_change(uint8_t inChannel, uint8_t inNumber, uint8_t
         #ifdef ENABLE_BEATSTEP_SYSEX
             SubMenuItemBar *pattern_options = new SubMenuItemBar("Pattern options");
 
-            // quantise length/step size/direction changes to phrase ends..
+            // hold length/step size/direction changes until the phrase ends. with patch v10 the BeatStep times
+            // length and step size changes itself ("Changes" below), so this only holds back direction changes
             pattern_options->add(new LambdaToggleControl(
                 "Quantise",
                 [=](bool v) -> void { this->wait_before_changing = v; },
@@ -311,6 +364,39 @@ void beatstep_handle_control_change(uint8_t inChannel, uint8_t inNumber, uint8_t
                 false
             ));
             menuitems->add(rotate_options);
+
+            // patch v10: how and when the BeatStep applies step size and length changes
+            SubMenuItemBar *change_options = new SubMenuItemBar("Changes");
+            LambdaSelectorControl<int8_t> *change_mode = new LambdaSelectorControl<int8_t>(
+                "Mode",
+                [=](int8_t mode) -> void { this->set_change_mode(mode); },
+                [=]() -> int8_t { return this->get_change_mode(); }
+            );
+            change_mode->add_available_value(BEATSTEP_CHANGE_MODE_RESTART,    "Restart");
+            change_mode->add_available_value(BEATSTEP_CHANGE_MODE_PHASE_LOCK, "Phase lock");
+            change_mode->add_available_value(BEATSTEP_CHANGE_MODE_KEEP_STEP,  "Keep step");
+            change_options->add(change_mode);
+
+            LambdaSelectorControl<int8_t> *change_timing = new LambdaSelectorControl<int8_t>(
+                "Change on",
+                [=](int8_t timing) -> void { this->set_change_timing(timing); },
+                [=]() -> int8_t { return this->get_change_timing(); }
+            );
+            change_timing->add_available_value(BEATSTEP_CHANGE_TIMING_STEP,    "Step");
+            change_timing->add_available_value(BEATSTEP_CHANGE_TIMING_BEAT,    "Beat");
+            change_timing->add_available_value(BEATSTEP_CHANGE_TIMING_BAR,     "Bar");
+            change_timing->add_available_value(BEATSTEP_CHANGE_TIMING_PATTERN, "Pattern");
+            change_timing->add_available_value(BEATSTEP_CHANGE_TIMING_4_BARS,  "4 bars");
+            change_timing->add_available_value(BEATSTEP_CHANGE_TIMING_8_BARS,  "8 bars");
+            change_options->add(change_timing);
+
+            change_options->add(new LambdaToggleControl(
+                "Bar sync",
+                [=](bool v) -> void { this->bar_sync_on_connect = v; },
+                [=]() -> bool { return this->bar_sync_on_connect; },
+                nullptr
+            ));
+            menuitems->add(change_options);
 
             // indicate that there are queued settings to be sent
             menuitems->add(new CallbackMenuItem(

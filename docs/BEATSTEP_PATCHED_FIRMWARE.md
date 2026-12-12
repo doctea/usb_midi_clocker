@@ -34,7 +34,8 @@ every patched build (v1–v4), and SysEx still works exactly as before.
 | v6 | + playhead / memory / transport / sync reporting, playhead jump | 6 |
 | v7 | + EXT SYNC LED stays on after the power-on LED animation | 7 |
 | v8 | + reports the step that actually sounds (CC 69) | 8 |
-| **v9 (latest)** | + rotate (SHIFT+CHAN+knob 4, CC 70/71) and window start (SHIFT+CHAN+knob 5, CC 72) | 9 |
+| v9 | + rotate (SHIFT+CHAN+knob 4, CC 70/71) and window start (SHIFT+CHAN+knob 5, CC 72) | 9 |
+| **v10 (latest)** | + phase-locked, quantised step size / length changes (SHIFT+CHAN+knobs 6/7, CC 73–76) | 10 |
 
 ## Channel-16 protocol (v3/v4)
 
@@ -53,7 +54,10 @@ side effects. Notes on ch16 and everything on other channels behave as stock.
 | CC 70 = n | (v9) rotate to n steps right of home (wrapped to the pattern length); not echoed | — |
 | CC 71 = v | (v9) rotate relative: 1–63 right by v, 65–127 left by 128−v | — |
 | CC 72 = n | (v9) window start step 0–15; not echoed | — |
-| CC 117 (any) | version query → replies CC 117 = build number (3–9) | — |
+| CC 73 = n | (v10) change mode: 0 restart, 1 phase lock, 2 keep step | — |
+| CC 74 = n | (v10) change timing: 0 end of step, 1 beat, 2 bar, 3 end of pattern, 4 = 4 bars, 5 = 8 bars | — |
+| CC 75 (any) | (v10) bar sync: the next clock is the first beat of a bar | — |
+| CC 117 (any) | version query → replies CC 117 = build number (3–10) | — |
 | CC 118 ≥64 / <64 | change notifications on / off | — |
 | CC 119 (any) | bulk SysEx dump (below) | — |
 | PC 0–15 | recall memory 1–16 (v6: also updates the device's "current memory", as a panel recall does) | `05 01`…`05 10` |
@@ -102,6 +106,9 @@ length / step size / direction restarts the pattern (stock firmware behaviour).
   | 68 | sync mode: 127 external, 0 internal |
   | 70 | (v9) rotation from home, 0..length−1 |
   | 72 | (v9) window start step, 0–15 |
+  | 73 | (v10) change mode, 0–2 |
+  | 74 | (v10) change timing, 0–5 |
+  | 76 | (v10) change pending: 127 while a step size / length change waits, 0 when applied |
   | 69 | (v8) the step that sounds, 0–15, after direction is applied. Sent straight after every CC 65 while playing, even when the same step sounds again. Not sent until the first step has sounded. |
 
   How direction relates the two (firmware `0x0800B5F8`): forward = playhead;
@@ -153,6 +160,52 @@ How it behaves:
 - **CC 69** (sounding step) includes the window offset. **CC 65** (playhead)
   doesn't; it's still the time position, 0..length−1.
 
+### Step size and length changes (v10)
+
+Applies in EXT SYNC while running. In internal sync, or when stopped, changes
+apply at once as stock.
+
+**Change mode** (CC 73, SHIFT+CHAN+knob 6):
+- 0 **restart**: step 1 starts on the clock the change applies (v5).
+- 1 **phase lock** (default): the step is worked out from the clock count since
+  phrase zero: step = (clocks ÷ clocks per step) mod length. The pattern is where
+  it would be had it always run at the new setting.
+- 2 **keep step**: the step after the current one starts on the change, at the
+  new rate.
+
+**Change timing** (CC 74, SHIFT+CHAN+knob 7): 0 end of the current step
+(default), 1 beat (24 clocks), 2 bar (96), 3 end of pattern, 4 = 4 bars (384),
+5 = 8 bars (768). Beats and bars count from phrase zero. Phase lock then also
+waits for a step boundary of the new rate (on the same grid), so 1/16 → 1/4 can
+wait up to a beat.
+
+**Phrase zero** is the first clock after MIDI Start, or the clock after a **bar
+sync** (CC 75). Send CC 75 just before a downbeat, like the playhead jump, for
+example after the handshake if the BeatStep joined mid-song. In phase lock it
+also lines the pattern up: step = 0 on that clock.
+
+Details:
+- When a change applies, the sounding note gets its note-off and the new step
+  triggers on that clock, as with the playhead jump.
+- **CC 76** reports a queued change (127) and its end (0), so the host can show
+  "queued". There's no need to hold changes back on the host any more.
+- While a shorter length is queued, the old timing plays the new length's steps
+  (so reverse never goes below step 1).
+- Mode and timing aren't stored; they're back to phase lock / end of step after
+  power-on. Set them after the handshake if you want something else.
+- Panel knobs 6 and 7 stop at the ends and show nothing on the BeatStep; the
+  host sees changes as CC 73/74.
+
+Nexus6 (from v10):
+- Length and step size changes go straight to the BeatStep, which times them.
+  The "Quantise" toggle now only holds back direction changes. With older
+  firmware it works as before.
+- "Changes" menu bar: **Mode**, **Change on** and **Bar sync** (send a bar sync
+  at the next phrase after connecting; on by default). Mode and Change on are
+  saved with the scene and sent after every handshake.
+- The pattern display's title shows "change queued" while one waits.
+- Console: `beatstep mode <0-2>`, `beatstep changeon <0-5>`, `beatstep barsync`.
+
 ### Things not covered (yet)
 
 - Pad/knob mappings (SysEx groups 1–6) are **not** reported or dumped. Playhead,
@@ -183,7 +236,9 @@ How it behaves:
   the change (ch16 CC, SysEx, panel). Stock firmware (and v1–v4) restarted one
   main-loop pass *after* that clock, cutting off the first note of the new
   phrase. So send queued length/step-size changes just **before** the clock that
-  should become step 1, which `on_end_phrase_pre_clock()` already does. No MIDI
+  should become step 1: in `on_phrase()`, which runs before that tick's clock is
+  sent. (Until v10 support they went out in `on_end_phrase_pre_clock()`, a tick
+  earlier, so they landed a clock early.) No MIDI
   Start/Stop is sent out of the BeatStep for these restarts. Direction changes
   don't restart. In internal sync, or when stopped, stock behaviour applies.
 - **EXT SYNC at power-up (v4):** the BeatStep won't play from its own tempo
