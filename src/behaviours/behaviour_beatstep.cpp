@@ -232,11 +232,10 @@ void beatstep_handle_control_change(uint8_t inChannel, uint8_t inNumber, uint8_t
         );
         // patch v10 and later
         Serial_printf(
-            "  change mode %i, change on %i, change queued %i, bar sync on connect %i (need v10)\n",
+            "  change mode %i, change on %i, change queued %i (need v10)\n",
             this->change_mode,
             this->change_timing,
-            this->change_pending,
-            this->bar_sync_on_connect
+            this->change_pending
         );
 
         Serial_println("  settings (raw values, -1 = not reported yet):");
@@ -389,13 +388,6 @@ void beatstep_handle_control_change(uint8_t inChannel, uint8_t inNumber, uint8_t
             change_timing->add_available_value(BEATSTEP_CHANGE_TIMING_4_BARS,  "4 bars");
             change_timing->add_available_value(BEATSTEP_CHANGE_TIMING_8_BARS,  "8 bars");
             change_options->add(change_timing);
-
-            change_options->add(new LambdaToggleControl(
-                "Bar sync",
-                [=](bool v) -> void { this->bar_sync_on_connect = v; },
-                [=]() -> bool { return this->bar_sync_on_connect; },
-                nullptr
-            ));
             menuitems->add(change_options);
 
             // indicate that there are queued settings to be sent

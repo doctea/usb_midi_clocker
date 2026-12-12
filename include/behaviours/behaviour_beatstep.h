@@ -290,8 +290,6 @@ class DeviceBehaviour_Beatstep : virtual public DeviceBehaviourUSBBase, virtual 
                 DividedClockedBehaviour::on_phrase(phrase);
                 if (this->device==nullptr) return;
 
-                this->send_bar_sync_if_wanted();
-
                 if (this->wait_before_changing) {
                     // do queued changes
                     if (this->pattern_length_queued) {
@@ -519,10 +517,6 @@ class DeviceBehaviour_Beatstep : virtual public DeviceBehaviourUSBBase, virtual 
             int8_t change_mode = BEATSTEP_CHANGE_MODE_PHASE_LOCK;
             int8_t change_timing = BEATSTEP_CHANGE_TIMING_STEP;
             bool change_pending = false;        // reported: a step size / length change is waiting to apply
-            // send a bar sync at the next phrase after connecting, so phase lock is right even if the BeatStep
-            // was plugged in mid-song. a MIDI Start does the same job, so it's skipped when one is sent.
-            bool bar_sync_on_connect = true;
-            bool bar_sync_wanted = false;
 
             bool is_playing() { return this->transport_playing > 0; }
 
@@ -593,26 +587,13 @@ class DeviceBehaviour_Beatstep : virtual public DeviceBehaviourUSBBase, virtual 
 
             // tell the BeatStep that the next clock is the first beat of a bar (and of its 4- and 8-bar phrases).
             // in phase lock it also lines the pattern up on that clock. needs patch v10.
+            // not sent automatically: the BeatStep only plays after a MIDI Start, and the first clock after a Start
+            // is its phrase zero already. this is for the console, to check or force it by hand.
             bool send_bar_sync() {
                 if (!this->supports_phase_lock()) return false;
 
                 this->send_ctrl_cc(BEATSTEP_CC_BAR_SYNC, 0);
                 return true;
-            }
-
-            // called at the start of each phrase, before that tick's clock goes out
-            void send_bar_sync_if_wanted() {
-                if (!this->bar_sync_wanted) return;
-                if (!this->supports_phase_lock()) return;
-
-                this->bar_sync_wanted = false;
-                // tick 0 follows a Start, which already made this clock phrase zero. a second sync here would land
-                // after the Start but before the first clock, which v10 handles a clock late.
-                if (ticks == 0) return;
-                // with a delay or divisor the BeatStep's clocks don't line up with our phrases
-                if (this->get_delay_ticks() != 0 || this->get_divisor() != 1) return;
-
-                this->send_bar_sync();
             }
 
             bool supports_rotate() {
@@ -724,7 +705,6 @@ class DeviceBehaviour_Beatstep : virtual public DeviceBehaviourUSBBase, virtual 
                 this->rotation = -1;
                 this->window_start = -1;
                 this->change_pending = false;
-                this->bar_sync_wanted = false;
                 this->link_state = LINK_PROBING;
                 this->probe_attempts = 0;
                 this->heartbeat_misses = 0;
@@ -798,7 +778,6 @@ class DeviceBehaviour_Beatstep : virtual public DeviceBehaviourUSBBase, virtual 
                             // it forgets these at power-off
                             this->send_ctrl_cc(BEATSTEP_CC_CHANGE_MODE, this->change_mode);
                             this->send_ctrl_cc(BEATSTEP_CC_CHANGE_TIMING, this->change_timing);
-                            this->bar_sync_wanted = this->bar_sync_on_connect;
                         }
                         this->link_next_ms = millis() + BEATSTEP_HEARTBEAT_MS;
                     }
