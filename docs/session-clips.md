@@ -12,8 +12,8 @@ Three rules:
 - **Lock and freeze belong to Record Arm.** Clips never change them. A free
   lane mutates on from the clip's variation at the next phrase; a locked or
   frozen lane stays on it.
-- **A bright pad means the lane was last set from it**, even if you've tweaked
-  it since.
+- **A bright pad means the lane was last set from it.** It pulses slowly once
+  you've tweaked the lane since: Shift + that pad keeps the tweaks.
 
 Each lane has 10 clip slots, one per song section. The APC40's 5 pad rows show
 the 5 slots that line up with the Scene Launch buttons, so they scroll with
@@ -51,11 +51,19 @@ because each step brings back what's already playing.
 - **Clip Stop:** at the next bar, go home. Tweaks made since are dropped.
 - **Shift + Clip Stop:** let go, straight away. No change in sound; the pad
   goes dim and home is forgotten.
+- **Hold Clip Stop + press pads:** delete those clips (flash "clip 3
+  deleted"). Any lane's Clip Stop will do. Clip Stop itself then does
+  nothing, so Clip Stop and Shift + Clip Stop act when you let go.
+- **Scene Launch:** every lane with a clip in that row launches it as the
+  section starts (blinks slowly until then). Lanes with an empty slot carry
+  on. **Shift + Scene Launch** changes the section only. See
+  [session-scenes.md](session-scenes.md).
 - With the clock stopped, launches and Clip Stop happen at once.
 
 **Lights:**
 - Pads are in the lane's colour: off = empty, dim = stored, blinking =
-  launches at the bar (slow: at the phrase), bright = playing.
+  launches at the bar (slow: at the phrase, or with a scene), bright =
+  playing, pulsing = playing but tweaked since.
 - Clip Stop: on = a clip is playing, blinking = going home at the bar.
 
 ## What a clip holds
@@ -64,19 +72,30 @@ because each step brings back what's already playing.
   ranges stay as they are).
 - The variation: a Euclidean lane's mutations (its seed), a Turing lane's notes.
 - Not the lock or freeze: those stay as Record Arm set them.
+- **On the Progression lane:** the global key (root and scale) and the chord
+  rate as well, so a Progression clip is a key change. Its row in a Scene
+  Launch row can move the key for that part of the song.
 
 ## Good to know
 
 - Putting a different behaviour on a lane deletes that lane's clips (flash
   "clips cleared").
 - A pad on an empty lane flashes "nothing on this lane".
-- Clips aren't saved with the project yet; that's the next step.
-- Deleting a clip: console only for now (`clips clear`).
+- **Clips are saved with the project** (Save project), and come back when
+  the project loads, all dim (nothing playing). Each clip only loads onto the
+  behaviour it was stored from.
+- **A project with no clips gets row 1 filled in when it loads**: every
+  lane's state as the project started. Row 1 shows as playing (bright), so
+  tweaks make it pulse, and Clip Stop goes back to it too. Row 1, or Scene
+  Launch 1, takes everything back to the start. The row is saved like any other on the next
+  Save project, and can be deleted or overwritten.
+- "Tweaked since" only looks at settings a scene saves too. A free lane's
+  variation and Turing notes change by themselves, so they don't count.
 
 ## Console (for debugging)
 
 - `clips`: the grid (`.` empty, `o` stored, `q` queued for the bar, `Q` for
-  the phrase, `P` playing) and memory used;
+  the phrase or a scene, `P` playing, `*` playing but tweaked) and memory used;
 - `clips press <lane> <row> [phrase]`, `clips store|clear|info <lane> <row>`;
 - `clips stop <lane>`, `clips letgo <lane>`;
 - `clips info` lists every setting a clip holds.
@@ -103,6 +122,13 @@ because each step brings back what's already playing.
     includes `SL_SCOPE_CLIP`.
   - Microlidian's snapshots use the same tag, for the whole device.
   - Clips are kept in PSRAM when there is some.
+  - Saved with the project settings, one file per clip:
+    `project<N>/clips/lane<L>-clip<R>.txt`. The first line is
+    `# behaviour=<label>`; the rest are normal setting lines, relative to the
+    behaviour (`SL_SnapshotSet::write_lines()`). Loading reads them back with
+    `capture_text()`, without touching the live settings. Hooks:
+    `session_clips_save()` / `session_clips_load()`, called from
+    `project.h`.
 - Presses only record what to do. `SessionClips::loop()` (called from
   `session_loop()`) stores clips, and launches them during the last tick
   before the bar, or as soon as it can after if the main loop missed that

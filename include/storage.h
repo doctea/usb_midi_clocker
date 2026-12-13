@@ -17,6 +17,8 @@ namespace storage {
   #define FILEPATH_PLAYLIST_FORMAT          "project%i/playlist.txt"
   #define FILEPATH_PROJECT_SETTINGS_FORMAT  "project%i/project.txt"
   #define FILEPATH_LOOP_FORMAT              "project%i/loops/loop%i.txt"
+  #define FILEPATH_CLIPS_FOLDER_FORMAT      "project%i/clips"
+  #define FILEPATH_CLIP_FORMAT              "project%i/clips/lane%u-clip%u.txt"   // lane and clip from 1
   #define FILEPATH_SYSTEM_SETTINGS          "system.txt"
   #define FILEPATH_CALIBRATION_FORMAT       "calibration_voltage_source_%i.txt"
 

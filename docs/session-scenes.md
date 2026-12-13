@@ -1,13 +1,16 @@
 # Scenes
 
-A scene is a song section. Scene Launch N queues section N, and it starts
-when the current phrase ends. (Later, Scene Launch will also launch that row
-of clips; see [rescue/05-session-v1.md](rescue/05-session-v1.md).)
+A scene is a song section, plus that row of clips. Scene Launch N queues
+section N, and it starts when the current phrase ends. As it starts, every
+lane with a clip in row N launches it; lanes with an empty slot carry on.
+Shift + Scene Launch changes the section only.
 
 ## On the APC40
 
-- **Scene Launch 1–5:** queue the section on that button; it starts at the
-  end of the phrase. Tap it again while it's queued to cancel.
+- **Scene Launch 1–5:** queue the section on that button, with its row of
+  clips; they start at the end of the phrase. Tap it again while it's queued
+  to cancel (the clips too).
+- **Shift + Scene Launch:** queue the section only. Clips carry on.
 - **Hold Scene Launch** (about half a second): it starts at the end of the
   current 2-phrase cycle instead. This also works on a section that's
   already queued.
@@ -24,11 +27,12 @@ of clips; see [rescue/05-session-v1.md](rescue/05-session-v1.md).)
 
 ## Elsewhere
 
-- **Progression menu:** "Queued phrase" does the same as Scene Launch.
+- **Progression menu:** "Queued phrase" queues the section only, like
+  Shift + Scene Launch.
 - **Console:**
   - `scene`: list the sections, with which is playing and which is queued;
   - `scene <1-10>`: like pressing Scene Launch; `scene <1-10> 2` for the
-    2-phrase cycle;
+    2-phrase cycle; add `only` for the section without its clips;
   - `scene cancel`: cancel the queued one.
 
 ## For developers
@@ -44,4 +48,9 @@ of clips; see [rescue/05-session-v1.md](rescue/05-session-v1.md).)
   and `scene_led()` for what a light should show.
 - The APC40 only turns presses into those calls and draws `scene_led()`
   (`behaviour_apc40mkii.h`).
+- Clips: `scene_launch()` calls `SessionClips::launch_row()`, which queues
+  each lane's clip to wait for the scene. `SessionClips::loop()` launches them
+  on the bar `scene_starts_next_bar()` says the section starts (the same test
+  as the arranger's, a tick early). If the scene is cancelled or replaced
+  some other way, they're dropped.
 - Console: `include/session/session_scenes_console.h`.

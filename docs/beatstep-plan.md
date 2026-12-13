@@ -148,11 +148,9 @@ Not planned. Here so they aren't lost.
 
 **Host side:**
 - Edit steps from the menu; pattern tools (reverse, shift, randomise, Euclidean fill). Rotate is on the BeatStep from patch v9.
-- Rotation and window start as modulation targets (patch v9). Neither restarts the pattern, so they suit modulation.
-- Length and step size as modulation targets (patch v10, phase lock). They no longer knock the pattern out of phase.
 - Keep patterns in the project; a pattern library.
 - The BeatStep as a Session lane: clips, mute, and a knob page (its 8 settings fit one page exactly).
-- Swing, gate and transpose as modulation targets.
+- Transpose as a modulation target. (Rotation, window start, length, step size, direction, swing and gate are Parameters now.)
 - Use the v6 playhead jump: re-align the pattern to the bar without Stop/Start, or play steps out of order.
 - Fills (double-time or reversed for the last bar), pattern chains, step record, following the project's key.
 - A console command that asks for the bulk dump and compares it with the mirror.

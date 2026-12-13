@@ -17,6 +17,11 @@
 
 #include "behaviour_apcmini.h"  // so that we can use apcmini for UI
 #include "session/session_scenes.h"
+#ifdef ENABLE_PARAMETERS
+    #include "session/lane_knobs.h"
+    #include "session/function_knob.h"
+    #include "session/parameter_knob.h"
+#endif
 
 #include "mymenu/menuitems_scale.h"
 #include "mymenu/menuitems_notedisplay.h"
@@ -77,14 +82,68 @@ class VirtualBehaviour_Progression : virtual public VirtualBehaviourBase {
 
         // Wire up arranger callbacks
         arranger->on_chord_changed([this](const chord_identity_t& chord, bool requantise) {
-            if (chord.degree > 0)
-                conductor->set_chord_identity(chord, requantise);
-            else
-                this->chord_player->stop_chord();
-
-            if (chord.is_valid_chord())
-                this->chord_player->play_chord(chord);
+            this->chord_arrived(chord, requantise);
         });
+    }
+
+    void play_chord(const chord_identity_t &chord, bool requantise) {
+        if (chord.degree > 0)
+            conductor->set_chord_identity(chord, requantise);
+        else
+            this->chord_player->stop_chord();
+
+        if (chord.is_valid_chord())
+            this->chord_player->play_chord(chord);
+    }
+
+    // Session lane lock: Record Arm holds the chord that's playing. The arranger carries on counting
+    // bars and sections underneath, so on unlock the lane rejoins the song where it has got to, at the
+    // next bar. Locked and frozen are the same here. Not saved with the project.
+    LaneLock chord_lock = LaneLock::Unlocked;
+    chord_identity_t held_chord;
+    bool rejoin_pending = false;
+
+    // The chord that's sounding, for the APC Mini: its grid column, and whether it's that column's
+    // second chord. Follows what's heard, so a held chord stays marked while the song moves on.
+    int8_t playing_bar = -1;
+    bool playing_second = false;
+    bool second_chord_arriving = false;     // set around the second chord's change_chord()
+
+    virtual bool supports_lane_lock() override { return true; }
+    virtual bool supports_lane_lock_without_freeze() override { return true; }
+    virtual LaneLock get_lane_lock() override { return this->chord_lock; }
+    virtual void set_lane_lock(LaneLock lock) override {
+        const bool was_held = this->chord_lock != LaneLock::Unlocked;
+        const bool hold = lock != LaneLock::Unlocked;
+        this->chord_lock = lock;
+        if (
+            was_held
+            && !hold
+        )
+            this->rejoin_pending = true;
+        else if (hold)
+            this->rejoin_pending = false;
+    }
+
+    const chord_identity_t &sounding_chord() const {
+        if (this->chord_lock != LaneLock::Unlocked)
+            return this->held_chord;
+        return arranger->current_chord;
+    }
+
+    // Every chord from the arranger comes through here. While held, the held chord is played again
+    // instead (each bar ends by stopping the chord).
+    void chord_arrived(const chord_identity_t &chord, bool requantise) {
+        if (this->chord_lock != LaneLock::Unlocked) {
+            if (this->held_chord.is_valid_chord())
+                this->chord_player->play_chord(this->held_chord);
+            return;
+        }
+        this->rejoin_pending = false;
+        this->held_chord = chord;
+        this->playing_bar = arranger->current_bar;
+        this->playing_second = this->second_chord_arriving;
+        this->play_chord(chord, requantise);
     }
 
     virtual const char *get_label() override {
@@ -163,7 +222,179 @@ class VirtualBehaviour_Progression : virtual public VirtualBehaviourBase {
         register_setting(new VarSetting<uint8_t>("Chord octave",    "Progression", &chord_octave), SL_SCOPE_SCENE | SL_SCOPE_CLIP);
         register_setting(new VarSetting<uint8_t>("Bass octave",     "Progression", &bass_octave), SL_SCOPE_SCENE | SL_SCOPE_CLIP);
         register_setting(new VarSetting<uint8_t>("Topline octave",  "Progression", &topline_octave), SL_SCOPE_SCENE | SL_SCOPE_CLIP);
+
+        // The global key and the chord rate belong to the conductor and the arranger, and are saved with
+        // the project there. These copies make them part of the Progression lane's clips (and scenes),
+        // so a clip on this lane is a key change. Never saved with the project, so no duplicates.
+        register_setting(
+            new LSaveableSetting<int>(
+                "Key root",
+                "Progression",
+                nullptr,
+                [](int value) { conductor->set_scale_root(static_cast<int8_t>(value)); },
+                []() -> int { return conductor->get_scale_root(); }
+            ),
+            SL_SCOPE_SCENE | SL_SCOPE_CLIP
+        );
+        register_setting(
+            new LSaveableSetting<int>(
+                "Key scale",
+                "Progression",
+                nullptr,
+                [](int value) { conductor->set_scale_type(static_cast<scale_index_t>(value)); },
+                []() -> int { return conductor->get_scale_type(); }
+            ),
+            SL_SCOPE_SCENE | SL_SCOPE_CLIP
+        );
+        register_setting(
+            new LSaveableSetting<int>(
+                "Chord rate",
+                "Progression",
+                nullptr,
+                [](int value) { arranger->set_progression_cadence(static_cast<Arranger::progression_cadence_t>(value)); },
+                []() -> int { return arranger->get_progression_cadence(); }
+            ),
+            SL_SCOPE_SCENE | SL_SCOPE_CLIP
+        );
     }
+
+    #ifdef ENABLE_PARAMETERS
+        // Session device-knob page (see docs/session-knobs.md):
+        //   Walk · Root · Mode · Rate     the global key (shared by every lane) and the chord rate
+        //   Chrd · Bass · Top  · -        the octave of each output
+        // Walk steps through keys and modes with the fewest note changes each step. A clip on this lane
+        // keeps all of these. Nothing here is held by locking the lane.
+        virtual uint8_t get_lane_knob_page_count() override {
+            return 1;
+        }
+
+        virtual bool get_lane_knob_page(uint8_t index, LaneKnobPage &page) override {
+            if (index >= this->get_lane_knob_page_count())
+                return false;
+            this->build_lane_knobs();
+            page = LaneKnobPage();
+            page.name = "Harmony";
+
+            LaneKnob *top = &page.knobs[0];
+            LaneKnob *bottom = &page.knobs[LaneKnobPage::knobs_per_row];
+            place_lane_knob(top[0], this->walk_knob, "Walk");
+            place_lane_knob(top[1], this->root_knob, "Root");
+            place_lane_knob(top[2], this->mode_knob, "Mode");
+            place_lane_knob(top[3], this->rate_knob, "Rate");
+            place_lane_knob(bottom[0], this->chord_octave_knob, "Chrd");
+            place_lane_knob(bottom[1], this->bass_octave_knob, "Bass");
+            place_lane_knob(bottom[2], this->topline_octave_knob, "Top");
+            return true;
+        }
+
+    private:
+        static constexpr int highest_octave = 10;      // as in the menu
+        FunctionKnob *chord_octave_knob = nullptr;
+        FunctionKnob *bass_octave_knob = nullptr;
+        FunctionKnob *topline_octave_knob = nullptr;
+        FunctionKnob *rate_knob = nullptr;
+        ParameterKnob *walk_knob = nullptr;
+        ParameterKnob *root_knob = nullptr;
+        ParameterKnob *mode_knob = nullptr;
+        bool lane_knobs_built = false;
+
+        static VirtualBehaviour_Progression *progression(void *context) {
+            return static_cast<VirtualBehaviour_Progression*>(context);
+        }
+
+        static int whole(double value) {
+            return static_cast<int>(value + 0.5);
+        }
+
+        // The conductor's own key Parameters (midihelpers harmony_walk_parameter.h), so modulation and
+        // the menu see the same values.
+        ParameterKnob *conductor_knob(const char *label, const char *owner) {
+            ParameterList *parameters = conductor->get_parameters();
+            if (parameters == nullptr)
+                return nullptr;
+            for (uint16_t index = 0; index < parameters->size(); ++index) {
+                FloatParameter *parameter = parameters->get(index);
+                if (strcmp(parameter->label, label) != 0)
+                    continue;
+                return new ParameterKnob(
+                    parameter,
+                    parameter->label,
+                    owner,
+                    whole_number_step(parameter)
+                );
+            }
+            Serial_printf(F("Progression: no conductor parameter '%s' for the knobs\n"), label);
+            return nullptr;
+        }
+
+        // made on first use, like the other lanes' knobs
+        void build_lane_knobs() {
+            if (this->lane_knobs_built)
+                return;
+            this->lane_knobs_built = true;
+            const char *owner = this->get_label();
+
+            this->walk_knob = conductor_knob("Harmony walk", "Key");
+            this->root_knob = conductor_knob("Root Note", "Key");
+            this->mode_knob = conductor_knob("Mode", "Key");
+            this->rate_knob = new FunctionKnob(
+                "Chord rate",
+                owner,
+                [](void *) -> double { return arranger->get_progression_cadence(); },
+                [](void *, double value) {
+                    arranger->set_progression_cadence(static_cast<Arranger::progression_cadence_t>(whole(value)));
+                },
+                this,
+                0,
+                Arranger::PROGRESSION_CADENCE_COUNT - 1
+            );
+            this->rate_knob->formatter = [](double value, char *buffer, size_t capacity) {
+                if (whole(value) == Arranger::PROGRESSION_PER_PHRASE) {
+                    snprintf(buffer, capacity, "phrase");
+                    return;
+                }
+                snprintf(buffer, capacity, "bar");
+            };
+
+            this->chord_octave_knob = new FunctionKnob(
+                "Chord octave",
+                owner,
+                [](void *context) -> double { return progression(context)->chord_octave; },
+                [](void *context, double value) { progression(context)->change_chord_octave(whole(value)); },
+                this,
+                0,
+                highest_octave
+            );
+            this->bass_octave_knob = new FunctionKnob(
+                "Bass octave",
+                owner,
+                [](void *context) -> double { return progression(context)->bass_octave; },
+                [](void *context, double value) { progression(context)->change_bass_octave(whole(value)); },
+                this,
+                0,
+                highest_octave
+            );
+            this->topline_octave_knob = new FunctionKnob(
+                "Topline octave",
+                owner,
+                [](void *context) -> double { return progression(context)->topline_octave; },
+                [](void *context, double value) { progression(context)->change_topline_octave(whole(value)); },
+                this,
+                0,
+                highest_octave
+            );
+        }
+
+        template<typename Knob>
+        static void place_lane_knob(LaneKnob &slot, Knob *knob, const char *short_label) {
+            if (knob == nullptr)
+                return;
+            slot = LaneKnob(knob, knob, short_label);
+            slot.frozen_with_lane = false;
+        }
+
+    public:
+    #endif
 
 
     // untested, but this should fire the tick before a beat happens; use this to change chords outside of a bar change..
@@ -239,6 +470,13 @@ class VirtualBehaviour_Progression : virtual public VirtualBehaviourBase {
     virtual void on_bar(int bar_number) override {
         if (debug) Serial_printf("on_bar %2i with current_bar %2i\n", bar_number, arranger->current_bar);
         arranger->on_bar(bar_number);
+        // unlocked since the last bar, and the arranger didn't send a chord this bar (chords per phrase):
+        // play the one the song has got to
+        if (this->rejoin_pending) {
+            this->rejoin_pending = false;
+            if (arranger->is_enabled())
+                this->chord_arrived(arranger->current_chord, true);
+        }
 
         if (debug) Serial_printf("=======\non_end_bar %2i (going into bar number %i)\n", BPM_CURRENT_BAR % 8, arranger->current_bar);
         if (debug) dump_grid();
@@ -246,18 +484,31 @@ class VirtualBehaviour_Progression : virtual public VirtualBehaviourBase {
     }
 
     virtual void on_tick(uint32_t tick) override {
-        if (/*!is_bpm_on_bar(tick) &&*/ is_bpm_on_half_bar(tick)) {
-            //if (debug) 
-            // Serial_printf("on half bar! tick=%2i\n", tick);
-            // on half bar, so if we have a second chord set for this bar, we could trigger it here
-            int8_t bar_number = arranger->current_bar;
-            if (arranger->song_sections[arranger->current_section].grid_second[bar_number].degree > 0) {
-                //if (debug) 
-                Serial_printf("Triggering second chord for bar %2i\n", bar_number);
-                //set_current_chord(arranger->song_sections[arranger->current_section].grid_second[bar_number]);
-                arranger->change_chord(arranger->song_sections[arranger->current_section].grid_second[bar_number]);
-            }            
-        }
+        if (this->chord_lock != LaneLock::Unlocked)
+            return;     // held: the second chord waits too
+        if (!this->second_chord_due(tick))
+            return;
+        // halfway through the chord, so if this column has a second chord, play it now
+        int8_t bar_number = arranger->current_bar;
+        if (
+            bar_number < 0
+            || bar_number >= CHORDS_PER_SECTION
+        )
+            return;
+        if (arranger->song_sections[arranger->current_section].grid_second[bar_number].degree <= 0)
+            return;
+        if (debug)
+            Serial_printf("Triggering second chord for bar %2i\n", bar_number);
+        this->second_chord_arriving = true;
+        arranger->change_chord(arranger->song_sections[arranger->current_section].grid_second[bar_number]);
+        this->second_chord_arriving = false;
+    }
+
+    // The second chord comes halfway through the chord: half a bar, or half a phrase at a chord per phrase.
+    bool second_chord_due(uint32_t tick) const {
+        if (arranger->get_progression_cadence() == Arranger::PROGRESSION_PER_PHRASE)
+            return is_bpm_on_half_phrase(tick);
+        return is_bpm_on_half_bar(tick);
     }
 
     virtual void on_end_phrase(uint32_t phrase_number) override {
@@ -269,7 +520,14 @@ class VirtualBehaviour_Progression : virtual public VirtualBehaviourBase {
         }
     }
 
+    // A chord lasts as long as the chord rate: to the end of the bar, or of the phrase. At the end of a
+    // phrase on_end_phrase() moves to the next chord, which replaces it.
     virtual void on_end_bar(int bar_number) override {
+        if (
+            arranger->is_enabled()
+            && arranger->get_progression_cadence() == Arranger::PROGRESSION_PER_PHRASE
+        )
+            return;
         this->chord_player->stop_chord();
     }
 
@@ -284,13 +542,12 @@ class VirtualBehaviour_Progression : virtual public VirtualBehaviourBase {
     virtual int8_t get_cell_colour_for(uint8_t x, uint8_t y) {
         if (/*y==0 ||*/ x>=8 || y>=8) return 0;
         if (current_mode==MODE::DEGREE) {
-            if (y==0) { // top row
-                if (x==arranger->current_bar) {
-                    // indicate the current bar
-                    return APCMINI_YELLOW_BLINK;
-                } else {
+            if (y==0) { // top row: the chord that's sounding, in its grid colour (yellow = second chord)
+                if (x != this->playing_bar)
                     return APCMINI_OFF;
-                }
+                if (this->playing_second)
+                    return APCMINI_YELLOW_BLINK;
+                return APCMINI_GREEN_BLINK;
             }
             if (arranger->song_sections[arranger->current_section].grid[x].degree == (8-y)) {
                 return APCMINI_GREEN;
@@ -421,6 +678,8 @@ class VirtualBehaviour_Progression : virtual public VirtualBehaviourBase {
 
 
     virtual void change_bass_octave(int new_bass_octave) {
+        if (new_bass_octave == this->bass_octave)
+            return;
         bool was_playing = this->chord_player->is_playing_bass;
         int8_t note = this->chord_player->current_bass_note;
         if (was_playing) {
@@ -433,6 +692,8 @@ class VirtualBehaviour_Progression : virtual public VirtualBehaviourBase {
     }
 
     virtual void change_topline_octave(int new_topline_octave) {
+        if (new_topline_octave == this->topline_octave)
+            return;
         bool was_playing = this->chord_player->is_playing_topline;
         int8_t note = this->chord_player->current_topline_note;
         if (was_playing) {
@@ -445,9 +706,11 @@ class VirtualBehaviour_Progression : virtual public VirtualBehaviourBase {
     }
 
     virtual void change_chord_octave(int new_chord_octave) {
+        if (new_chord_octave == this->chord_octave)
+            return;
         bool was_playing = this->chord_player->is_playing_chord;
         chord_identity_t chord;
-        memcpy(&chord, &arranger->current_chord, sizeof(chord_identity_t));
+        memcpy(&chord, &this->sounding_chord(), sizeof(chord_identity_t));
         if (was_playing) {
             this->chord_player->stop_chord();
         }
@@ -466,9 +729,10 @@ class VirtualBehaviour_Progression : virtual public VirtualBehaviourBase {
     virtual void on_harmony_changed() override {
         if (!this->chord_player->is_playing_chord)
             return;
-        if (debug) Serial_printf("behaviour_progression#on_harmony_changed: re-playing chord %i\n", arranger->current_chord.degree);
+        const chord_identity_t &chord = this->sounding_chord();
+        if (debug) Serial_printf("behaviour_progression#on_harmony_changed: re-playing chord %i\n", chord.degree);
         this->chord_player->stop_chord();
-        this->chord_player->play_chord(arranger->current_chord);
+        this->chord_player->play_chord(chord);
     }
 
     // changes section, but leaves reseting the bar to the caller to deal with (or not)

@@ -130,6 +130,14 @@ class MidiMatrixSelectorControl : /*virtual*/ public SelectorControl<int> {
 
     MIDIRoutingModel routing() const { return MIDIRoutingModel(*midi_matrix_manager); }
 
+	// list cursors are positions in the alphabetical order; these turn them into ids
+	source_id_t source_id_at(int position) const {
+		return midi_matrix_manager->get_source_id_at_sorted_position(position);
+	}
+	target_id_t target_id_at(int position) const {
+		return midi_matrix_manager->get_target_id_at_sorted_position(position);
+	}
+
     bool popup_row_enabled(PopupRow row) const {
         switch (row) {
             case PopupRow::CONNECT_TOGGLE:
@@ -270,9 +278,8 @@ class MidiMatrixSelectorControl : /*virtual*/ public SelectorControl<int> {
     bool right_available() const {
         if (mode == Mode::SOURCE_SELECT) {
             // Can go to source page for the currently highlighted source.
-            int src = selected_source_value_index;
-            return src >= 0 && src < (int)midi_matrix_manager->sources_count
-                && midi_matrix_manager->get_source_page_index((source_id_t)src) >= 0;
+            const source_id_t src = source_id_at(selected_source_value_index);
+            return src >= 0 && midi_matrix_manager->get_source_page_index(src) >= 0;
         }
         if (mode == Mode::TARGET_SELECT) {
             // popup is always useful in target mode (connect/policy/disconnect-others)
@@ -283,7 +290,7 @@ class MidiMatrixSelectorControl : /*virtual*/ public SelectorControl<int> {
 
 public:
     int actual_value_index = 0;
-    int selected_source_index = -1;  // kept for display() compat; -1 = in source-select mode
+    int selected_source_index = -1;  // source_id chosen for TARGET_SELECT; -1 = in source-select mode
 
 	MidiMatrixSelectorControl(const char *label)
 		: SelectorControl(label, 0),
@@ -308,10 +315,10 @@ public:
 	}
 
     virtual const char* get_label_for_index(int index) {
-        if (selected_source_index==-1)    
-            return midi_matrix_manager->get_label_for_source_id(index);
-        else    
-            return midi_matrix_manager->get_label_for_target_id(index);
+        if (selected_source_index==-1)
+            return midi_matrix_manager->get_label_for_source_id(source_id_at(index));
+        else
+            return midi_matrix_manager->get_label_for_target_id(target_id_at(index));
     }
 
     virtual void setter(int new_value) override {
@@ -320,8 +327,8 @@ public:
             actual_value_index = new_value;
             selected_value_index = new_value;
             // Commit: enter target-select mode
-            sel_source = (source_id_t)new_value;
-            selected_source_index = new_value;
+            sel_source = source_id_at(new_value);
+            selected_source_index = sel_source;
             mode = Mode::TARGET_SELECT;
             // Restore target cursor, clamped
             int tgt_count = (int)midi_matrix_manager->targets_count;
@@ -331,9 +338,9 @@ public:
         } else if (mode == Mode::TARGET_SELECT) {
             selected_target_value_index = new_value;
             selected_value_index = new_value;
-            sel_target = (target_id_t)new_value;
+            sel_target = target_id_at(new_value);
             // Toggle the connection
-            toggle_connection_with_feedback(selected_source_index, new_value);
+            toggle_connection_with_feedback(selected_source_index, sel_target);
         } else if (mode == Mode::CONTEXT_PANEL) {
             selected_context_index = new_value;
         }
@@ -471,13 +478,13 @@ public:
     virtual bool button_right() override {
         if (mode == Mode::SOURCE_SELECT) {
             // Update sel_source to the currently highlighted source
-            sel_source = (source_id_t)selected_value_index;
+            sel_source = source_id_at(selected_value_index);
             sel_target = -1;
             enter_context_panel();
             return true;
         }
         if (mode == Mode::TARGET_SELECT) {
-            sel_target = (target_id_t)selected_value_index;
+            sel_target = target_id_at(selected_value_index);
             enter_context_panel();
             return true;
         }
@@ -518,7 +525,7 @@ public:
 
         if (opened_on_target) {
             char text_buf[MENU_C_MAX];
-            MIDIOutputWrapper *w = midi_matrix_manager->get_target_for_id((target_id_t)selected_target_value_index);
+            MIDIOutputWrapper *w = midi_matrix_manager->get_target_for_id(target_id_at(selected_target_value_index));
             if (w) {
                 snprintf(text_buf, sizeof(text_buf), "Current: %3s   Last: %3s", 
                     (char*)get_note_name_c(w->current_note, w->default_channel),
@@ -658,7 +665,10 @@ public:
         bool opened_on_target = opened && mode == Mode::TARGET_SELECT;
         // Always anchor to the persistent cursor so the list position doesn't
         // jump when switching between unselected / source-select / target-select.
-        const source_id_t relevant_source_id = (source_id_t)selected_source_value_index;
+        // Lists are drawn in alphabetical order: loop counters and cursors are positions,
+        // *_id_actual / cursor ids are real ids.
+        const source_id_t relevant_source_id = source_id_at(selected_source_value_index);
+        const target_id_t cursor_target_id = target_id_at(selected_target_value_index);
 
         int available_rows = (tft->height() - pos.y) / tft->getRowHeight();
 
@@ -666,15 +676,17 @@ public:
         uint16_t halfbright_white = tft->halfbright_565(C_WHITE);
 
         // Source column (left)
-        for (source_id_t source_id = 0; source_id < midi_matrix_manager->sources_count; source_id++) {
-            source_id_t source_id_actual = (source_id + relevant_source_id + (available_rows*2)) % midi_matrix_manager->sources_count;
-            const bool is_highlighted = opened_on_source && source_id_actual == selected_source_value_index;
+        for (int source_pos = 0; source_pos < midi_matrix_manager->sources_count; source_pos++) {
+            const source_id_t source_id_actual = source_id_at(
+                (source_pos + selected_source_value_index + (available_rows*2)) % midi_matrix_manager->sources_count
+            );
+            const bool is_highlighted = opened_on_source && source_id_actual == relevant_source_id;
 
             int col = !opened || opened_on_source ? C_WHITE : halfbright_white;
             if (opened_on_target && source_id_actual == (source_id_t)selected_source_index)
                 col = GREEN;
-            else if (opened_on_target && midi_matrix_manager->is_connected(source_id_actual, (target_id_t)selected_target_value_index))
-                col = this->get_colour_for_target_id(selected_target_value_index);
+            else if (opened_on_target && midi_matrix_manager->is_connected(source_id_actual, cursor_target_id))
+                col = this->get_colour_for_target_id(cursor_target_id);
 
             bool show_right_hint = is_highlighted && right_available();
             colours(is_highlighted, col, BLACK);
@@ -687,17 +699,17 @@ public:
         // Target column (right)
         tft->setCursor(0, pos.y);
         // Always use the persistent target cursor as scroll anchor (no jump on mode switch).
-        target_id_t selected_target_scroll = (target_id_t)selected_target_value_index;
-
         int y = pos.y;
-        for (target_id_t target_id = 0; target_id < midi_matrix_manager->targets_count; target_id++) {
-            target_id_t target_id_actual = (target_id + selected_target_scroll + (available_rows*2)) % midi_matrix_manager->targets_count;
+        for (int target_pos = 0; target_pos < midi_matrix_manager->targets_count; target_pos++) {
+            const target_id_t target_id_actual = target_id_at(
+                (target_pos + selected_target_value_index + (available_rows*2)) % midi_matrix_manager->targets_count
+            );
 
             const uint16_t target_colour = this->get_colour_for_target_id(target_id_actual);
             const uint16_t half_target_colour = tft->halfbright_565(target_colour);
             const bool connected_to_relevant = (opened_on_source || opened_on_target)
                                               && midi_matrix_manager->is_connected(relevant_source_id, target_id_actual);
-            const bool is_highlighted_target = opened_on_target && target_id_actual == (target_id_t)selected_target_value_index;
+            const bool is_highlighted_target = opened_on_target && target_id_actual == cursor_target_id;
 
             bool show_right_hint_tgt = is_highlighted_target && right_available();
 
@@ -730,8 +742,10 @@ public:
             tft->println();
 
             // Draw connection lines
-            for (source_id_t source_id = 0; source_id < midi_matrix_manager->sources_count; source_id++) {
-                const source_id_t source_id_actual = (source_id + relevant_source_id + (available_rows*2)) % midi_matrix_manager->sources_count;
+            for (int source_pos = 0; source_pos < midi_matrix_manager->sources_count; source_pos++) {
+                const source_id_t source_id_actual = source_id_at(
+                    (source_pos + selected_source_value_index + (available_rows*2)) % midi_matrix_manager->sources_count
+                );
                 if (!midi_matrix_manager->is_connected(source_id_actual, target_id_actual)) continue;
 
                 const bool is_opened_target_and_relevant = opened_on_target && relevant_source_id == source_id_actual;
@@ -741,7 +755,7 @@ public:
                 else {
                     const bool use_full = !opened ||
                         (opened_on_source && relevant_source_id == source_id_actual) ||
-                        (opened_on_target && target_id_actual == (target_id_t)selected_target_value_index);
+                        (opened_on_target && target_id_actual == cursor_target_id);
                     line_colour = use_full ? target_colour : half_target_colour;
                 }
 

@@ -119,6 +119,47 @@ int main() {
 	assert(lane.launched_row() == ClipLane::none);
 	assert(lane.state(4, false) == ClipPadState::empty);
 
+	// Scene Launch: waits for the scene's bar, not just any bar or phrase; blinks like "at the phrase"
+	ClipLane scene_lane;
+	scene_lane.queue_with_scene(5);
+	assert(scene_lane.waiting_for_scene());
+	assert(scene_lane.state(5, true) == ClipPadState::queued_phrase);
+	assert(scene_lane.bar(false) == Bar::nothing);
+	assert(scene_lane.bar(true) == Bar::nothing);
+	assert(scene_lane.bar(true, true) == Bar::launch_from_home);
+	assert(scene_lane.launched_row() == 5);
+	assert(!scene_lane.waiting_for_scene());
+
+	// a pad pressed after Scene Launch wins: it's a normal launch at the bar, which the scene can't cancel
+	scene_lane.queue_with_scene(6);
+	tap(scene_lane, 7);
+	assert(!scene_lane.waiting_for_scene());
+	scene_lane.cancel_scene();
+	assert(scene_lane.state(7, true) == ClipPadState::queued);
+	assert(scene_lane.bar(false) == Bar::launch);
+
+	// the scene cancelled: the launch waiting for it goes, the playing clip stays
+	scene_lane.queue_with_scene(5);
+	scene_lane.cancel_scene();
+	assert(!scene_lane.waiting());
+	assert(scene_lane.launched_row() == 7);
+
+	// a row the lane already sounds like (the starting state after a project loads): playing at once,
+	// with nothing queued; another pad launches as a switch (home is kept), Clip Stop goes home
+	{
+		ClipLane loaded;
+		loaded.playing_already(0);
+		assert(loaded.launched_row() == 0);
+		assert(loaded.state(0, true) == ClipPadState::playing);
+		assert(!loaded.waiting());
+		tap(loaded, 1);
+		assert(loaded.bar(false) == Bar::launch);
+		assert(loaded.launched_row() == 1);
+		loaded.stop();
+		assert(loaded.bar(false) == Bar::go_home);
+		assert(loaded.launched_row() == ClipLane::none);
+	}
+
 	printf("clip lane tests passed\n");
 	return 0;
 }

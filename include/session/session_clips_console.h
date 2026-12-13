@@ -19,13 +19,13 @@
 namespace session_clips_console {
 
 	inline void print_help() {
-		Serial_println("    clips - show the clip grid (. empty, o stored, q queued for the bar, Q for the phrase, P playing) and memory used");
+		Serial_println("    clips - show the clip grid (. empty, o stored, q queued for the bar, Q for the phrase or scene, P playing, * playing but tweaked) and memory used");
 		Serial_println("    clips press <lane 1-8> <row 1-10> [phrase] - like tapping that pad (store if empty, else launch at the bar), or holding it");
 		Serial_println("    clips store <lane 1-8> <row 1-10> - like Shift + pad: store the lane there");
 		Serial_println("    clips stop <lane 1-8> - like Clip Stop: go home at the bar");
 		Serial_println("    clips letgo <lane 1-8> - like Shift + Clip Stop: keep the sound, stop following clips");
 		Serial_println("    clips clear <lane 1-8> <row 1-10> - delete a clip");
-		Serial_println("    clips info <lane 1-8> <row 1-10> - the settings a clip holds");
+		Serial_println("    clips info <lane 1-8> <row 1-10> - the settings a clip holds (* = differs from the lane now)");
 		Serial_println("    clips scope <lane 1-8> - the lane's scene settings that clips leave alone (no SL_SCOPE_CLIP)");
 	}
 
@@ -39,6 +39,8 @@ namespace session_clips_console {
 				return 'Q';
 			case ClipPadState::playing:
 				return 'P';
+			case ClipPadState::playing_changed:
+				return '*';
 			case ClipPadState::empty:
 				break;
 		}
@@ -91,7 +93,18 @@ namespace session_clips_console {
 			const char* owner = "";
 			if (entry.owner != nullptr && entry.owner->get_path_segment() != nullptr)
 				owner = entry.owner->get_path_segment();
-			Serial_printf("  %s / %s (%u bytes)\n", owner, entry.setting->label, static_cast<unsigned>(entry.size));
+			// * = the lane's live value differs (what makes a playing pad pulse, for scene settings)
+			const SL_SnapshotValue value{entry.bytes, entry.size, entry.size};
+			const char* differs = "";
+			if (!entry.setting->snapshot_matches(value))
+				differs = " *";
+			Serial_printf(
+				"  %s / %s (%u bytes)%s\n",
+				owner,
+				entry.setting->label,
+				static_cast<unsigned>(entry.size),
+				differs
+			);
 		}
 	}
 

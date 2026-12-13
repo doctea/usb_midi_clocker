@@ -26,6 +26,12 @@ using namespace storage;
 
 extern volatile bool global_load_lock;
 
+#ifdef ENABLE_SESSION
+    // Session clips are saved and loaded with the project (src/session/session_clips.cpp)
+    bool session_clips_save(int project_number);
+    void session_clips_load(int project_number);
+#endif
+
 class Project : public SHDynamic<0, 8> {
     bool scene_slot_has_file[NUM_SCENE_SLOTS_PER_PROJECT];
     #ifdef ENABLE_LOOPER
@@ -395,14 +401,40 @@ class Project : public SHDynamic<0, 8> {
                     return false;
                 }
                 Serial_printf(F("Saved project settings in %lu microseconds.\n"), micros() - micros_start);
+                #ifdef ENABLE_SESSION
+                    session_clips_save(save_to_project_number);
+                #endif
 
-                if (switch_to) {
+                if (
+                    switch_to
+                    && save_to_project_number != this->current_project_number
+                ) {
+                    // saved as a new number: carry on in that project, so its snapshot and loop slots
+                    // are the ones shown (a load does the same)
                     this->current_project_number = save_to_project_number;
+                    this->loaded_scene_number = -1;
+                    this->initialise_scene_slots();
+                    #ifdef ENABLE_LOOPER
+                        this->initialise_loop_slots();
+                    #endif
                 }
 
                 update_project_filename(filename);
             #endif
             return true;
+        }
+
+        // Everything that isn't kept in a slot: the project as loaded (its settings, lanes, routing,
+        // song and clips) to its own number, and the system settings. Snapshots and loops are kept
+        // in slots, and saved to those by hand.
+        bool save_everything() {
+            bool ok = this->save_project_settings(this->current_project_number);
+            #ifdef ENABLE_SD
+                if (!storage::save_system_settings())
+                    ok = false;
+            #endif
+            Serial_printf(F("Save everything to project %i: %s\n"), this->current_project_number, ok ? "done" : "FAILED");
+            return ok;
         }
 
         bool load_project_settings(int project_number) {
@@ -429,6 +461,9 @@ class Project : public SHDynamic<0, 8> {
             bool loaded_ok = sl_load_from_file(filename, load_scope);
             if (loaded_ok) {
                 Serial_printf(F("Loaded project settings in %u microseconds.\n"), micros() - micros_start);
+                #ifdef ENABLE_SESSION
+                    session_clips_load(project_number);     // after the lanes, which came with the settings
+                #endif
             } else {
                 Serial_printf(F("Failed to load project settings from %s (missing or unreadable).\n"), filename);
             }

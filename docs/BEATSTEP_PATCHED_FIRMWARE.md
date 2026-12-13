@@ -199,8 +199,8 @@ Details:
 
 Nexus6 (from v10):
 - Length and step size changes go straight to the BeatStep, which times them.
-  The "Quantise" toggle now only holds back direction changes. With older
-  firmware it works as before.
+  (With `ENABLE_BEATSTEP_STOCK_FIRMWARE`, the "Quantise" toggle still holds back
+  direction changes, and all three with older firmware.)
 - "Changes" menu bar: **Mode** and **Change on**, saved with the scene and sent
   after every handshake.
 - No automatic bar sync: the BeatStep only plays after a MIDI Start, and the
@@ -208,6 +208,32 @@ Nexus6 (from v10):
   by hand.
 - The pattern display's title shows "change queued" while one waits.
 - Console: `beatstep mode <0-2>`, `beatstep changeon <0-5>`, `beatstep barsync`.
+
+Nexus6 and stock firmware:
+- **Default build:** with stock firmware (nothing answers CC 117), Nexus6 only
+  sends the BeatStep clock and takes its notes. Settings, memory recall, step
+  edits and the "Quantise" hold all need the patched firmware. The menu's
+  "Firmware link" line shows "Stock fw: clock only".
+- **`ENABLE_BEATSTEP_STOCK_FIRMWARE`** (commented out in `Config.h`) brings back
+  the old way:
+  - settings, memory recall and step edits sent as SysEx;
+  - the "Quantise" toggle, which holds length, step size and direction changes
+    until the phrase ends;
+  - the playhead-based playing step for v6/v7.
+- **Direction:** without that build option, direction changes apply straight
+  away. They never restart the pattern.
+
+Nexus6 modulation:
+- **Parameters:** Rotation, Window start, Length, Step size, Direction, Swing
+  and Gate can all be modulated. Length and step size need v10 to stay in phase;
+  rotation and window start need v9.
+- **Base value:** each Parameter's value is the base, and modulation is added on
+  top. The menu controls, console and saved scenes set the base. A change the
+  BeatStep reports (its panel, a memory recall, a rotation reset) becomes the
+  new base, and isn't sent back.
+- **Where:** on the BeatStep page, under "Modulation". Pick a Parameter, then
+  set its value, range and modulation slots with the shared controls. There's
+  no separate parameters page.
 
 ### Things not covered (yet)
 

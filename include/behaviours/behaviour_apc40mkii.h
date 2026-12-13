@@ -94,6 +94,8 @@ class DeviceBehaviour_APC40MKII : virtual public DeviceBehaviourUSBBase, virtual
             // Scene Launch long presses (session/launch_button.h); the section each button was pressed on
             LaunchButton scene_launch_buttons[APC40MKII::scene::NUM_SCENE_ROWS];
             int8_t scene_launch_sections[APC40MKII::scene::NUM_SCENE_ROWS] = {};
+            // false: Shift was held, so the section only, not that row's clips
+            bool scene_launch_with_clips[APC40MKII::scene::NUM_SCENE_ROWS] = {};
             uint8_t scene_buttons_held = 0;
             int8_t scene_led_current = -2;
             int8_t scene_led_pending = -2;
@@ -199,7 +201,11 @@ class DeviceBehaviour_APC40MKII : virtual public DeviceBehaviourUSBBase, virtual
                 uint8_t button;
                 if (!scene_launch_button(id, button))
                     return false;
-                scene_apply(scene_launch_buttons[button].held(), scene_launch_sections[button]);
+                scene_apply(
+                    scene_launch_buttons[button].held(),
+                    scene_launch_sections[button],
+                    scene_launch_with_clips[button]
+                );
                 update_scene_launch_leds(true);
                 return true;
             }
@@ -208,7 +214,11 @@ class DeviceBehaviour_APC40MKII : virtual public DeviceBehaviourUSBBase, virtual
                 uint8_t button;
                 if (!scene_launch_button(id, button))
                     return false;
-                scene_apply(scene_launch_buttons[button].released(was_held), scene_launch_sections[button]);
+                scene_apply(
+                    scene_launch_buttons[button].released(was_held),
+                    scene_launch_sections[button],
+                    scene_launch_with_clips[button]
+                );
                 update_scene_launch_leds(true);
                 return true;
             }
@@ -255,7 +265,12 @@ class DeviceBehaviour_APC40MKII : virtual public DeviceBehaviourUSBBase, virtual
                     if (!scene_valid(section))
                         return;
                     scene_launch_sections[button] = section;
-                    scene_apply(scene_launch_buttons[button].pressed(scene_queued() == section), section);
+                    scene_launch_with_clips[button] = !this->apc40mkii_shift_held;
+                    scene_apply(
+                        scene_launch_buttons[button].pressed(scene_queued() == section),
+                        section,
+                        scene_launch_with_clips[button]
+                    );
                 }
                 update_scene_launch_leds(true);
             }
@@ -390,6 +405,7 @@ class DeviceBehaviour_APC40MKII : virtual public DeviceBehaviourUSBBase, virtual
                 static constexpr uint8_t clip_channel_solid = 0;
                 static constexpr uint8_t clip_channel_blink = 14;      // blinks every beat: launches at the bar
                 static constexpr uint8_t clip_channel_blink_slow = 15; // every half note: launches at the phrase
+                static constexpr uint8_t clip_channel_pulse_slow = 10; // the slowest pulse: playing, but tweaked since
                 static constexpr uint8_t clip_dim_percent = 35;        // stored pads: like the palette's dim colours
                 static constexpr uint8_t clip_stop_blink = 2;          // Clip Stop's own tempo blink (see the lane buttons)
                 static constexpr uint8_t not_drawn = 0xFF;
@@ -405,6 +421,11 @@ class DeviceBehaviour_APC40MKII : virtual public DeviceBehaviourUSBBase, virtual
                 bool clip_colours_known[SessionLanes::lane_count] = {};
                 // the clip row each pad was pressed on, for its hold and release (the pads may have scrolled)
                 int8_t clip_pad_pressed_rows[clip_pad_count] = {};
+                // Clip Stop buttons held down (bit = lane), and whether Shift was held when each was pressed.
+                // A pad pressed while any is held deletes that clip, and the Clip Stop then does nothing.
+                uint8_t clip_stops_held = 0;
+                uint8_t clip_stops_shifted = 0;
+                bool clip_stop_used = false;
 
                 // the clip row on the top pad row: the section on the top Scene Launch button
                 int8_t clip_row_offset() const {
@@ -420,7 +441,8 @@ class DeviceBehaviour_APC40MKII : virtual public DeviceBehaviourUSBBase, virtual
                     return ((clip_pad_rows - 1) - pad_row) * APC40MKII::NUM_TRACKS + lane;
                 }
 
-                // a pad stores (if empty, or with Shift) or launches at the next bar (incoming channels are 1-based)
+                // a pad stores (if empty, or with Shift) or launches at the next bar; with a Clip Stop held,
+                // it deletes the clip (incoming channels are 1-based)
                 void handle_clip_pad(uint8_t channel, uint8_t note, bool pressed) {
                     if (
                         channel != 1
@@ -431,6 +453,12 @@ class DeviceBehaviour_APC40MKII : virtual public DeviceBehaviourUSBBase, virtual
                     const uint8_t lane = note % APC40MKII::NUM_TRACKS;
                     const uint8_t pad_row = (clip_pad_rows - 1) - note / APC40MKII::NUM_TRACKS;
                     const int8_t row = this->clip_row_offset() + pad_row;
+                    if (this->clip_stops_held != 0) {
+                        this->clip_pad_pressed_rows[note] = ClipLane::none;   // its hold and release do nothing
+                        this->clip_stop_used = true;
+                        session_clips.request_clear(lane, row);
+                        return;
+                    }
                     this->clip_pad_pressed_rows[note] = row;
                     session_clips.press(lane, row, this->apc40mkii_shift_held);
                 }
@@ -466,18 +494,36 @@ class DeviceBehaviour_APC40MKII : virtual public DeviceBehaviourUSBBase, virtual
 
                 // Clip Stop N: lane N goes home (how it was before its first clip) at the next bar.
                 // Shift + Clip Stop N lets go: the lane keeps its sound and stops following clips.
+                // Both happen on release, because holding Clip Stop and pressing pads deletes clips instead.
                 void handle_clip_stop(uint8_t channel, uint8_t note, bool pressed) {
                     if (
                         note != APC40MKII::scene::BUTTON_CLIP_STOP
                         || channel < 1
                         || channel > SessionLanes::lane_count
-                        || !pressed
                     )
                         return;
-                    if (this->apc40mkii_shift_held)
-                        session_clips.let_go(channel - 1);
+                    const uint8_t lane = channel - 1;
+                    const uint8_t mask = 1u << lane;
+                    if (pressed) {
+                        this->clip_stops_held |= mask;
+                        if (this->apc40mkii_shift_held)
+                            this->clip_stops_shifted |= mask;
+                        else
+                            this->clip_stops_shifted &= ~mask;
+                        return;
+                    }
+                    if (!(this->clip_stops_held & mask))
+                        return;
+                    this->clip_stops_held &= ~mask;
+                    const bool used = this->clip_stop_used;
+                    if (this->clip_stops_held == 0)
+                        this->clip_stop_used = false;
+                    if (used)
+                        return;
+                    if (this->clip_stops_shifted & mask)
+                        session_clips.let_go(lane);
                     else
-                        session_clips.stop(channel - 1);
+                        session_clips.stop(lane);
                     this->lane_buttons_due = true;
                 }
 
@@ -534,11 +580,17 @@ class DeviceBehaviour_APC40MKII : virtual public DeviceBehaviourUSBBase, virtual
                         case ClipPadState::playing:
                             this->apc_controller.feedback.setButtonLED(note, clip_channel_solid, bright);
                             return;
+                        case ClipPadState::playing_changed:
+                            // pulses slowly between bright and dim: Shift + pad would keep the tweaks
+                            this->apc_controller.feedback.setButtonLED(note, clip_channel_solid, bright);
+                            this->apc_controller.feedback.setButtonLED(note, clip_channel_pulse_slow, dim);
+                            return;
                     }
                 }
 
                 // Pads, in the lane's colour: off = empty, dim = stored, blinking = launches at the bar (slowly:
-                // at the phrase), bright = playing. Only changes are sent.
+                // at the phrase or with a scene), bright = playing, pulsing = playing but tweaked since.
+                // Only changes are sent.
                 void update_clip_leds(bool force = false) {
                     if (!this->apc_controller.device.isConnected())
                         return;
@@ -1332,6 +1384,9 @@ class DeviceBehaviour_APC40MKII : virtual public DeviceBehaviourUSBBase, virtual
             #endif
             #ifdef ENABLE_SESSION
                 this->handle_mute_solo(inChannel, inNumber, false);
+            #endif
+            #ifdef APC40_SESSION_CLIPS
+                this->handle_clip_stop(inChannel, inNumber, false);
             #endif
             this->apc_transport.receiveMidiMessage(0x80, inChannel, inNumber, inVelocity);
             #ifdef APC40_HAS_NOTE_INPUTS

@@ -8,6 +8,7 @@
 
 #include <new>
 #include <memory>
+#include <strings.h>
 
 #include "shared_debug.h"
 
@@ -905,6 +906,70 @@ class MIDIMatrixManager : public SHDynamic<0, 8> {
             return this->targets[target_id].wrapper->label;
         return (const char*)F("[error - unknown]");
     }
+
+	//// alphabetical display order, for menus; ids themselves are unchanged
+	// built once by build_sorted_orders() at the end of setup_midi_mapper_matrix_manager().
+	// endpoints registered after that are appended unsorted, in id order.
+	uint8_t sorted_source_ids[MAX_NUM_SOURCES];
+	uint8_t sorted_target_ids[MAX_NUM_TARGETS];
+	uint8_t sorted_sources_count = 0;
+	uint8_t sorted_targets_count = 0;
+
+	static bool label_sorts_before(const char *a, const char *b) {
+		if (a == nullptr)
+			return false;
+		if (b == nullptr)
+			return true;
+		return strcasecmp(a, b) < 0;
+	}
+
+	// stable insertion sort: equal labels keep id order
+	void build_sorted_orders() {
+		sorted_sources_count = sources_count;
+		for (uint8_t id = 0; id < sorted_sources_count; id++) {
+			const char *label = get_label_for_source_id(id);
+			uint8_t pos = id;
+			while (
+				pos > 0
+				&& label_sorts_before(label, get_label_for_source_id(sorted_source_ids[pos - 1]))
+			) {
+				sorted_source_ids[pos] = sorted_source_ids[pos - 1];
+				pos--;
+			}
+			sorted_source_ids[pos] = id;
+		}
+
+		sorted_targets_count = targets_count;
+		for (uint8_t id = 0; id < sorted_targets_count; id++) {
+			const char *label = get_label_for_target_id(id);
+			uint8_t pos = id;
+			while (
+				pos > 0
+				&& label_sorts_before(label, get_label_for_target_id(sorted_target_ids[pos - 1]))
+			) {
+				sorted_target_ids[pos] = sorted_target_ids[pos - 1];
+				pos--;
+			}
+			sorted_target_ids[pos] = id;
+		}
+	}
+
+	// position in the alphabetical list -> source_id; -1 if out of range
+	source_id_t get_source_id_at_sorted_position(int position) const {
+		if (position < 0 || position >= sources_count)
+			return -1;
+		if (position >= sorted_sources_count)
+			return position;
+		return sorted_source_ids[position];
+	}
+	// position in the alphabetical list -> target_id; -1 if out of range
+	target_id_t get_target_id_at_sorted_position(int position) const {
+		if (position < 0 || position >= targets_count)
+			return -1;
+		if (position >= sorted_targets_count)
+			return position;
+		return sorted_target_ids[position];
+	}
 
     uint8_t getDefaultChannelForTargetId(target_id_t target_id) {
         if (target_id>=0 && target_id < NUM_REGISTERED_TARGETS)

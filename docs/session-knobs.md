@@ -39,6 +39,26 @@ channel, "TM 1" to "TM 4":
 - bottom row: Drone (off/on), MGun (off, 1–4 per beat).
 - Session shows Neutron's own menu page.
 
+**Skulpt** (`include/behaviours/behaviour_skulptsynth.h`), three pages of its
+synth Parameters, so a clip on the lane keeps them as a patch:
+- "Tone": Cut, Res, Mix, Mrph / FM, Dist, Glid, Sprd;
+- "FX": delay time, feedback and dry/wet, Ring / Velo, Aft, Note (centred),
+  delay Sync;
+- "Voice": Osc1, Osc2, Voic (voice mode), Chrd (chord mode) / the note-limit
+  knobs.
+- To add another Parameter, put its label in a free slot in
+  `lane_knob_spec()`.
+
+**Progression** (`include/behaviours/behaviour_progression.h`), one page
+"Harmony":
+- top row: Walk, Root, Mode, Rate.
+  - Walk steps through keys and modes, changing as few notes as it can each
+    step. Root and Mode set them directly.
+  - The key is shared by every lane, not just this one.
+  - Rate: a new chord every bar or every phrase.
+- bottom row: chord, bass and top-line octave.
+- A clip on this lane keeps all of these, so it works as a key change.
+
 ## Note-limit knobs
 
 Every page with note limits uses the same three knobs, in this order:
@@ -164,7 +184,7 @@ pick the pages up automatically.
 | What | Where |
 |---|---|
 | A page: 8 `LaneKnob`s and a name | `include/session/lane_knobs.h` |
-| A behaviour's pages | `get_lane_knob_page_count()` / `get_lane_knob_page()` in `behaviour_base.h`; EucDrums and FlexiArp in `behaviour_euclidian_base.h`; Turing in `behaviour_turingmachine.h`; Neutron in `behaviour_midibass.h` |
+| A behaviour's pages | `get_lane_knob_page_count()` / `get_lane_knob_page()` in `behaviour_base.h`; EucDrums and FlexiArp in `behaviour_euclidian_base.h`; Turing in `behaviour_turingmachine.h`; Neutron in `behaviour_midibass.h`; Skulpt (table-driven) in `behaviour_skulptsynth.h`; Progression in `behaviour_progression.h` |
 | Note-limit knobs | `NoteLimitKnobs` (`build()`, then `place()` into 3 slots) in `include/session/note_limit_knobs.h`. Use it for any page with note limits. The Mode knob is in `include/session/note_limit_modes.h`, tested by `test/native/note_limit_modes_test.cpp` |
 | Parameters on a page | `ParameterKnob`, `ScaledParameterKnob`, `find_parameter()`, `whole_number_step()`, shuffle helpers in `include/session/parameter_knob.h` |
 | Settings with no Parameter | `FunctionKnob` (getter, setter, range) in `include/session/function_knob.h`, tested by `test/native/function_knob_test.cpp` |

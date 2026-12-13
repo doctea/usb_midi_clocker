@@ -600,6 +600,11 @@ bool execute_command(const char *command_line) {
         }
     } else if (strcmp(command, "save") == 0) {
         // save a scene, project, etc to a file on the SD card. Usage: save <type> <filename>
+        if (strcmp(arg1, "all") == 0) {
+            // the loaded project (settings, lanes, routing, song, clips) and the system settings
+            project->save_everything();
+            return true;
+        }
         if (arg1[0] == '\0' || arg2[0] == '\0') {
             Serial_println("Usage: save <type> <filename>");
             return true;
@@ -840,6 +845,7 @@ bool execute_command(const char *command_line) {
         Serial_println("    set project/snapshot <number> - Set the current project or snapshot number (scene remains an alias)");
         Serial_println("    show <snapshot|proj|system|loop> [number] - Show a snapshot, project, system settings, or loop file");
         Serial_println("    save <snapshot|proj> [number] - Save snapshot or project settings to a slot");
+        Serial_println("    save all - Save the loaded project (with its clips) and the system settings");
         Serial_println("    load <snapshot|proj> <number> - Load a snapshot or project settings from a slot");
         Serial_println("    loadline - Load a line of text as if it were from a snapshot file (for testing parsing)");
         Serial_println("  == Playlist and Song section commmands ==");

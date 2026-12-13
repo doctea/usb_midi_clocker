@@ -53,7 +53,7 @@ Keep the EucDrums lock helpers (`get_lock_target()` and friends): the APCMini lo
 - Assignments are saved, so testing is easy.
 - Track Select selects a lane, with LEDs showing which one.
 
-**Status:** written (fd493c6), not yet built. Per-behaviour details for the later steps are drafted in [07-lane-profiles.md](07-lane-profiles.md).
+**Status:** done and tried on the hardware. Per-behaviour details for the later steps are drafted in [07-lane-profiles.md](07-lane-profiles.md).
 
 How to try it:
 - **Project > Session** page: set "Lane 1" to Euclidian Rhythms, and so on.
@@ -62,13 +62,14 @@ How to try it:
 - **Saving:** save the project, reload it, and check the lanes come back.
 
 ### 3. Lock
-**Status:** done, not yet built.
+**Status:** done and tried on the hardware.
 
 - **Record Arm = lock.** The lane keeps its current variation: the sequencer's **seed is locked**, so each phrase replays the same mutations. Modulation and the knobs still work. LED **solid**.
 - **Holding Record Arm, or Shift + Record Arm = freeze.** Nothing changes: no mutation, no modulation. Knob turns are kept, and heard on unfreeze. LED **flashes** (timed in software).
   - A press acts at once where it can't be wrong; holding (~400 ms) then upgrades to freeze. A locked lane unlocks on release, so the seed lock isn't dropped on the way to freeze.
 - **Freeze keeps the seed locked too**, so going back to lock keeps the same variation.
 - Lock works on EucDrums and FlexiArp. Turing has no seed, so it only freezes.
+- **Progression (written, not yet built):** lock or freeze holds the chord that's playing. The song carries on underneath, and on unlock the lane rejoins it at the next bar, where it would have been. Not saved with the project.
 - **Knobs that won't be heard show it**: see [session-knobs.md](../session-knobs.md).
 - **Caveats:**
   - Lock relies on "Reset before mutate" being on (the default).
@@ -93,24 +94,25 @@ Activator and Solo, audible, via routing pauses, with LEDs.
 - Another pad in the same lane switches. Shift + active pad commits tweaks into it.
 - Pad colours and effects show: empty, stored, playing, queued.
 
-**Status:** C1 done and tried on the hardware: pads store, launch and stop clips, with lights in the lane's colour. Hold a pad = launch at the phrase; Clip Stop = home; Shift + Clip Stop = let go. Clips hold the variation too, and never change lock or freeze. 10 rows, one per song section, scrolling with the Scene Launch buttons. Not saved with the project yet (C2). How it works: [session-clips.md](../session-clips.md).
+**Status:** C1 done and tried on the hardware: pads store, launch and stop clips, with lights in the lane's colour. Hold a pad = launch at the phrase; Clip Stop = home; Shift + Clip Stop = let go. Clips hold the variation too, and never change lock or freeze. 10 rows, one per song section, scrolling with the Scene Launch buttons. How it works: [session-clips.md](../session-clips.md).
+- **Written, not yet built (2026-12-12):** C2 clips saved with the project; C3 a playing pad pulses once the lane is tweaked; C4 Scene Launch launches that row's clips (Shift + Scene Launch: the section only); hold Clip Stop + pad deletes a clip. A project with no clips gets row 1 filled with every lane's starting state when it loads, shown as playing.
 
 ### 6. Scenes
 Scene Launch queues a song section, with correct RGB LEDs.
 
-**Status:** first slice done, not yet built. Lights fixed (playing = green, queued = blinking green), and the rules moved out of the APC40 code so the menu and a `scene` console command share them. How it works: [session-scenes.md](../session-scenes.md).
+**Status:** first slice done and tried on the hardware. Lights fixed (playing = green, queued = blinking green), and the rules moved out of the APC40 code so the menu and a `scene` console command share them. How it works: [session-scenes.md](../session-scenes.md).
 
 ### 7. Device knobs: first page
 The device knobs follow the selected lane. Start with **one page for EucDrums** (4 densities, mutation amount, seed lock…).
 
-**Status:** 7a done, not yet built. Brought forward ahead of steps 4–6, at your request.
+**Status:** 7a done and tried on the hardware. Brought forward ahead of steps 4–6, at your request.
 - The device knobs follow the selected lane, a page per device bank button. How they behave: [session-knobs.md](../session-knobs.md).
 - EucDrums: page 1 "Groups", then two patterns per page.
-- **7b (next):** pages for FlexiArp, Turing, Skulpt, Neutron and Progression, in this order:
+- **7b:** pages for FlexiArp, Turing, Skulpt, Neutron and Progression, in this order:
   1. **Done, tried on the hardware: a shared base class for EucDrums and FlexiArp** (your request). Both are a Euclidean sequencer plus an output processor, and most of their code is the same. The shared parts (sequencer set-up, tick/loop, lock, parameters, saving, menus, and the knob pages) move into one base. Each keeps its own outputs, label and note routing. Saved setting names stay the same, so old projects still load. FlexiArp then gets the same knob pages as EucDrums with no new page code.
   2. **Done, tried on the hardware: Turing.** Kept simple, at your request: two pages of patterns (probability, steps, duration, mutation lock amount), then two pages of outputs (low, high, drop/wrap mode, octave). Freezing also holds its modulated steps and duration, like the Euclidean lanes. A free page is left for a "combined" output later: one routing source carrying all 4 patterns' notes, with its own note limits.
-  3. **Done, not yet built: Neutron.** One page: Low · High · Mode / Drone · MGun. The three note-limit knobs are now one shared group, used by Turing's outputs too, so they work the same everywhere (your request).
-  4. Skulpt, Progression. They'll use the same note-limit knobs.
+  3. **Done, tried on the hardware: Neutron.** One page: Low · High · Mode / Drone · MGun. The three note-limit knobs are now one shared group, used by Turing's outputs too, so they work the same everywhere (your request).
+  4. **Written, not yet built: Skulpt and Progression.** Skulpt: three pages (Tone, FX, Voice with the note-limit knobs). Progression: one page "Harmony" (key walk, root, mode, chord rate; three octaves). Progression clips hold the key, so a clip there is a key change (your call, 2026-12-12: try key-by-clip rather than key-by-scene).
 
 ---
 

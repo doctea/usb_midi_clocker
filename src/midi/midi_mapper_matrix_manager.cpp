@@ -500,6 +500,9 @@ void setup_midi_mapper_matrix_manager() {
     //     midi_matrix_manager->register_source(behaviour_manager->find_behaviour_for_label("Workshop Computer"), "Workshop ch10");
     // #endif
 
+    // all sources and targets are registered by now; fix the alphabetical menu order
+    midi_matrix_manager->build_sorted_orders();
+
     //Serial.println(F("##### finished setup_midi_mapper_matrix_manager")); Serial_flush();
     //while(1);
 }

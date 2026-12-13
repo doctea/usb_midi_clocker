@@ -234,6 +234,10 @@ ATOMIC_BLOCK(ATOMIC_RESTORESTATE) {
 	} else {
 		//Serial.println(F("exists!\n"));
 	}
+
+	snprintf(path, MAX_FILEPATH, FILEPATH_CLIPS_FOLDER_FORMAT, project_number);
+	if (!SD.exists(path))
+		SD.mkdir(path);
 }
 #endif
 }

@@ -21,6 +21,12 @@
 
 #include "parameters/MIDICCParameter.h"
 
+#ifdef ENABLE_PARAMETERS
+    #include "session/lane_knobs.h"
+    #include "session/parameter_knob.h"
+    #include "session/note_limit_knobs.h"
+#endif
+
 //void skulptsynth_control_change(uint8_t inChannel, uint8_t inNumber, uint8_t inValue);
 //void skulptsynth_note_on(uint8_t inChannel, uint8_t inNumber, uint8_t inVelocity);
 //void skulptsynth_note_off(uint8_t inChannel, uint8_t inNumber, uint8_t inVelocity);
@@ -312,6 +318,121 @@ class DeviceBehaviour_SkulptSynth
 
             return parameters;
         }
+
+        #ifdef ENABLE_PARAMETERS
+            // Session device-knob pages (see docs/session-knobs.md). Each knob edits a Parameter's base
+            // value, so a clip on this lane keeps them as a patch. To add a Parameter, put its label in
+            // a free slot in lane_knob_spec().
+            //   Tone:   Cut · Res · Mix · Mrph  /  FM · Dist · Glid · Sprd
+            //   FX:     DTim · DFb · DWet · Ring  /  Velo · Aft · Note · Sync
+            //   Voice:  Osc1 · Osc2 · Voic · Chrd  /  Low · High · Mode · -   (note limits)
+            // Nothing here generates material, so freezing the lane holds none of these.
+            static constexpr uint8_t lane_knob_page_count = 3;
+            static constexpr uint8_t note_limit_page = 2;      // its bottom row is the note-limit knobs
+
+            virtual uint8_t get_lane_knob_page_count() override {
+                return lane_knob_page_count;
+            }
+
+            virtual bool get_lane_knob_page(uint8_t index, LaneKnobPage &page) override {
+                if (index >= lane_knob_page_count)
+                    return false;
+                this->build_lane_knobs();
+                page = LaneKnobPage();
+                page.name = lane_knob_page_name(index);
+                for (uint8_t slot = 0; slot < LaneKnobPage::knob_count; ++slot) {
+                    ParameterKnob *knob = this->lane_knobs[index][slot];
+                    if (knob == nullptr)
+                        continue;
+                    const LaneKnobSpec &spec = lane_knob_spec(index, slot);
+                    page.knobs[slot] = LaneKnob(knob, knob, spec.short_label, spec.centred);
+                    page.knobs[slot].frozen_with_lane = false;
+                }
+                if (index == note_limit_page)
+                    this->note_limit_knobs.place(&page.knobs[LaneKnobPage::knobs_per_row]);
+                return true;
+            }
+
+        private:
+            struct LaneKnobSpec {
+                const char *parameter;      // the Parameter's label; nullptr = nothing here
+                const char *short_label;
+                bool centred;
+            };
+            static const char *lane_knob_page_name(uint8_t index) {
+                static const char *const names[lane_knob_page_count] = { "Tone", "FX", "Voice" };
+                return names[index];
+            }
+
+            static const LaneKnobSpec &lane_knob_spec(uint8_t index, uint8_t slot) {
+                static const LaneKnobSpec layout[lane_knob_page_count][LaneKnobPage::knob_count] = {
+                    {
+                        { "Filter Cutoff", "Cut", false },
+                        { "Filter Reso", "Res", false },
+                        { "Osc Mix", "Mix", false },
+                        { "Osc Morph", "Mrph", false },
+                        { "FM amt", "FM", false },
+                        { "Distortion", "Dist", false },
+                        { "Glide", "Glid", false },
+                        { "Spread", "Sprd", false }
+                    },
+                    {
+                        { "Delay Time", "DTim", false },
+                        { "Delay Feedback", "DFb", false },
+                        { "Delay Dry/Wet", "DWet", false },
+                        { "Ring mod", "Ring", false },
+                        { "Velo depth", "Velo", true },
+                        { "Aft depth", "Aft", true },
+                        { "Note depth", "Note", true },
+                        { "Delay sync", "Sync", false }
+                    },
+                    {
+                        { "Osc 1 Wave", "Osc1", false },
+                        { "Osc 2 Wave", "Osc2", false },
+                        { "Voice Mode", "Voic", false },
+                        { "Chord mode", "Chrd", false },
+                        { nullptr, nullptr, false },
+                        { nullptr, nullptr, false },
+                        { nullptr, nullptr, false },
+                        { nullptr, nullptr, false }
+                    }
+                };
+                return layout[index][slot];
+            }
+
+            ParameterKnob *lane_knobs[lane_knob_page_count][LaneKnobPage::knob_count] = {};
+            NoteLimitKnobs note_limit_knobs;
+            bool lane_knobs_built = false;
+
+            // Parameters exist once setup is done, so the knobs are made on first use.
+            void build_lane_knobs() {
+                if (this->lane_knobs_built)
+                    return;
+                this->lane_knobs_built = true;
+
+                const char *owner = this->get_label();
+                ParameterList *parameters = this->get_parameters();
+                this->note_limit_knobs.build(this, parameters, owner);
+                for (uint8_t index = 0; index < lane_knob_page_count; ++index) {
+                    for (uint8_t slot = 0; slot < LaneKnobPage::knob_count; ++slot) {
+                        const LaneKnobSpec &spec = lane_knob_spec(index, slot);
+                        if (spec.parameter == nullptr)
+                            continue;
+                        FloatParameter *parameter = find_parameter(parameters, spec.parameter);
+                        if (parameter == nullptr)
+                            continue;
+                        this->lane_knobs[index][slot] = new ParameterKnob(
+                            parameter,
+                            parameter->label,
+                            owner,
+                            whole_number_step(parameter)
+                        );
+                    }
+                }
+            }
+
+        public:
+        #endif
 
         #ifdef ENABLE_SCREEN
             virtual MenuItemList *make_menu_items() override {

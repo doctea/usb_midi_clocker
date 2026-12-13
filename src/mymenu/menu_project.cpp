@@ -11,6 +11,7 @@
     #include "menuitems_lambda.h"
 
     #include "project.h"
+    #include "menu_messages.h"
 
     // needed because we show beatstep autoadvance options on project screen
     #include "behaviours/behaviour_beatstep.h"
@@ -68,6 +69,15 @@
         project_bar->add(project_load);
         project_bar->add(project_save);
         menu->add(project_bar);
+
+        // the loaded project (not the selected number) and the system settings, in one go
+        menu->add(new LambdaActionConfirmItem("Save everything", [=]() -> void {
+            const bool ok = project->save_everything();
+            if (ok)
+                messages_log_add_fmt("Saved everything to project %i", project->getProjectNumber());
+            else
+                messages_log_add_fmt("Save everything to project %i FAILED", project->getProjectNumber());
+        }));
 
         // ----
 

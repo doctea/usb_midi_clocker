@@ -16,7 +16,7 @@ namespace session_scenes_console {
 
 	inline void print_help() {
 		Serial_println("    scene - show the scenes (song sections): which is playing, which is queued");
-		Serial_println("    scene <1-10> [2] - queue that scene for the end of the phrase (or of the 2-phrase cycle), or cancel it if it's queued (like Scene Launch)");
+		Serial_println("    scene <1-10> [2] [only] - queue that scene for the end of the phrase (or of the 2-phrase cycle), with that row's clips, or cancel it if it's queued (like Scene Launch); \"only\": without the clips (like Shift + Scene Launch)");
 		Serial_println("    scene cancel - cancel the queued scene");
 	}
 
@@ -43,7 +43,8 @@ namespace session_scenes_console {
 		}
 	}
 
-	// `phrases_text` is the rest of the line: empty for the next phrase, "2" for the 2-phrase cycle
+	// `phrases_text` is the rest of the line: empty for the next phrase, "2" for the 2-phrase cycle, and
+	// "only" for the section without its clips
 	inline bool execute(const char* argument, const char* phrases_text) {
 		if (argument[0] == '\0') {
 			print_status();
@@ -63,7 +64,8 @@ namespace session_scenes_console {
 		uint8_t phrases = 1;
 		if (atoi(phrases_text) > 1)
 			phrases = 2;
-		if (!scene_press(static_cast<int8_t>(number - 1), phrases)) {
+		const bool with_clips = strstr(phrases_text, "only") == nullptr;
+		if (!scene_press(static_cast<int8_t>(number - 1), phrases, with_clips)) {
 			Serial_printf("No scene %s: use 1-%u\n", argument, static_cast<unsigned>(scene_count()));
 			return true;
 		}

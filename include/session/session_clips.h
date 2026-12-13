@@ -36,12 +36,20 @@ public:
 	void stop(uint8_t lane);
 	// Shift + Clip Stop: let go. The lane keeps its sound, no clip counts as playing, home is forgotten.
 	void let_go(uint8_t lane);
-	// Delete a clip. Main loop only (it frees memory).
+	// Delete a clip. Main loop only (it frees memory); controllers use request_clear().
 	void clear(uint8_t lane, int8_t row);
+	// Delete a clip from loop(), e.g. a pad pressed while Clip Stop is held.
+	void request_clear(uint8_t lane, int8_t row);
+	// Scene Launch: every lane with a clip in this row launches it when the queued section starts.
+	// Lanes with an empty slot carry on. Cheap, safe from controller callbacks.
+	void launch_row(int8_t row);
+	// The scene was cancelled (or Shift + Scene Launch): launches waiting for it are dropped.
+	void cancel_row();
 
 	bool has_clip(uint8_t lane, int8_t row) const;
 	ClipPadState state(uint8_t lane, int8_t row) const;
 	bool playing(uint8_t lane) const;		// a clip is playing on the lane
+	bool changed(uint8_t lane) const;		// ...and the lane has been tweaked since
 	bool stop_queued(uint8_t lane) const;
 	const SL_SnapshotSet* snapshot(uint8_t lane, int8_t row) const;		// for the console
 
@@ -50,6 +58,13 @@ public:
 	size_t setting_count(uint8_t lane, int8_t row) const;
 
 	void loop();
+
+	// Saved with the project, one file per clip in project<N>/clips. Loading replaces every clip and
+	// stops following them; a clip only loads onto the behaviour it was stored from. A project with no
+	// clips gets row 1 filled with each lane's starting state, so there's always a way back to it.
+	// Main loop only.
+	bool save(int project_number);
+	void load(int project_number);
 
 private:
 	SL_SnapshotSet* clips[lane_count][row_count] = {};
@@ -62,14 +77,29 @@ private:
 		ClipLane::none, ClipLane::none, ClipLane::none, ClipLane::none
 	};
 	bool let_go_requests[lane_count] = {};
+	int8_t clear_requests[lane_count] = {
+		ClipLane::none, ClipLane::none, ClipLane::none, ClipLane::none,
+		ClipLane::none, ClipLane::none, ClipLane::none, ClipLane::none
+	};
+	int8_t scene_row = ClipLane::none;	// the row launch_row() queued, until its section starts
+	// the playing clip's settings have been changed since; checked a lane at a time
+	bool lane_changed[lane_count] = {};
+	uint8_t changed_check_lane = 0;
+	uint32_t changed_checked_at = 0;
 	LaneNotice empty_lane_notice;		// a pad on a lane with nothing on it, to say so from loop()
 
 	static bool valid(uint8_t lane, int8_t row);
 	void forget_lane(uint8_t lane);
 	void store(uint8_t lane, int8_t row);
+	bool capture_into(uint8_t lane, int8_t row);
+	unsigned keep_starting_state();
 	bool keep_home(uint8_t lane);
 	void apply(uint8_t lane, SL_SnapshotSet* clip);
 	void drop_home(uint8_t lane);
+	void handle_bar(uint8_t lane, ClipLane::BarResult result);
+	void follow_scene();
+	void check_changed();
+	bool load_clip(uint8_t lane, int8_t row, const char* path);
 };
 
 extern SessionClips session_clips;

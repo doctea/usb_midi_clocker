@@ -56,6 +56,30 @@ Glide from one clip or scene to the next over some time, instead of snapping.
 
 **You:** which way of asking for it feels right, when we get to it.
 
+### Preparing the next clip without hearing it (idea, 2026-12-12)
+
+Set up what comes next while the current sound carries on, then move to it when ready.
+
+- **"Prepare" on a lane:**
+  1. The lane keeps sounding as it is, and its state now is kept aside.
+  2. Knob edits are silent.
+  3. A pad press stores the edits there.
+  4. Leaving prepare puts the lane back exactly as it was. Launch the pad or its row later.
+- **The hard part is "silent":**
+  - Freeze already makes edits silent on Euclidean and Turing lanes.
+  - Synth lanes (Skulpt, Neutron) send their changes straight out as CCs.
+  - On Progression, the key changes at once.
+  - These would need a "hold outputs" hook per behaviour, like the clip-launch hooks.
+- **Going back** can reuse what Clip Stop's "home" does.
+- **A whole row:** prepare several lanes into the same row, then Scene Launch it.
+- **Show it:**
+  - the lane's Record Arm in a distinct colour;
+  - the target pad blinking;
+  - a screen line such as "preparing lane 2 → clip 3".
+
+**You:** one lane at a time, or a global "prepare mode" where every edit is silent until you leave it?
+**You:** which gesture enters it?
+
 ## The APC40 surface
 
 ### Device knobs ("lane remote control")
