@@ -3,6 +3,7 @@
 #include "Config.h"
 
 #include "storage.h"
+#include "project_index.h"
 #ifdef ENABLE_LOOPER
 #include "midi/midi_looper.h"
 #endif
@@ -89,7 +90,6 @@ class Project : public SHDynamic<0, 8> {
     #endif
     public:
         ISaveableSettingHost* save_tree = nullptr;  // set by setup_saveloadlib() after construction
-        int selected_project_number = 0;
         int current_project_number = 0;
 
         int selected_scene_number = 0;
@@ -196,12 +196,6 @@ class Project : public SHDynamic<0, 8> {
             return this->current_project_number;
         }
 
-        int getSelectedProjectNumber() {
-            return this->selected_project_number;
-        }
-        void selectProjectNumber(int project_number) {
-            this->selected_project_number = project_number;
-        }
 
         ////////////// clocks / sequences
         bool select_scene_number(int sn) {
@@ -377,7 +371,7 @@ class Project : public SHDynamic<0, 8> {
 
 
         bool save_project_settings() {
-            return this->save_project_settings(this->getSelectedProjectNumber());
+            return this->save_project_settings(this->current_project_number);
         }
         bool save_project_settings(int save_to_project_number, bool switch_to = true) {
             #ifdef ENABLE_SD
@@ -401,6 +395,14 @@ class Project : public SHDynamic<0, 8> {
                     return false;
                 }
                 Serial_printf(F("Saved project settings in %lu microseconds.\n"), micros() - micros_start);
+                project_index.refresh(save_to_project_number);     // its saved date, for the project list
+                if (save_to_project_number != this->current_project_number) {
+                    // the name goes with the project, replacing that of any project saved over
+                    project_index.save_name(
+                        save_to_project_number,
+                        project_index.name_of(this->current_project_number)
+                    );
+                }
                 #ifdef ENABLE_SESSION
                     session_clips_save(save_to_project_number);
                 #endif
@@ -428,13 +430,39 @@ class Project : public SHDynamic<0, 8> {
         // song and clips) to its own number, and the system settings. Snapshots and loops are kept
         // in slots, and saved to those by hand.
         bool save_everything() {
-            bool ok = this->save_project_settings(this->current_project_number);
+            return this->save_everything_to(this->current_project_number);
+        }
+
+        // As save_everything(), but to another number, which then becomes the loaded project.
+        bool save_everything_to(int project_number) {
+            bool ok = this->save_project_settings(project_number, true);
             #ifdef ENABLE_SD
                 if (!storage::save_system_settings())
                     ok = false;
             #endif
-            Serial_printf(F("Save everything to project %i: %s\n"), this->current_project_number, ok ? "done" : "FAILED");
+            Serial_printf(F("Save everything to project %i: %s\n"), project_number, ok ? "done" : "FAILED");
             return ok;
+        }
+
+        // As save_everything(), but to the lowest unused project number, and switch to it.
+        // Returns the number saved to, or -1 on failure.
+        int save_everything_to_new() {
+            const int project_number = project_index.lowest_free();
+            #ifdef ENABLE_SD
+                // the index could be stale or cut short: never overwrite a saved project
+                char filename[MAX_FILEPATH];
+                snprintf(filename, MAX_FILEPATH, FILEPATH_PROJECT_SETTINGS_FORMAT, project_number);
+                if (SD.exists(filename)) {
+                    Serial_printf(F("save_everything_to_new(): %s already exists, not saving\n"), filename);
+                    return -1;
+                }
+            #endif
+            if (!this->save_everything_to(project_number)) return -1;
+
+            if (project_index.name_of(project_number)[0] == '\0')
+                project_index.save_generated_name(project_number);
+
+            return project_number;
         }
 
         bool load_project_settings(int project_number) {

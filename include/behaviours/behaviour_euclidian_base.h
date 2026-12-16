@@ -61,6 +61,7 @@ public:
 	}
 
 	virtual void loop(uint32_t ticks) override {
+		this->restore_saved_lock();
 		this->output_processor->loop();
 		this->sequencer->on_loop(ticks);
 	}
@@ -111,6 +112,32 @@ public:
 		this->clip_variation_pending = false;
 		if (this->lock_before_clip != LaneLock::Unlocked)
 			this->set_lane_lock(LaneLock::Unlocked);
+	}
+
+	// Session lane lock, saved with the project ("Lane lock" and "Locked variation" below; the
+	// patterns' own lock flags are only saved in scenes). Loading sets the seed lock at once, so
+	// anything that reads the variation straight after (row 1's starting state) gets it; the lock is
+	// put back from loop(), once the whole project has loaded.
+	int saved_lock_variation = -1;
+	LaneLock saved_lane_lock = LaneLock::Unlocked;
+	bool saved_lock_pending = false;
+
+	// As a clip launch does: replay the variation with the patterns unlocked, then lock them back on it.
+	void restore_saved_lock() {
+		if (!this->saved_lock_pending)
+			return;
+		this->saved_lock_pending = false;
+		if (this->saved_lane_lock == LaneLock::Unlocked) {
+			this->set_lane_lock(LaneLock::Unlocked);
+			return;
+		}
+		this->set_lane_lock(LaneLock::Unlocked);
+		if (this->saved_lock_variation >= 0)
+			this->sequencer->apply_variation(static_cast<uint32_t>(this->saved_lock_variation));
+		this->sequencer->do_deferred_recomputes();
+		this->set_lane_lock(this->saved_lane_lock);
+		if (this->saved_lock_variation >= 0)
+			this->sequencer->set_locked_seed(static_cast<uint32_t>(this->saved_lock_variation));
 	}
 
 	virtual void end_clip_launch() override {
@@ -239,6 +266,48 @@ public:
 				[this]() -> uint32_t { return this->sequencer->get_seed_phrase(); }
 			),
 			SL_SCOPE_CLIP
+		);
+		// the lane lock and its variation, project scope only: clips and scenes never change the lock.
+		// Lane lock: a LaneLock. Locked variation: -1 = not seed-locked.
+		register_setting(
+			new LSaveableSetting<int>(
+				"Lane lock",
+				"Session lane lock",
+				nullptr,
+				[this](int lock) {
+					if (
+						lock < static_cast<int>(LaneLock::Unlocked)
+						|| lock > static_cast<int>(LaneLock::Locked)
+					)
+						lock = static_cast<int>(LaneLock::Unlocked);
+					this->saved_lane_lock = static_cast<LaneLock>(lock);
+					this->saved_lock_pending = true;
+				},
+				[this]() -> int { return static_cast<int>(this->get_lane_lock()); }
+			),
+			SL_SCOPE_PROJECT
+		);
+		register_setting(
+			new LSaveableSetting<int>(
+				"Locked variation",
+				"Session lane lock",
+				nullptr,
+				[this](int variation) {
+					this->saved_lock_variation = variation;
+					if (variation < 0) {
+						this->sequencer->set_euclidian_seed_lock(false);
+						return;
+					}
+					this->sequencer->set_euclidian_seed_lock(true);
+					this->sequencer->set_locked_seed(static_cast<uint32_t>(variation));
+				},
+				[this]() -> int {
+					if (!this->sequencer->is_euclidian_seed_lock())
+						return -1;
+					return static_cast<int>(this->sequencer->get_seed_phrase());
+				}
+			),
+			SL_SCOPE_PROJECT
 		);
 	}
 

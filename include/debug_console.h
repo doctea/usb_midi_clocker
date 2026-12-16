@@ -7,6 +7,7 @@
 #include <TimeLib.h>
 
 #include "project.h"
+#include "project_debug_console.h"
 #include "storage.h"
 #include "midi/midi_note_debug_console.h"
 #include "behaviours/behaviour_beatstep.h"
@@ -415,6 +416,12 @@ bool execute_command(const char *command_line) {
         b->debug = debug_value;
         Serial_printf("Set debug output for behaviour '%s' to %s\n", label, debug_value ? "enabled" : "disabled");
         return true;
+    } else if (strcmp(command, "projects") == 0) {
+        execute_projects_console_command();
+        return true;
+    } else if (strcmp(command, "name") == 0) {
+        execute_name_console_command(arg1, arg2);
+        return true;
     } else if (strcmp(command, "list") == 0) {
         // list files and filesize on SD card in given project folder
         // recurse into folders if possible (up to 2 levels deep?) and print files with relative path from project folder
@@ -603,6 +610,10 @@ bool execute_command(const char *command_line) {
         if (strcmp(arg1, "all") == 0) {
             // the loaded project (settings, lanes, routing, song, clips) and the system settings
             project->save_everything();
+            return true;
+        }
+        if (strcmp(arg1, "new") == 0) {
+            execute_save_new_console_command();
             return true;
         }
         if (arg1[0] == '\0' || arg2[0] == '\0') {
@@ -841,6 +852,7 @@ bool execute_command(const char *command_line) {
         Serial_println("    help - Show this help message");
         Serial_println("  == saveload/file commands ==");
         Serial_println("    showtree [scopemask] - Show the current settings tree (optional scopemask, outputs to depth 8)");
+        print_project_console_help();
         Serial_println("    list <project_number> - List files on the SD card for the given project");
         Serial_println("    set project/snapshot <number> - Set the current project or snapshot number (scene remains an alias)");
         Serial_println("    show <snapshot|proj|system|loop> [number] - Show a snapshot, project, system settings, or loop file");

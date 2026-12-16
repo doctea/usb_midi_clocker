@@ -69,11 +69,12 @@ How to try it:
   - A press acts at once where it can't be wrong; holding (~400 ms) then upgrades to freeze. A locked lane unlocks on release, so the seed lock isn't dropped on the way to freeze.
 - **Freeze keeps the seed locked too**, so going back to lock keeps the same variation.
 - Lock works on EucDrums and FlexiArp. Turing has no seed, so it only freezes.
-- **Progression (written, not yet built):** lock or freeze holds the chord that's playing. The song carries on underneath, and on unlock the lane rejoins it at the next bar, where it would have been. Not saved with the project.
+- **Progression (in the 2026-12-12 jam build, not yet checked on its own):** lock or freeze holds the chord that's playing. The song carries on underneath, and on unlock the lane rejoins it at the next bar, where it would have been. Saved with the project (see the caveats above).
 - **Knobs that won't be heard show it**: see [session-knobs.md](../session-knobs.md).
 - **Caveats:**
   - Lock relies on "Reset before mutate" being on (the default).
-  - The seed lock isn't saved with the project yet; freeze is.
+  - **Saved with the project (written 2026-12-13, not yet built):** Euclidean lanes save lock or freeze and the variation they hold; Progression saves whether its chord is held, and which. The patterns' own lock flags are only saved in scenes, so before this neither lock nor freeze survived a project reload.
+  - Turing's freeze isn't saved yet: its notes aren't saved with the project, so a reloaded freeze would hold different notes.
 - Also: Session page "Lock selected lane", serial `lanes lock <n> [on|off]`, and a flash "Lane N: <behaviour> locked/unlocked".
 
 **How freeze works in seqlib (for reference):** a Euclidean pattern keeps three sets of values:
@@ -95,7 +96,8 @@ Activator and Solo, audible, via routing pauses, with LEDs.
 - Pad colours and effects show: empty, stored, playing, queued.
 
 **Status:** C1 done and tried on the hardware: pads store, launch and stop clips, with lights in the lane's colour. Hold a pad = launch at the phrase; Clip Stop = home; Shift + Clip Stop = let go. Clips hold the variation too, and never change lock or freeze. 10 rows, one per song section, scrolling with the Scene Launch buttons. How it works: [session-clips.md](../session-clips.md).
-- **Written, not yet built (2026-12-12):** C2 clips saved with the project; C3 a playing pad pulses once the lane is tweaked; C4 Scene Launch launches that row's clips (Shift + Scene Launch: the section only); hold Clip Stop + pad deletes a clip. A project with no clips gets row 1 filled with every lane's starting state when it loads, shown as playing.
+- **Done, in the 2026-12-12 jam build:** C2 clips saved with the project; C3 a playing pad pulses once the lane is tweaked; C4 Scene Launch launches that row's clips (Shift + Scene Launch: the section only); hold Clip Stop + pad deletes a clip. A project with no clips gets row 1 filled with every lane's starting state when it loads.
+- **Written after the jam, not yet built:** row 1's starting state shows as playing (so tweaks pulse it); Euclidean densities apply straight after a project load or clip launch (they waited for the next mutation); Turing steps capped at 64 (above that it wrote past its note array and crashed).
 
 ### 6. Scenes
 Scene Launch queues a song section, with correct RGB LEDs.
@@ -112,7 +114,7 @@ The device knobs follow the selected lane. Start with **one page for EucDrums** 
   1. **Done, tried on the hardware: a shared base class for EucDrums and FlexiArp** (your request). Both are a Euclidean sequencer plus an output processor, and most of their code is the same. The shared parts (sequencer set-up, tick/loop, lock, parameters, saving, menus, and the knob pages) move into one base. Each keeps its own outputs, label and note routing. Saved setting names stay the same, so old projects still load. FlexiArp then gets the same knob pages as EucDrums with no new page code.
   2. **Done, tried on the hardware: Turing.** Kept simple, at your request: two pages of patterns (probability, steps, duration, mutation lock amount), then two pages of outputs (low, high, drop/wrap mode, octave). Freezing also holds its modulated steps and duration, like the Euclidean lanes. A free page is left for a "combined" output later: one routing source carrying all 4 patterns' notes, with its own note limits.
   3. **Done, tried on the hardware: Neutron.** One page: Low · High · Mode / Drone · MGun. The three note-limit knobs are now one shared group, used by Turing's outputs too, so they work the same everywhere (your request).
-  4. **Written, not yet built: Skulpt and Progression.** Skulpt: three pages (Tone, FX, Voice with the note-limit knobs). Progression: one page "Harmony" (key walk, root, mode, chord rate; three octaves). Progression clips hold the key, so a clip there is a key change (your call, 2026-12-12: try key-by-clip rather than key-by-scene).
+  4. **Done, used in the 2026-12-12 jam: Skulpt and Progression.** Skulpt: three pages (Tone, FX, Voice with the note-limit knobs). Progression: one page "Harmony" (key walk, root, mode, chord rate; three octaves). Progression clips hold the key, so a clip there is a key change (your call, 2026-12-12: try key-by-clip rather than key-by-scene).
 
 ---
 

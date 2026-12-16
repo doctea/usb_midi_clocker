@@ -92,8 +92,9 @@ class VirtualBehaviour_Progression : virtual public VirtualBehaviourBase {
         else
             this->chord_player->stop_chord();
 
+        // play the chord in effect, which includes any degree and inversion modulation
         if (chord.is_valid_chord())
-            this->chord_player->play_chord(chord);
+            this->chord_player->play_chord(conductor->get_chord_identity());
     }
 
     // Session lane lock: Record Arm holds the chord that's playing. The arranger carries on counting
@@ -102,6 +103,7 @@ class VirtualBehaviour_Progression : virtual public VirtualBehaviourBase {
     LaneLock chord_lock = LaneLock::Unlocked;
     chord_identity_t held_chord;
     bool rejoin_pending = false;
+    scale_identity_t last_scale;    // to tell a change of key from a change of chord
 
     // The chord that's sounding, for the APC Mini: its grid column, and whether it's that column's
     // second chord. Follows what's heard, so a held chord stays marked while the song moves on.
@@ -128,7 +130,7 @@ class VirtualBehaviour_Progression : virtual public VirtualBehaviourBase {
     const chord_identity_t &sounding_chord() const {
         if (this->chord_lock != LaneLock::Unlocked)
             return this->held_chord;
-        return arranger->current_chord;
+        return conductor->get_chord_identity();
     }
 
     // Every chord from the arranger comes through here. While held, the held chord is played again
@@ -144,6 +146,8 @@ class VirtualBehaviour_Progression : virtual public VirtualBehaviourBase {
         this->playing_bar = arranger->current_bar;
         this->playing_second = this->second_chord_arriving;
         this->play_chord(chord, requantise);
+        if (chord.is_valid_chord())
+            this->held_chord = conductor->get_chord_identity();     // hold what's heard, modulation included
     }
 
     virtual const char *get_label() override {
@@ -255,6 +259,63 @@ class VirtualBehaviour_Progression : virtual public VirtualBehaviourBase {
                 []() -> int { return arranger->get_progression_cadence(); }
             ),
             SL_SCOPE_SCENE | SL_SCOPE_CLIP
+        );
+
+        // Session lane lock, saved with the project: whether the chord is held, and which chord.
+        // Project scope only: clips and scenes never change the lock.
+        register_setting(
+            new LSaveableSetting<int>(
+                "Chord lock",
+                "Session lane lock",
+                nullptr,
+                [this](int lock) {
+                    if (
+                        lock < static_cast<int>(LaneLock::Unlocked)
+                        || lock > static_cast<int>(LaneLock::Locked)
+                    )
+                        lock = static_cast<int>(LaneLock::Unlocked);
+                    this->set_lane_lock(static_cast<LaneLock>(lock));
+                },
+                [this]() -> int { return static_cast<int>(this->chord_lock); }
+            ),
+            SL_SCOPE_PROJECT
+        );
+        register_setting(
+            new LSaveableSetting<int>(
+                "Held chord degree",
+                "Session lane lock",
+                nullptr,
+                [this](int degree) { this->held_chord.degree = static_cast<int8_t>(degree); },
+                [this]() -> int { return this->held_chord.degree; }
+            ),
+            SL_SCOPE_PROJECT
+        );
+        register_setting(
+            new LSaveableSetting<int>(
+                "Held chord type",
+                "Session lane lock",
+                nullptr,
+                [this](int type) {
+                    if (
+                        type < 0
+                        || type >= static_cast<int>(NUMBER_CHORDS)
+                    )
+                        return;
+                    this->held_chord.type = static_cast<CHORD::Type>(type);
+                },
+                [this]() -> int { return static_cast<int>(this->held_chord.type); }
+            ),
+            SL_SCOPE_PROJECT
+        );
+        register_setting(
+            new LSaveableSetting<int>(
+                "Held chord inversion",
+                "Session lane lock",
+                nullptr,
+                [this](int inversion) { this->held_chord.inversion = static_cast<int8_t>(inversion); },
+                [this]() -> int { return this->held_chord.inversion; }
+            ),
+            SL_SCOPE_PROJECT
         );
     }
 
@@ -727,8 +788,26 @@ class VirtualBehaviour_Progression : virtual public VirtualBehaviourBase {
     virtual bool regenerates_notes_on_harmony_change() override { return true; }
 
     virtual void on_harmony_changed() override {
+        const scale_identity_t &scale = conductor->get_scale_identity();
+        const bool key_changed =
+            scale.root_note != this->last_scale.root_note
+            || scale.scale_number != this->last_scale.scale_number;
+        this->last_scale = scale;
+
         if (!this->chord_player->is_playing_chord)
             return;
+
+        // The global chord can change under us: edited in the menu (which lasts until the arranger's next
+        // chord), or modulated. A held chord ignores that, and only follows a change of key.
+        if (this->chord_lock != LaneLock::Unlocked) {
+            if (!key_changed)
+                return;
+        } else if (conductor->get_chord_identity().is_valid_chord()) {
+            this->held_chord = conductor->get_chord_identity();     // so locking the lane holds what's heard
+        } else {
+            return;
+        }
+
         const chord_identity_t &chord = this->sounding_chord();
         if (debug) Serial_printf("behaviour_progression#on_harmony_changed: re-playing chord %i\n", chord.degree);
         this->chord_player->stop_chord();

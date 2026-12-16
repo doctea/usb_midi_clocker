@@ -393,6 +393,13 @@ void setup() {
   #endif
   Debug_printf(F("after setup_sd(), free RAM is %u\n"), freeRam());
 
+  project_index.rescan();
+  Serial_printf(
+    F("Project index: %u saved projects found in %lu us\n"),
+    project_index.count(),
+    (unsigned long)project_index.last_scan_micros
+  );
+
   tft_print((char*)"..setup project..\n");
   project->setup_project();
   Debug_printf(F("after setup_project(), free RAM is %u\n"), freeRam());

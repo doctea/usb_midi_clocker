@@ -3,6 +3,7 @@
 #ifdef ENABLE_SCREEN
 
     #include "mymenu/menu_project.h"
+    #include "mymenu/menu_project_list.h"
 
     #include "mymenu.h"
 
@@ -25,14 +26,6 @@
     // ObjectMultiToggleControl *project_multi_recall_options = nullptr;
     ObjectMultiToggleControl *project_multi_autoadvance = nullptr;
 
-    #if ENABLE_MENU_CONTEXT_HELP
-        // Load/Save act on the *selected* project number, which can differ from the loaded one,
-        // so name it in the help footer.
-        static void project_target_help(MenuItem *, const MenuHelpContext &, MenuHelpBuilder &help) {
-            help.set_context("Project %i", project->getSelectedProjectNumber());
-        }
-    #endif
-
     void setup_menu_project() {
         
         menu->add_page("Project", C_WHITE, true, "Project");
@@ -50,27 +43,10 @@
             )
         );
 
-        SubMenuItemBar *project_bar = new SubMenuItemBar("Project load/save", false, true);
-        project_bar->add(new LambdaNumberControl<int>(
-            "Selected", 
-            [=](int project_number) -> void { project->selectProjectNumber(project_number); }, 
-            [=]() -> int { return project->getSelectedProjectNumber(); }, 
-            nullptr, 
-            0, 
-            1024,
-            true
-        ));
-        LambdaActionConfirmItem *project_load = new LambdaActionConfirmItem("Load", [=]() -> void { project->loadProjectNumber(project->getSelectedProjectNumber()); });
-        LambdaActionConfirmItem *project_save = new LambdaActionConfirmItem("Save", [=]() -> void { project->save_project_settings(project->getSelectedProjectNumber());});
-        #if ENABLE_MENU_CONTEXT_HELP
-            project_load->set_help(project_target_help);
-            project_save->set_help(project_target_help);
-        #endif
-        project_bar->add(project_load);
-        project_bar->add(project_save);
-        menu->add(project_bar);
+        // saved projects with their dates: load, save over, or save to a new number
+        menu->add(make_project_list_menu_item());
 
-        // the loaded project (not the selected number) and the system settings, in one go
+        // the loaded project and the system settings, in one go
         menu->add(new LambdaActionConfirmItem("Save everything", [=]() -> void {
             const bool ok = project->save_everything();
             if (ok)

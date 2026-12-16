@@ -16,6 +16,7 @@ namespace storage {
   #define FILEPATH_SECTION_FORMAT           "project%i/sections/section%i.txt"
   #define FILEPATH_PLAYLIST_FORMAT          "project%i/playlist.txt"
   #define FILEPATH_PROJECT_SETTINGS_FORMAT  "project%i/project.txt"
+  #define FILEPATH_PROJECT_NAME_FORMAT      "project%i/name.txt"
   #define FILEPATH_LOOP_FORMAT              "project%i/loops/loop%i.txt"
   #define FILEPATH_CLIPS_FOLDER_FORMAT      "project%i/clips"
   #define FILEPATH_CLIP_FORMAT              "project%i/clips/lane%u-clip%u.txt"   // lane and clip from 1

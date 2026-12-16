@@ -1175,11 +1175,7 @@ class MIDIMatrixManager : public SHDynamic<0, 8> {
 
         // getters & setters for global scale + global chord settings
         chord_identity_t get_global_chord() {
-            return chord_identity_t {
-                conductor->get_chord_type(),
-                conductor->get_chord_degree(),
-                conductor->get_chord_inversion()
-            };
+            return conductor->get_chord_identity();
         }
         // TODO: should probably move this logic to the conductor
         // and have the conductor notify subscribers when chord or scale settings change

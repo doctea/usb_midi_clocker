@@ -166,6 +166,17 @@ then back, Shift goes straight back, and changing bank mid-way keeps the
 place to go back to. It does not check which menu pages each behaviour
 names, or the menu itself.
 
+Saved-projects index:
+
+    g++ -std=c++11 -Wall -Wextra -I include test/native/project_index_test.cpp -o project_index_test && ./project_index_test
+
+Checks include/project_index_core.h: the lowest free project number fills
+gaps, entries stay sorted with one per number, a full index says so,
+project<N> folder names parse, and saved dates format (with "no date" when
+the RTC wasn't set). Also names: they stay with their project, typed ones are
+tidied and cut to fit, and generated ones are at most 15 characters and not
+already used. It does not check the SD scan, name files or the real file dates.
+
 The ActionList test compiles mymenu's display-independent ActionListNavigator
 (menuitems_actionlist_core.h, expected at ../my_libraries/mymenu) and covers
 heading skip and wrap, empty lists, disabled rows, push/pop/back, select
