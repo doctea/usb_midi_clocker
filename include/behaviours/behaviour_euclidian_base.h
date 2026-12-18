@@ -145,6 +145,10 @@ public:
 		if (this->clip_variation_pending) {
 			variation = this->clip_variation;
 			this->sequencer->apply_variation(variation);
+			// row 1 launched by a project load, before loop() puts the saved lock back: the clip's
+			// variation wins, so that's the one the lane locks on
+			if (this->saved_lock_pending)
+				this->saved_lock_variation = static_cast<int>(variation);
 		}
 		this->clip_variation_pending = false;
 		this->sequencer->do_deferred_recomputes();

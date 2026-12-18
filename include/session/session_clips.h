@@ -60,11 +60,29 @@ public:
 	void loop();
 
 	// Saved with the project, one file per clip in project<N>/clips. Loading replaces every clip and
-	// stops following them; a clip only loads onto the behaviour it was stored from. A project with no
-	// clips gets row 1 filled with each lane's starting state, so there's always a way back to it.
-	// Main loop only.
+	// stops following them; a clip only loads onto the behaviour it was stored from. Then it's as if
+	// row 1 had been launched: lanes with a clip there take it at once (home is the project's
+	// settings), the others keep the project's settings. A project with no clips gets row 1 filled
+	// with each lane's starting state, so there's always a way back to it. Main loop only.
 	bool save(int project_number);
 	void load(int project_number);
+
+	// load() in two halves, so a project can switch at a phrase: stage_begin() and stage_step() (one
+	// clip file per call, from the main loop) prepare the new project's clips without touching what's
+	// playing; stage_commit() is the quick switch, straight after the new settings are applied. It
+	// finishes any steps left first. stage_cancel() drops what was prepared. Main loop only.
+	void stage_begin(int project_number);
+	bool stage_step();		// false once there's nothing left to prepare
+	void stage_commit();
+	void stage_cancel();
+	bool staging_now() const { return staging; }
+
+	// Lanes whose playing clip no longer matches them (the pulsing pads): tweaks a reload would lose,
+	// since loading launches row 1. Checked now, not from the pulse. Main loop only.
+	uint8_t unstored_lane_count() const;
+	// Stores each of those lanes into its playing pad, as Shift + that pad would. Returns how many.
+	// Main loop only.
+	uint8_t store_unstored();
 
 private:
 	SL_SnapshotSet* clips[lane_count][row_count] = {};
@@ -86,22 +104,41 @@ private:
 	bool lane_changed[lane_count] = {};
 	uint8_t changed_check_lane = 0;
 	uint32_t changed_checked_at = 0;
-	LaneNotice empty_lane_notice;		// a pad on a lane with nothing on it, to say so from loop()
+	LaneNotice empty_lane_notice;
+	// a project's clips being prepared, and the behaviour each lane's came from
+	SL_SnapshotSet* staged[lane_count][row_count] = {};
+	DeviceBehaviourUltimateBase* staged_owners[lane_count] = {};
+	bool stage_found[lane_count][row_count] = {};
+	bool staging = false;
+	int stage_project = 0;
+	uint8_t stage_lane = 0;
+	int8_t stage_row = 0;
+	unsigned stage_loaded = 0;		// a pad on a lane with nothing on it, to say so from loop()
 
 	static bool valid(uint8_t lane, int8_t row);
 	void forget_lane(uint8_t lane);
 	void store(uint8_t lane, int8_t row);
 	bool capture_into(uint8_t lane, int8_t row);
 	unsigned keep_starting_state();
+	unsigned launch_first_row();
+	bool unstored(uint8_t lane) const;
 	bool keep_home(uint8_t lane);
 	void apply(uint8_t lane, SL_SnapshotSet* clip);
 	void drop_home(uint8_t lane);
 	void handle_bar(uint8_t lane, ClipLane::BarResult result);
 	void follow_scene();
 	void check_changed();
-	bool load_clip(uint8_t lane, int8_t row, const char* path);
+	bool stage_clip(uint8_t lane, int8_t row, const char* path);
+	bool stage_lines(uint8_t lane, int8_t row, const char* path, const char** lines, size_t line_count);
+	void print_load_times();
 };
 
 extern SessionClips session_clips;
+
+// The clips' fixed memory pool (reserved at link time, PSRAM on the Teensy 4.1): how much of it is
+// in use, its size, and the biggest piece that could be taken now. For the console.
+size_t session_clip_pool_used();
+size_t session_clip_pool_size();
+size_t session_clip_pool_largest_free();
 
 #endif
