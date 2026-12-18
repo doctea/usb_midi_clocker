@@ -2,6 +2,7 @@
 
 #include "behaviours/behaviour_manager.h"
 
+#include "behaviours/behaviour_apckey25.h"
 #include "behaviours/behaviour_apcmini.h"
 #include "behaviours/behaviour_apc40mkii.h"
 #include "behaviours/behaviour_bamble.h"
@@ -116,6 +117,11 @@ void setup_behaviour_manager() {
         behaviour_midilooper = new VirtualBehaviour_MidiLooper();
         behaviour_midilooper->track = &midi_loop_track;
         behaviour_manager->registerBehaviour(behaviour_midilooper);
+    #endif
+
+    #ifdef ENABLE_APCKEY25
+        behaviour_apckey25 = new DeviceBehaviour_APCKey25();
+        behaviour_manager->registerBehaviour(behaviour_apckey25);
     #endif
 
     #ifdef ENABLE_APCMINI

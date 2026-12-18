@@ -7,23 +7,24 @@
 
 #include "behaviours/behaviour_manager.h"
 
+#include "behaviours/behaviour_apckey25.h"
+#include "behaviours/behaviour_apcmini.h"
 #include "behaviours/behaviour_bamble.h"
-#include "behaviours/behaviour_craftsynth.h"
-#include "behaviours/behaviour_skulptsynth.h"
-#include "behaviours/behaviour_mpk49.h"
 #include "behaviours/behaviour_beatstep.h"
-#include "behaviours/behaviour_keystep.h"
-
 #include "behaviours/behaviour_bitbox.h"
-#include "behaviours/behaviour_neutron.h"
-#include "behaviours/behaviour_lestrum.h"
-#include "behaviours/behaviour_drumkit.h"
+#include "behaviours/behaviour_craftsynth.h"
 #include "behaviours/behaviour_dptlooper.h"
+#include "behaviours/behaviour_drumkit.h"
+#include "behaviours/behaviour_keystep.h"
+#include "behaviours/behaviour_lestrum.h"
+#include "behaviours/behaviour_microlidian.h"
+#include "behaviours/behaviour_mpk49.h"
+#include "behaviours/behaviour_neutron.h"
+#include "behaviours/behaviour_skulptsynth.h"
+
 #include "behaviours/behaviour_kawair50.h"
 #include "behaviours/behaviour_midimuso_4pv.h"
 #include "behaviours/behaviour_midimuso_4mv.h"
-
-#include "behaviours/behaviour_microlidian.h"
 
 #include "behaviours/behaviour_cvinput.h"
 #include "behaviours/behaviour_cvoutput.h"
@@ -33,8 +34,6 @@
 #include "behaviours/behaviour_arpeggiator.h"
 
 #include "behaviours/behaviour_gate_sequencer.h"
-
-#include "behaviours/behaviour_apcmini.h"
 
 #include "behaviours/behaviour_euclidianrhythms.h"
 #include "behaviours/behaviour_turingmachine.h"
@@ -297,28 +296,34 @@ void setup_midi_mapper_matrix_manager() {
     behaviour_displayer->target_id = midi_matrix_manager->register_target(make_midioutputwrapper((const char*)"Displayer", behaviour_displayer, 1));
     behaviour_displayer->source_id = midi_matrix_manager->register_source("Displayer", 0, behaviour_displayer);
 
-    #ifdef ENABLE_TD3
-        midi_matrix_manager->register_target(make_midioutputwrapper("TD3", behaviour_td3));
-        midi_matrix_manager->register_source(behaviour_td3, "TD3");
-    #endif      
-
-    #if defined(ENABLE_BAMBLE) && defined(ENABLE_BAMBLE_OUTPUT)
-        behaviour_bamble->self_register_midi_matrix_targets(midi_matrix_manager);
-    #endif
-
-    #ifdef ENABLE_CRAFTSYNTH_USB
-        behaviour_craftsynth->target_id = midi_matrix_manager->register_target(make_midioutputwrapper((const char*)"USB : CraftSynth : ch 1", behaviour_craftsynth, 1));
-    #endif
-
-    #ifdef ENABLE_SKULPTSYNTH_USB
-        behaviour_skulptsynth->target_id = midi_matrix_manager->register_target(make_midioutputwrapper((const char*)"USB : SkulptSynth : ch 1", behaviour_skulptsynth, 1));
-    #endif
-
-    #if defined(ENABLE_BAMBLE) && defined(ENABLE_BAMBLE_INPUT)
-        behaviour_bamble->self_register_midi_matrix_sources(midi_matrix_manager);
-    #endif
-
     #ifdef ENABLE_USB
+
+        #ifdef ENABLE_APCKEY25
+            midi_matrix_manager->register_target(make_midioutputwrapper("APCKey25", behaviour_apckey25));
+            midi_matrix_manager->register_source(behaviour_apckey25, "APCKey25");
+        #endif
+
+        #ifdef ENABLE_TD3
+            midi_matrix_manager->register_target(make_midioutputwrapper("TD3", behaviour_td3));
+            midi_matrix_manager->register_source(behaviour_td3, "TD3");
+        #endif      
+
+        #if defined(ENABLE_BAMBLE) && defined(ENABLE_BAMBLE_OUTPUT)
+            behaviour_bamble->self_register_midi_matrix_targets(midi_matrix_manager);
+        #endif
+
+        #ifdef ENABLE_CRAFTSYNTH_USB
+            behaviour_craftsynth->target_id = midi_matrix_manager->register_target(make_midioutputwrapper((const char*)"USB : CraftSynth : ch 1", behaviour_craftsynth, 1));
+        #endif
+
+        #ifdef ENABLE_SKULPTSYNTH_USB
+            behaviour_skulptsynth->target_id = midi_matrix_manager->register_target(make_midioutputwrapper((const char*)"USB : SkulptSynth : ch 1", behaviour_skulptsynth, 1));
+        #endif
+
+        #if defined(ENABLE_BAMBLE) && defined(ENABLE_BAMBLE_INPUT)
+            behaviour_bamble->self_register_midi_matrix_sources(midi_matrix_manager);
+        #endif
+
         // add the sources - these are *from* PC *to* Teensy
         MIDIPortOwner *pc_usb_owner = new MIDIPortOwner("PC USB");
         midi_matrix_manager->register_port_owner(pc_usb_owner);
