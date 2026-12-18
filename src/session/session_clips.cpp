@@ -48,8 +48,10 @@ static constexpr sl_scope_t clip_scope = SL_SCOPE_CLIP;
 
 // Clips never use the heap after setup: their memory is one pool reserved at link time (PSRAM on
 // the Teensy 4.1), and the clip objects are a fixed set. The pool's table of pieces is in fast RAM.
+// 384KB: project 1 (6 clips plus homes) used 18.8KB, so every pad on every lane plus a second
+// project being prepared is about 270KB at that size, with room for bigger clips.
 #ifndef SESSION_CLIP_POOL_BYTES
-	#define SESSION_CLIP_POOL_BYTES (1024u * 1024u)
+	#define SESSION_CLIP_POOL_BYTES (384u * 1024u)
 #endif
 // every clip and home, a project's worth more being prepared for a switch, and a few
 // short-lived pieces (a clip file being read, a clip being applied)

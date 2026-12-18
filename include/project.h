@@ -64,6 +64,16 @@ struct ProjectLoadTimes {
     uint8_t session_clips_unstored_lane_count();
     // Stores those tweaks into their playing pads; returns how many lanes. Call before session_clips_save().
     uint8_t session_clips_store_unstored();
+
+    // Preparing a project's clips while the current ones play, then switching them in (for loading at
+    // the next phrase). Preparing touches nothing live. Call commit in the same main-loop pass as
+    // applying the new project's settings: if loop() runs in between, it sees the lanes' behaviours
+    // change and clears their clips.
+    void session_clips_stage_begin(int project_number);    // lists the clips folder; cancels any earlier staging
+    bool session_clips_stage_step();                        // reads and builds one clip; false when nothing is left
+    void session_clips_stage_commit();                      // the switch: swaps the clips in and launches row 1
+    void session_clips_stage_cancel();                      // drops what was prepared
+    bool session_clips_staging();
 #endif
 
 class Project : public SHDynamic<0, 8> {
