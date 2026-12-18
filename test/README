@@ -114,6 +114,15 @@ Checks include/session/clip_lane.h: storing, queueing, switching, relaunching,
 holding (at the phrase), cancelling, Clip Stop, let go and deleting a playing
 clip. It does not check the snapshots themselves, the bar timing or the lights.
 
+Session clip memory pool (g++ only, no firmware):
+
+    g++ -std=c++11 -Wall -Wextra -I include test/native/clip_pool_test.cpp -o clip_pool_test && ./clip_pool_test
+
+Checks include/session/clip_pool.h: pieces handed out in order and 8-byte
+aligned, freed gaps reused (first fit), a full pool and a full table, bad or
+double frees refused, and the biggest free piece. It does not check the PSRAM
+placement or how big the pool needs to be.
+
 Lane mute and solo (which connections they silence):
 
     g++ -std=c++11 -Wall -Wextra -I include test/native/lane_mute_test.cpp -o lane_mute_test && ./lane_mute_test

@@ -4,6 +4,8 @@
 
 #include "storage.h"
 #include "project_index.h"
+#include "alloc_counter.h"
+#include "sd_listing.h"
 #ifdef ENABLE_LOOPER
 #include "midi/midi_looper.h"
 #endif
@@ -27,10 +29,41 @@ using namespace storage;
 
 extern volatile bool global_load_lock;
 
+#ifdef ENABLE_SD
+    // project.txt is read whole into this (PSRAM) and then applied, so the read and the
+    // apply can be timed apart, and later done at different moments (src/project.cpp)
+    #ifndef PROJECT_LOAD_BUFFER_SIZE
+        #define PROJECT_LOAD_BUFFER_SIZE (131072)
+    #endif
+    extern char project_load_buffer[PROJECT_LOAD_BUFFER_SIZE];
+#endif
+
+// How long each part of the last project load took, in microseconds
+struct ProjectLoadTimes {
+    uint32_t folders = 0;
+    uint32_t read = 0;
+    uint32_t apply = 0;
+    uint32_t clips = 0;
+    uint32_t slots = 0;
+    uint32_t behaviours = 0;
+    uint32_t viewer = 0;        // the Project page's file viewer reading project.txt again
+    bool buffered = false;      // false: project.txt didn't fit the buffer, so it was loaded directly
+
+    // operator new / delete calls during the load (direct malloc() isn't counted)
+    AllocCounts apply_allocs;
+    AllocCounts clips_allocs;
+    AllocCounts total_allocs;
+};
+
 #ifdef ENABLE_SESSION
     // Session clips are saved and loaded with the project (src/session/session_clips.cpp)
     bool session_clips_save(int project_number);
     void session_clips_load(int project_number);
+    // Lanes whose playing pad has tweaks that aren't stored in it yet; a reload launches row 1,
+    // so those tweaks would be lost. Main loop only.
+    uint8_t session_clips_unstored_lane_count();
+    // Stores those tweaks into their playing pads; returns how many lanes. Call before session_clips_save().
+    uint8_t session_clips_store_unstored();
 #endif
 
 class Project : public SHDynamic<0, 8> {
@@ -45,14 +78,73 @@ class Project : public SHDynamic<0, 8> {
     MIDITrack *temp_loop = new MIDITrack();
     #endif
 
+    #ifdef ENABLE_SD
+        // Marks which numbered files ("<prefix><n><suffix>", eg sequence3.txt) are in the folder.
+        // Lists the folder once, which is much quicker than asking SD.exists() about each name.
+        struct NumberedFilesSearch {
+            const char *prefix;
+            const char *suffix;
+            bool *found;
+            unsigned int count;
+        };
+
+        static bool mark_numbered_file(const char *name, bool is_directory, void *context) {
+            NumberedFilesSearch *search = static_cast<NumberedFilesSearch *>(context);
+            const int number = parse_numbered_name(name, search->prefix, search->suffix);
+            if (
+                is_directory
+                || number < 0
+                || number >= (int)search->count
+            ) {
+                return true;
+            }
+            search->found[number] = true;
+            return true;
+        }
+
+        static void find_numbered_files(
+            const char *folder,
+            const char *prefix,
+            const char *suffix,
+            bool *found,
+            unsigned int count
+        ) {
+            for (unsigned int i = 0 ; i < count ; i++) {
+                found[i] = false;
+            }
+            NumberedFilesSearch search = {prefix, suffix, found, count};
+            sd_list_folder(folder, mark_numbered_file, &search);
+        }
+
+        static void print_found_slots(const char *what, const bool *found, unsigned int count) {
+            Serial_printf(F("%s slots with files:"), what);
+            unsigned int found_count = 0;
+            for (unsigned int i = 0 ; i < count ; i++) {
+                if (!found[i]) {
+                    continue;
+                }
+                Serial_printf(F(" %u"), i);
+                found_count++;
+            }
+            if (found_count == 0) {
+                Serial_printf(F(" none"));
+            }
+            Serial_printf(F("\n"));
+        }
+    #endif
+
     void initialise_scene_slots() {
         #ifdef ENABLE_SD
-            Serial_println(F("initialise_scene_slots starting.."));
-            for (unsigned int i = 0 ; i < NUM_SCENE_SLOTS_PER_PROJECT ; i++) {
-                scene_slot_has_file[i] = SD.exists(storage::get_scene_filename(this->current_project_number, i));
-                Serial_printf(F("\tscene_slot_has_file[i] = %i for %s\n"), scene_slot_has_file[i], get_scene_filename(this->current_project_number, i));
-            }
-            Serial_println(F("initialise_scene_slots finished"));
+            char folder[MAX_FILEPATH];
+            snprintf(folder, MAX_FILEPATH, FILEPATH_SCENE_FOLDER_FORMAT, this->current_project_number);
+            find_numbered_files(
+                folder,
+                "sequence",
+                ".txt",
+                scene_slot_has_file,
+                NUM_SCENE_SLOTS_PER_PROJECT
+            );
+            print_found_slots("Snapshot", scene_slot_has_file, NUM_SCENE_SLOTS_PER_PROJECT);
         #else
             for (unsigned int i = 0 ; i < NUM_SCENE_SLOTS_PER_PROJECT ; i++) {
                 scene_slot_has_file[i] = false;
@@ -65,10 +157,16 @@ class Project : public SHDynamic<0, 8> {
         //MIDITrack temp_track = MIDITrack(&MIDIOutputWrapper(midi_out_bitbox, BITBOX_MIDI_CHANNEL));
         temp_loop->bitmap_enabled = false;
         #ifdef ENABLE_SD
+        char folder[MAX_FILEPATH];
+        snprintf(folder, MAX_FILEPATH, FILEPATH_LOOP_FOLDER_FORMAT, this->current_project_number);
+        find_numbered_files(
+            folder,
+            "loop",
+            ".txt",
+            loop_slot_has_file,
+            NUM_LOOP_SLOTS_PER_PROJECT
+        );
         for (unsigned int i = 0 ; i < NUM_LOOP_SLOTS_PER_PROJECT ; i++) {
-            char filepath[MAX_FILEPATH];
-            snprintf(filepath, MAX_FILEPATH, FILEPATH_LOOP_FORMAT, this->current_project_number, i);
-            loop_slot_has_file[i] = SD.exists(filepath);
             if (!quick && loop_slot_has_file[i]) {        // test whether file is actually empty or not
                 Serial_printf(F("initialise_loop_slots: checking if loop slot %i is actually empty...\n"), i);
                 temp_loop->load_loop(this->current_project_number, i);
@@ -77,8 +175,8 @@ class Project : public SHDynamic<0, 8> {
                     loop_slot_has_file[i] = false;
                 Serial_printf(F("initialise_loop_slots: did count_events\n"));
             }
-            Serial_printf(F("initialise_loop_slots: loop_slot_has_file[i] = %i for %s\n"), loop_slot_has_file[i], filepath);
         }
+        print_found_slots("Loop", loop_slot_has_file, NUM_LOOP_SLOTS_PER_PROJECT);
         temp_loop->clear_all();
         #else
             for (unsigned int i = 0 ; i < NUM_LOOP_SLOTS_PER_PROJECT ; i++) {
@@ -183,14 +281,71 @@ class Project : public SHDynamic<0, 8> {
             //if (this->current_project_number!=number) {
                 this->current_project_number = number;
                 if (this->debug) Serial_printf(F("Switched to project number %i\n"), this->current_project_number);
+                this->last_load_times = ProjectLoadTimes();
+                const AllocCounts allocs_before = alloc_counts_now();
+                uint32_t started = micros();
                 make_project_folders(number);
+                this->last_load_times.folders = micros() - started;
+
                 this->load_project_settings(number);
+
+                started = micros();
                 #ifdef ENABLE_LOOPER
                 this->initialise_loop_slots();
                 #endif
                 this->initialise_scene_slots();
+                this->last_load_times.slots = micros() - started;
+
+                started = micros();
                 this->notify_behaviours_for_project_change(number);
+                this->last_load_times.behaviours = micros() - started;
+                this->last_load_times.total_allocs = alloc_counts_since(allocs_before);
+
+                this->print_load_times(number);
             //}
+        }
+
+        ProjectLoadTimes last_load_times;
+
+        void print_load_times(int number) {
+            const ProjectLoadTimes &times = this->last_load_times;
+            const uint32_t total = times.folders
+                + times.read
+                + times.apply
+                + times.clips
+                + times.slots
+                + times.behaviours
+                + times.viewer;
+            const char *how = "";
+            if (!times.buffered) {
+                how = " (not buffered: read is inside apply)";
+            }
+            Serial_printf(
+                F("Project %i load (us): folders %u, read %u, apply %u, clips %u, viewer %u, slots %u, behaviours %u, total %u%s\n"),
+                number,
+                times.folders,
+                times.read,
+                times.apply,
+                times.clips,
+                times.viewer,
+                times.slots,
+                times.behaviours,
+                total,
+                how
+            );
+            Serial_printf(
+                F("Project %i load allocations (new/in PSRAM/delete): apply %u/%u/%u, clips %u/%u/%u, whole load %u/%u/%u\n"),
+                number,
+                times.apply_allocs.news,
+                times.apply_allocs.news_in_psram,
+                times.apply_allocs.deletes,
+                times.clips_allocs.news,
+                times.clips_allocs.news_in_psram,
+                times.clips_allocs.deletes,
+                times.total_allocs.news,
+                times.total_allocs.news_in_psram,
+                times.total_allocs.deletes
+            );
         }
         int getProjectNumber() {
             return this->current_project_number;
@@ -429,12 +584,29 @@ class Project : public SHDynamic<0, 8> {
         // Everything that isn't kept in a slot: the project as loaded (its settings, lanes, routing,
         // song and clips) to its own number, and the system settings. Snapshots and loops are kept
         // in slots, and saved to those by hand.
-        bool save_everything() {
-            return this->save_everything_to(this->current_project_number);
+        bool save_everything(bool store_tweaks = false) {
+            return this->save_everything_to(this->current_project_number, store_tweaks);
+        }
+
+        // How many lanes have tweaks since their clip launched that aren't stored in its pad.
+        // A reload launches row 1, so they'd be lost unless stored first. Main loop only.
+        uint8_t unstored_tweak_lanes() {
+            #ifdef ENABLE_SESSION
+                return session_clips_unstored_lane_count();
+            #else
+                return 0;
+            #endif
         }
 
         // As save_everything(), but to another number, which then becomes the loaded project.
-        bool save_everything_to(int project_number) {
+        // store_tweaks: first store unstored tweaks into their playing pads, so the clips hold them.
+        bool save_everything_to(int project_number, bool store_tweaks = false) {
+            #ifdef ENABLE_SESSION
+                if (store_tweaks) {
+                    const uint8_t stored = session_clips_store_unstored();
+                    Serial_printf(F("Stored the tweaks on %u lanes into their playing pads\n"), stored);
+                }
+            #endif
             bool ok = this->save_project_settings(project_number, true);
             #ifdef ENABLE_SD
                 if (!storage::save_system_settings())
@@ -444,9 +616,9 @@ class Project : public SHDynamic<0, 8> {
             return ok;
         }
 
-        // As save_everything(), but to the lowest unused project number, and switch to it.
-        // Returns the number saved to, or -1 on failure.
-        int save_everything_to_new() {
+        // As save_everything(), but to the lowest unused project number, as a new song with a
+        // new name; and switch to it. Returns the number saved to, or -1 on failure.
+        int save_everything_to_new(bool store_tweaks = false) {
             const int project_number = project_index.lowest_free();
             #ifdef ENABLE_SD
                 // the index could be stale or cut short: never overwrite a saved project
@@ -457,15 +629,59 @@ class Project : public SHDynamic<0, 8> {
                     return -1;
                 }
             #endif
-            if (!this->save_everything_to(project_number)) return -1;
+            if (!this->save_everything_to(project_number, store_tweaks)) return -1;
 
-            if (project_index.name_of(project_number)[0] == '\0')
-                project_index.save_generated_name(project_number);
+            project_index.save_generated_name(project_number);      // not the name it was saved from
 
             return project_number;
         }
 
-        bool load_project_settings(int project_number) {
+        // Another project's settings into this one, without switching to it: the project number,
+        // snapshot and loop slots stay this project's. Clips only if with_clips; lanes whose
+        // behaviour changes lose their clips anyway (SessionClips::loop). Nothing is saved.
+        bool import_project_settings(int from_project, bool with_clips) {
+            #ifdef ENABLE_SD
+                char filename[MAX_FILEPATH] = "";
+                snprintf(filename, MAX_FILEPATH, FILEPATH_PROJECT_SETTINGS_FORMAT, from_project);
+                if (!SD.exists(filename)) {
+                    // checked first: loading resets the routing before it opens the file
+                    Serial_printf(F("Project %i has no saved settings to import\n"), from_project);
+                    return false;
+                }
+                if (
+                    with_clips
+                    && !project_has_clip_files(from_project)
+                ) {
+                    // loading clips forgets all of this project's first, so this would only wipe them
+                    Serial_printf(F("Project %i has no clips, so this project's clips are kept\n"), from_project);
+                    with_clips = false;
+                }
+            #endif
+            return this->load_project_settings(from_project, with_clips);
+        }
+
+        #ifdef ENABLE_SD
+            // Whether project<N>/clips holds any files
+            static bool note_any_file(const char *, bool is_directory, void *context) {
+                if (is_directory) {
+                    return true;
+                }
+                *static_cast<bool *>(context) = true;
+                return false;   // one is enough
+            }
+
+            static bool project_has_clip_files(int project_number) {
+                char folder[MAX_FILEPATH];
+                snprintf(folder, MAX_FILEPATH, FILEPATH_CLIPS_FOLDER_FORMAT, project_number);
+                bool found = false;
+                sd_list_folder(folder, note_any_file, &found);
+                return found;
+            }
+        #endif
+
+        // Puts a project's settings (and clips) into the live state. Doesn't switch projects:
+        // loadProjectNumber() does that, and import_project_settings() uses this without switching.
+        bool load_project_settings(int project_number, bool with_clips = true) {
             #ifdef ENABLE_SD
 
             // During early startup, setup_project() may run before saveloadlib
@@ -485,18 +701,53 @@ class Project : public SHDynamic<0, 8> {
                 load_scope = (sl_scope_t)(SL_SCOPE_PROJECT | SL_SCOPE_ROUTING);
             }
 
-            uint32_t micros_start = micros();
-            bool loaded_ok = sl_load_from_file(filename, load_scope);
-            if (loaded_ok) {
-                Serial_printf(F("Loaded project settings in %u microseconds.\n"), micros() - micros_start);
-                #ifdef ENABLE_SESSION
-                    session_clips_load(project_number);     // after the lanes, which came with the settings
-                #endif
+            uint32_t started = micros();
+            size_t length = 0;
+            this->last_load_times.buffered = sl_read_file_into_buffer(
+                filename,
+                project_load_buffer,
+                PROJECT_LOAD_BUFFER_SIZE,
+                length
+            );
+            this->last_load_times.read = micros() - started;
+
+            started = micros();
+            const AllocCounts apply_allocs_before = alloc_counts_now();
+            bool loaded_ok = false;
+            if (this->last_load_times.buffered) {
+                loaded_ok = sl_load_from_buffer_into(SL_ROOT, project_load_buffer, length, load_scope);
             } else {
+                // missing, too big for the buffer or read short: load it the old way
+                loaded_ok = sl_load_from_file(filename, load_scope);
+            }
+            this->last_load_times.apply = micros() - started;
+            this->last_load_times.apply_allocs = alloc_counts_since(apply_allocs_before);
+
+            if (!loaded_ok) {
                 Serial_printf(F("Failed to load project settings from %s (missing or unreadable).\n"), filename);
             }
+            #ifdef ENABLE_SESSION
+                if (
+                    loaded_ok
+                    && with_clips
+                ) {
+                    started = micros();
+                    const AllocCounts clips_allocs_before = alloc_counts_now();
+                    session_clips_load(project_number);     // after the lanes, which came with the settings
+                    this->last_load_times.clips = micros() - started;
+                    this->last_load_times.clips_allocs = alloc_counts_since(clips_allocs_before);
+                }
+            #else
+                (void)with_clips;
+            #endif
 
-            update_project_filename(filename);
+            if (project_number == this->current_project_number) {
+                // an import leaves this project's file showing.
+                // The viewer reads the file again, so this is timed too.
+                started = micros();
+                update_project_filename(filename);
+                this->last_load_times.viewer = micros() - started;
+            }
             #endif
 
             #ifdef ENABLE_SD

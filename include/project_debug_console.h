@@ -9,17 +9,105 @@
 inline void print_project_console_help() {
 	Serial_println("    projects - Rescan the SD card and list saved projects with their names and last-saved dates");
 	Serial_println("    name [text] - Show the loaded project's name, or change it (up to 23 characters)");
-	Serial_println("    save new - Save everything to the lowest unused project number, and switch to it");
+	Serial_println("    save all [store|anyway] - Save the loaded project (with its clips) and the system settings");
+	Serial_println("    save new [store|anyway] - Save everything as a new song, to the lowest unused number, and switch to it");
+	Serial_println("      (if lanes have tweaks not stored in their pads: store = store them first, anyway = save without)");
+	Serial_println("    import proj <number> [clips] - Copy another project's settings into this one, without switching to it;");
+	Serial_println("      add `clips` to replace the clips too. Nothing is saved until you save");
 }
 
-// save new: as "save all", but to the lowest unused project number
-inline void execute_save_new_console_command() {
-	const int saved_to = project->save_everything_to_new();
+// import proj <number> [clips]: arrives as "proj" and "<number> [clips]"
+inline void execute_import_console_command(const char *what, const char *rest) {
+	const char *usage = "Usage: import proj <number> [clips]";
+	if (strcmp(what, "proj") != 0) {
+		Serial_println(usage);
+		return;
+	}
+
+	char number_text[16] = "";
+	char option[16] = "";
+	const int words = sscanf(rest, "%15s %15s", number_text, option);
+	if (
+		words < 1
+		|| number_text[0] < '0'
+		|| number_text[0] > '9'
+	) {
+		Serial_println(usage);
+		return;
+	}
+	const bool with_clips = words == 2 && strcmp(option, "clips") == 0;
+	if (
+		words == 2
+		&& !with_clips
+	) {
+		Serial_println(usage);
+		return;
+	}
+
+	const int from_project = atoi(number_text);
+	if (from_project == project->getProjectNumber()) {
+		Serial_printf("Project %i is the loaded project: use `load proj %i` to reload it\n", from_project, from_project);
+		return;
+	}
+
+	if (!project->import_project_settings(from_project, with_clips)) {
+		Serial_printf("Import from project %i failed\n", from_project);
+		return;
+	}
+
+	// with `clips`, what happened to them is logged above ("Clips: loaded ..." or "... clips are kept")
+	if (!with_clips) {
+		Serial_println("Clips kept (add `clips` to replace them too)");
+	}
+	Serial_printf(
+		"Imported project %i's settings into project %i. Not saved: `save all` to keep them\n",
+		from_project,
+		project->getProjectNumber()
+	);
+}
+
+// Whether to go ahead with a save, given the option typed after it. With unstored tweaks
+// and no option, says what to type and doesn't save.
+inline bool project_console_save_choice(const char *command, const char *option, bool &store_tweaks) {
+	store_tweaks = strcmp(option, "store") == 0;
+	if (store_tweaks || strcmp(option, "anyway") == 0) return true;
+
+	const uint8_t unstored = project->unstored_tweak_lanes();
+	if (unstored == 0) return true;
+
+	Serial_printf(
+		"%u lanes have tweaks not stored in their pads, which a reload would lose.\n"
+		"Type `%s store` to store them first, or `%s anyway` to save without them.\n",
+		(unsigned)unstored,
+		command,
+		command
+	);
+	return false;
+}
+
+// save all [store|anyway]
+inline void execute_save_all_console_command(const char *option) {
+	bool store_tweaks = false;
+	if (!project_console_save_choice("save all", option, store_tweaks)) return;
+
+	project->save_everything(store_tweaks);
+}
+
+// save new [store|anyway]: as "save all", but to the lowest unused number, with a new name
+inline void execute_save_new_console_command(const char *option) {
+	bool store_tweaks = false;
+	if (!project_console_save_choice("save new", option, store_tweaks)) return;
+
+	const int saved_to = project->save_everything_to_new(store_tweaks);
 	if (saved_to < 0) {
 		Serial_println("Save everything to new project FAILED");
 		return;
 	}
-	Serial_printf("Saved everything to new project %i, now loaded\n", saved_to);
+	Serial_printf(
+		"Saved everything to new project %i (%s), now loaded\n",
+		saved_to,
+		project_index.name_of(saved_to)
+	);
 }
 
 // name: show the loaded project's name; name <text>: change it. The text arrives split

@@ -28,6 +28,10 @@ class ProjectIndex : public ProjectIndexCore {
 
 		// how long the last rescan() took
 		uint32_t last_scan_micros = 0;
+
+	private:
+		// rescan()'s callback for each entry in the SD root (sd_listing.h)
+		static bool add_project_folder(const char *folder_name, bool is_directory, void *context);
 };
 
 extern ProjectIndex project_index;

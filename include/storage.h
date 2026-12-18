@@ -13,6 +13,8 @@ namespace storage {
 
   #define FILEPATH_PROJECT_FOLDER_FORMAT    "project%i"
   #define FILEPATH_SCENE_FORMAT           "project%i/sequences/sequence%i.txt"
+  #define FILEPATH_SCENE_FOLDER_FORMAT    "project%i/sequences"
+  #define FILEPATH_LOOP_FOLDER_FORMAT     "project%i/loops"
   #define FILEPATH_SECTION_FORMAT           "project%i/sections/section%i.txt"
   #define FILEPATH_PLAYLIST_FORMAT          "project%i/playlist.txt"
   #define FILEPATH_PROJECT_SETTINGS_FORMAT  "project%i/project.txt"

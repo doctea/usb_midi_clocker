@@ -43,7 +43,86 @@ We should definitely look into whether we can make the device knob popup display
 # Project Management / scenes
 
 - Reset all settings to baseline when changing project/scene etc?  So that users start with a clean slate and avoid unintended carryover of settings from previous projects or scenes.  (Possibly make this optional or configurable to suit different user workflows)
+  - **Agreed, not built (2026-12-18):** capture the project-scope settings at boot, before the first project loads, and apply them before every project load. SYSTEM settings are left out. "New empty song" and "saving only differences" both need this first.
 - Queued project switching: make able to switch on phrases, so that the transition occurs seamlessly at the start of the next phrase rather than immediately, allowing for more precise timing and avoiding abrupt changes during playback.
+  - **Ready apart from clips (2026-12-18):** project loads now read project.txt into RAM first and make no allocations. At the switch, applying settings takes about 6ms and launching row 1 about 4ms, which fits in one tick. Waiting on the Session agent splitting clip loading into "build ahead" and "switch in". Then: "Load at next phrase" in the Load confirm; if the transport is stopped, it loads straight away.
 - Consider adding a visual indicator for queued project switches, so that users can easily see which project will be activated next and plan their workflow accordingly.
 - Maybe do a blend/transition between the current project and the queued project, so that changes occur more smoothly rather than abruptly, enhancing the user experience during project switches.
+- UX for cherry-picking settings or parameters between projects/scenes, ensuring that users can easily transfer desired configurations without disrupting their workflow.
+  - A first step exists (2026-12-18): the console command `import proj N [clips]` copies another project's settings, and optionally its clips, into the loaded project.
+
+## Project management: still to do (2026-12-18)
+
+**One "Save" list in place of the two save items.** When closed it shows one line, the loaded project. When open:
+```
+Save                    8 velvet-glacier
+  Save 8 velvet-glacier
+  Save as new song      → 12
+  Save copy             → 12 velvet-glacier 2
+  New empty song        → 12
+```
+Every choice asks about tweaks not yet stored in pads, as the save items do now.
+- **Save copy:** new number, name "velvet-glacier 2", and "Copy of 8" kept as a second line of name.txt and shown in the detail line.
+- **New empty song:** startup settings, no clips, lowest free number, new name. Needs the reset-to-baseline above.
+
+**Load reports for project loads.** Snapshot loads count skipped and failed settings and list them in `loadreport`. Project loads don't yet. Routing lines repeat, so counting needs care.
+
+**Modulation saved with the project.** Opt-in scope defines in the `parameters` library (`PARAMETERS_SCOPE_MODULATION`, `_VALUE`, `_RANGE`, `_ENVELOPE`). The defaults stay as they are today, so Microlidian and Compulidian don't change, and Nexus6 adds PROJECT. Modulation routing and ranges never go in clips.
+**You:** is that layout OK?
+
+## Saving only differences, without old songs changing (idea, 2026-12-18)
+
+Saving only the settings that differ from the defaults would make files smaller and loads quicker. The risk: if a firmware update changes a default, every old song that relied on it sounds different, because its file never wrote that value down.
+
+**Your idea:** keep a record of each firmware's defaults.
+1. At boot, before any project loads, write the defaults to a file named by their hash, in its own folder (eg `defaults/3fa9c1d2.txt`). Skip it if that file already exists.
+2. Each project file records the defaults hash it was saved with.
+3. On load, if the project's hash differs from this boot's, load that old defaults file first, then the project. The song gets the defaults it was made with.
+4. A setting to ignore the hashes completely.
+5. Better: a hash for each trunk (Conductor, each behaviour, routing…) instead of one for the whole tree. Only the trunks that changed need the old defaults, and a lost or damaged defaults file only affects its own trunk.
+
+**My thoughts:**
+- It fits well. With difference files, the old defaults file is exactly what's needed to read an old song correctly. A complete file doesn't need it, because it already records every value.
+- Per-trunk hashes are worth it. Most firmware changes touch one behaviour, so most trunks keep their hash and load as normal.
+- Settings added since the song was saved still get today's default. That's unavoidable, and usually what you'd want.
+- Settings removed or renamed since then are skipped, as stale lines are now.
+- It can't help when a setting keeps its name but changes meaning (eg a new scale). That's the same as today.
+- Cost: one small file on the SD card for each firmware build whose defaults changed, and one extra file read when loading an old song. Re-saving the song brings it up to date.
+- A cheap hash (eg 32-bit FNV-1a) of each trunk's lines, as they'd be written, is enough. The tree's order is fixed, so the same defaults always give the same hash.
+- Load order: reset to this boot's baseline (in RAM), then the old defaults for any trunks that changed, then the song's differences.
+- Order of work: reset-to-baseline first, then defaults files and hashes, then saving differences.
+
+**You:** should saving only differences cover project files too, or only clips and scenes at first? Clips are the most numerous, and the hashing would matter less there if clips only ever differ from their project.
+
+## Retriggering notes when the harmony changes (idea, 2026-12-18)
+
+When modulation changes the chord, the Progression stops its notes and starts the new ones in the same instant. A mono synth like the Neutron hears that as legato. A CV-gate output may not retrigger at all, because the gate never drops.
+
+There are two separate choices here:
+
+- **How it should sound: legato or retrigger.** This is a musical choice, so it belongs with the source or the clip (the Progression, an arp…).
+- **What the device needs to retrigger: a short gap.** This depends on the device, so it belongs with the target or the connection. For example, "minimum gap before a new note: 0 ms / 5 ms / 1 tick". A CV-gate output would get a gap by default.
+
+Done (2026-12-18): the ChordPlayer's "Retrigger held notes" setting. When it's off, notes in both chords keep playing, including the bass and topline. It's on the Progression's menu, off by default there.
+
+Not done yet for the CV input: it sends a note-off for a pitch change as a separate step before the new note-on, and the same note-off path is used to stop all notes, so it would need to tell those apart.
+
+Why it isn't simple yet:
+- A gap means sending the note-on later. Nothing currently schedules a delayed note-on, so each target would need a small queue, which has to be cleared on stop, panic and routing changes.
+- The MIDI matrix records each note when it's sent. A delayed note has to be recorded in a way that its note-off still matches, even if the note-off comes before the delayed note-on has been sent.
+
+**You:** legato/retrigger on the clip or the source, and the gap on the connection or the device?
+
+
+----
+
+Misc
+
+apc40 metronome button - flash along with tempo?
+apc40 tap tempo
+
+hold lane select - expand lane, so eg all the individual euclidian patterns get their own temporary lane, and can be edited independently? so e.g. locking and muting of specific channels...
+
+
+add the flexiarp output options to the knob banks
 

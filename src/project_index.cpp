@@ -5,6 +5,7 @@
 
 #include "project_index.h"
 #include "storage.h"
+#include "sd_listing.h"
 
 ProjectIndex project_index;
 
@@ -14,17 +15,22 @@ ProjectIndex project_index;
 		char filename[MAX_FILEPATH];
 		snprintf(filename, MAX_FILEPATH, FILEPATH_PROJECT_SETTINGS_FORMAT, number);
 
-		File file = SD.open(filename, FILE_READ);
+		// SdFat's file on the stack: SD.open() would allocate (sd_listing.h)
+		FsFile file = SD.sdfs.open(filename, O_RDONLY);
 		if (!file) return false;
 
 		saved = ProjectSavedTime();
-		DateTimeFields fields;
-		if (file.getModifyTime(fields)) {
-			saved.year = fields.year + 1900;
-			saved.month = fields.mon + 1;
-			saved.day = fields.mday;
-			saved.hour = fields.hour;
-			saved.minute = fields.min;
+		uint16_t fat_date = 0;
+		uint16_t fat_time = 0;
+		if (
+			file.getModifyDateTime(&fat_date, &fat_time)
+			&& (fat_date != 0 || fat_time != 0)
+		) {
+			saved.year = FS_YEAR(fat_date);
+			saved.month = FS_MONTH(fat_date);
+			saved.day = FS_DAY(fat_date);
+			saved.hour = FS_HOUR(fat_time);
+			saved.minute = FS_MINUTE(fat_time);
 		}
 		file.close();
 		return true;
@@ -36,16 +42,43 @@ ProjectIndex project_index;
 
 		char filename[MAX_FILEPATH];
 		snprintf(filename, MAX_FILEPATH, FILEPATH_PROJECT_NAME_FORMAT, number);
-		File file = SD.open(filename, FILE_READ);
+		FsFile file = SD.sdfs.open(filename, O_RDONLY);
 		if (!file) return;
 
 		char text[PROJECT_NAME_SIZE * 2];
-		const size_t length = file.read(text, sizeof(text) - 1);
+		const int length = file.read(text, sizeof(text) - 1);
 		file.close();
-		if (length >= sizeof(text)) return;     // a failed read returns -1
+		if (length < 0) return;
 
 		text[length] = '\0';
 		clean_project_name(text, name, size);
+	}
+#endif
+
+#ifdef ENABLE_SD
+	// rescan(): adds each project<N> folder that has a project.txt
+	bool ProjectIndex::add_project_folder(const char *folder_name, bool is_directory, void *context) {
+		ProjectIndex *index = static_cast<ProjectIndex *>(context);
+		const int number = parse_project_folder_name(folder_name);
+		if (
+			!is_directory
+			|| number < 0
+		) {
+			return true;
+		}
+
+		ProjectSavedTime saved;
+		if (
+			!read_project_saved_time(number, saved)
+			|| !index->set(number, saved)
+		) {
+			return true;
+		}
+
+		char name[PROJECT_NAME_SIZE];
+		read_project_name(number, name, sizeof(name));
+		index->set_name(number, name);
+		return true;
 	}
 #endif
 
@@ -54,29 +87,10 @@ uint16_t ProjectIndex::rescan() {
 	clear();
 
 	#ifdef ENABLE_SD
-		File root = SD.open("/");
-		if (!root) {
+		if (!sd_list_folder("/", add_project_folder, this)) {
 			Serial_println(F("ProjectIndex::rescan(): couldn't open the SD root"));
 			return 0;
 		}
-
-		while (true) {
-			File entry = root.openNextFile();
-			if (!entry) break;
-
-			const bool is_directory = entry.isDirectory();
-			const int number = parse_project_folder_name(entry.name());
-			entry.close();
-			if (!is_directory || number < 0) continue;
-
-			ProjectSavedTime saved;
-			if (!read_project_saved_time(number, saved) || !set(number, saved)) continue;
-
-			char name[PROJECT_NAME_SIZE];
-			read_project_name(number, name, sizeof(name));
-			set_name(number, name);
-		}
-		root.close();
 	#endif
 
 	last_scan_micros = micros() - micros_start;
@@ -111,7 +125,7 @@ bool ProjectIndex::save_name(int number, const char *name) {
 		if (SD.exists(filename) && !SD.remove(filename)) return false;
 
 		if (cleaned[0] != '\0') {
-			File file = SD.open(filename, FILE_WRITE);
+			FsFile file = SD.sdfs.open(filename, O_WRONLY | O_CREAT | O_TRUNC);
 			if (!file) {
 				refresh(number);    // the old name has gone
 				return false;

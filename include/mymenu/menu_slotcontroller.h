@@ -26,6 +26,18 @@ class SlotController : public MenuItem {
         virtual bool load_slot_number(int);
         virtual bool save_to_slot_number(int);
 
+        // The message shown after a load, and its colour. Override to say more than
+        // "Loaded 3" or "Error loading 3".
+        virtual void format_load_message(int slot, bool success, char *message, size_t size, uint16_t &colour) {
+            if (success) {
+                snprintf(message, size, "Loaded %i", this->get_loaded_slot());
+                colour = GREEN;
+            } else {
+                snprintf(message, size, "Error loading %i", slot);
+                colour = RED;
+            }
+        }
+
         virtual int display(Coord pos, bool selected, bool opened) override {
             tft->setCursor(pos.x,pos.y);
             //colours(selected);
@@ -106,19 +118,11 @@ class SlotController : public MenuItem {
             //bool success = project.load_scene(); //selected_scene_number);
             //bool success = this->target->*select_callback(ui_selected_number);
             bool success = this->load_slot_number(ui_selected_number);
-            uint8_t max_length = tft->get_c_max();
-            if (success) {
-                //loaded_scene_number = ui_selected_number;
-                char msg[tft->get_c_max()] = "";
-                snprintf(msg, max_length, "Loaded %i", this->get_loaded_slot()); //this->target->*getter_callback());
-                menu->set_message_colour(GREEN);
-                menu->set_last_message(msg);
-            } else {
-                char msg[tft->get_c_max()] = "";
-                snprintf(msg, max_length, "Error loading %i", ui_selected_number);
-                menu->set_message_colour(RED);
-                menu->set_last_message(msg);
-            }
+            char msg[MENU_MESSAGE_MAX + 1] = "";
+            uint16_t colour = C_WHITE;
+            this->format_load_message(ui_selected_number, success, msg, sizeof(msg), colour);
+            menu->set_message_colour(colour);
+            menu->set_last_message(msg);
 
             return flags.go_back_on_select;
         }
