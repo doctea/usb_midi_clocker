@@ -11,6 +11,7 @@
 #include "storage.h"
 #include "midi/midi_note_debug_console.h"
 #include "behaviours/behaviour_beatstep.h"
+#include "interfaces/interfaces.h"
 #include "apc40_debug_console.h"
 #include "session/session_console.h"
 #include "session/session_scenes_console.h"

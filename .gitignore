@@ -25,3 +25,6 @@ scraps
 __unused/*
 __notes/*
 __logs/*
+
+# desktop sim demo exe: published as a GitHub Release (desktop-sim), not tracked
+firmwares/firmware_desktop.exe

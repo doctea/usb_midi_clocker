@@ -43,7 +43,9 @@ void setup_system_settings_menu() {
     ));
     menu->add(transport_release);
 
-    menu->add(&external_ppqn_selector); // external clock ppqn selector
+    #ifdef ENABLE_CLOCK_INPUT_CV
+        menu->add(&external_ppqn_selector); // external clock ppqn selector
+    #endif
     // todo: other external clock settings, e.g. which gate inputs to use for reset+clock
 
     #ifdef ENABLE_SD

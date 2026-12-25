@@ -318,7 +318,7 @@ void setup_midi_mapper_matrix_manager() {
         behaviour_bamble->self_register_midi_matrix_sources(midi_matrix_manager);
     #endif
 
-    #ifdef ENABLE_USB
+    #ifdef ENABLE_PC_USB_MIDI
         // add the sources - these are *from* PC *to* Teensy
         MIDIPortOwner *pc_usb_owner = new MIDIPortOwner("PC USB");
         midi_matrix_manager->register_port_owner(pc_usb_owner);
@@ -346,7 +346,9 @@ void setup_midi_mapper_matrix_manager() {
             midi_matrix_manager->register_target(new MIDIOutputWrapper_PC((const char*)"PC : Host : 3", 2, 1), "PC : Host : 3", pc_usb_owner, "Out 3");
             midi_matrix_manager->register_target(new MIDIOutputWrapper_PC((const char*)"PC : Host : 4", 3, 1), "PC : Host : 4", pc_usb_owner, "Out 4");
         #endif
+    #endif
 
+    #ifdef ENABLE_USB
         #ifdef ENABLE_BEATSTEP
             behaviour_beatstep->target_id = midi_matrix_manager->register_target(make_midioutputwrapper((const char*)"USB : Beatstep trans", behaviour_beatstep, 1));
         #endif
