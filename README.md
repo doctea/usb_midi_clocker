@@ -184,7 +184,6 @@ Builds use [PlatformIO](https://platformio.org/) and a Teensy 4.1 with the 8MB P
 ```sh
 git clone https://github.com/doctea/usb_midi_clocker
 cd usb_midi_clocker
-git checkout session-v1        # current work, until it is merged into main
 pio run -e pcb_studio           # or pcb_go
 pio run -e pcb_studio -t upload
 ```
@@ -192,6 +191,15 @@ pio run -e pcb_studio -t upload
 The first build downloads all the libraries. `pcb_studio` and `pcb_go` are the two current
 hardware setups; their build flags in `platformio.ini` show the I2C addresses and CV output
 configuration each one expects.
+
+There's also a `desktop` environment that runs Penfield as a Windows program, with no Teensy
+needed. See [desktop/README.md](desktop/README.md).
+
+### Branches
+
+- `main` is the stable version. It only changes when something has been tried on the hardware,
+  and each release is tagged (`v0.9.0` and so on).
+- `develop` is where work comes together before the next release. Expect it to break sometimes.
 
 ### Developing the libraries alongside Penfield
 
