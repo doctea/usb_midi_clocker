@@ -6,9 +6,11 @@
 - The old [Arduino branch](https://github.com/doctea/usb_midi_clocker/tree/arduino_version) is lacking most of the features, but works on an Arduino Uno with a USB Host Shield, CV outputs, and an Akai APCMini over USB.  (The Teensy version supports connecting a Uno running the Arduino version as a USB MIDI device to add extra clock outputs - use [USBMidiKliK](https://github.com/TheKikGen/USBMidiKliK) to turn the Arduino into a native USB MIDI device and configure it with pid=0x1337, vid=0x1337).
 - This project should be considered work-in-progress/beta -- don't trust it for anything mission-critical!  Although it has been known to run for ~~12~~ ~~63~~ 280+ hour stretches without crashing, it undoubtedly has bugs and crashes (seem particularly common when the USB connection is a bit dodgy)
 
-# usb_midi_clocker
+# Penfield
 
-This can be used as the clock generator and a USB-MIDI and DIN-MIDI hub for your Eurorack system, and more.
+*(Previously called Nexus6. The repository is still named `usb_midi_clocker`.)*
+
+Penfield can be used as the clock generator and a USB-MIDI and DIN-MIDI hub for your Eurorack system, and more.
 
 It allows making use of USB-MIDI devices (eg Akai APCMini and MPK49, original Arturia Beatstep and Keystep, Modal CraftSynth 2.0), syncing USB and DIN MIDI devices as well as Eurorack CV clock and triggers on multiple outputs with selectable divisions and sequencer controlled by APCMini interface.
 
@@ -167,13 +169,36 @@ Both are encouraged, I would love to have this be useful to others and to accept
 
 ### Libraries
 
-- Patched [USBHost_t36](https://github.com/doctea/USBHost_t36/tree/merge-interrupt-fix) library
-- [mymenu](https://github.com/doctea/mymenu) library
-- [midihelpers](https://github.com/doctea/midihelpers) library
-- [parameters](https://github.com/doctea/parameters) library
-- [uClock](https://github.com/midilab/uClock) library
-- [Functional-Vlpp](https://registry.platformio.org/libraries/khoih-prog/Functional-Vlpp/installation) library
-- [this LinkedList fork](https://github.com/vortigont/LinkedList) to try and improve stuff
+`platformio.ini` fetches everything from GitHub, including the patched forks Penfield needs
+(USBHost_t36 `fix/crashes`, uClock `fix/external-sync`, ILI9341_t3n and Functional-Vlpp from
+doctea's forks) and the doctea libraries:
+[foundling](https://github.com/doctea/foundling), [midihelpers](https://github.com/doctea/midihelpers),
+[parameters](https://github.com/doctea/parameters), [seqlib](https://github.com/doctea/seqlib),
+[mymenu](https://github.com/doctea/mymenu), [saveloadlib](https://github.com/doctea/saveloadlib) and
+[apc40mkii](https://github.com/doctea/apc40mkii).
+
+## Building
+
+Builds use [PlatformIO](https://platformio.org/) and a Teensy 4.1 with the 8MB PSRAM chip.
+
+```sh
+git clone https://github.com/doctea/usb_midi_clocker
+cd usb_midi_clocker
+git checkout session-v1        # current work, until it is merged into main
+pio run -e pcb_studio           # or pcb_go
+pio run -e pcb_studio -t upload
+```
+
+The first build downloads all the libraries. `pcb_studio` and `pcb_go` are the two current
+hardware setups; their build flags in `platformio.ini` show the I2C addresses and CV output
+configuration each one expects.
+
+### Developing the libraries alongside Penfield
+
+To build against local working copies of the libraries instead of the GitHub versions, copy
+`platformio_local.ini.example` to `platformio_local.ini` and set the path to your copies.
+PlatformIO reads that file after `platformio.ini`, and its `lib_deps` and `lib_extra_dirs` replace
+the public ones. `platformio_local.ini` is gitignored, so it never gets committed.
 
 ## Eurorack modules / PCB / gerbers
 
@@ -228,7 +253,7 @@ Both are encouraged, I would love to have this be useful to others and to accept
 ### TODO/Future 
 
 - Write up controls/instructions/etc
-- Come up with a cooler name (maybe Nexus6 as that's what i've put on the pcb panel?)
+- ~~Come up with a cooler name~~ Penfield (previously Nexus6)
 - Update docs to reflect all features
 - Merge functionality with [drum2musocv Bamblweeny](https://github.com/doctea/drum2musocv)
   - eg Euclidian sequencer
@@ -431,3 +456,12 @@ This project keeps time and sends clock divisions on the CV outs, but also detec
 - There's also a function to resync - either immediately or at the start of the next bar -- that sends a stop followed immediately by a start to the MIDI devices, and resets the internal clock, so that everything restarts in sync (hopefully!) at beat 1.
 
 It also has a very rudimentary sequencer, using Akai APCMini for input+display, currently overlaid over the clock outputs.
+
+## Licence
+
+Copyright (c) Tristan Rowley.
+
+The firmware is licensed under the [GNU General Public License v3.0](LICENSE). You can use,
+change and share it, including in things you sell, as long as you publish the source of your
+version under the same licence. The doctea libraries it uses are under the Mozilla Public
+License 2.0.
