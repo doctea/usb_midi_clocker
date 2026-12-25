@@ -25,3 +25,4 @@ scraps
 __unused/*
 __notes/*
 __logs/*
+platformio_local.ini
