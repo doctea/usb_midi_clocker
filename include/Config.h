@@ -136,6 +136,7 @@
 #endif
 
 #define ENABLE_TURINGMACHINE
+#define ENABLE_ACID
 #define ENABLE_FLEXIARP
 
 // enable MIDI looping for MPK49

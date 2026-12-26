@@ -44,6 +44,7 @@
 
 #include "behaviours/behaviour_euclidianrhythms.h"
 #include "behaviours/behaviour_turingmachine.h"
+#include "behaviours/behaviour_acid.h"
 #include "behaviours/behaviour_flexiarp.h"
 
 #include "behaviours/behaviour_progression.h"
@@ -114,6 +115,11 @@ void setup_behaviour_manager() {
     #ifdef ENABLE_TURINGMACHINE
         behaviour_turingmachine = new VirtualBehaviour_TuringMachine();
         behaviour_manager->registerBehaviour(behaviour_turingmachine);
+    #endif
+
+    #ifdef ENABLE_ACID
+        behaviour_acid = new VirtualBehaviour_Acid();
+        behaviour_manager->registerBehaviour(behaviour_acid);
     #endif
 
     #ifdef ENABLE_LOOPER

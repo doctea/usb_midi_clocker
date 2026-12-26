@@ -38,6 +38,7 @@
 
 #include "behaviours/behaviour_euclidianrhythms.h"
 #include "behaviours/behaviour_turingmachine.h"
+#include "behaviours/behaviour_acid.h"
 #include "behaviours/behaviour_flexiarp.h"
 
 #include "behaviours/behaviour_progression.h"
@@ -421,6 +422,13 @@ void setup_midi_mapper_matrix_manager() {
         behaviour_turingmachine->source_ids[0] = midi_matrix_manager->register_source("TuringMachine Ch2", 2, behaviour_turingmachine, "ch2");
         behaviour_turingmachine->source_ids[1] = midi_matrix_manager->register_source("TuringMachine Ch3", 3, behaviour_turingmachine, "ch3");
         behaviour_turingmachine->source_ids[2] = midi_matrix_manager->register_source("TuringMachine Ch4", 4, behaviour_turingmachine, "ch4");
+    #endif
+
+    #ifdef ENABLE_ACID
+        behaviour_acid->source_id     = midi_matrix_manager->register_source("Acid Ch1", 1, behaviour_acid, "ch1");
+        behaviour_acid->source_ids[0] = midi_matrix_manager->register_source("Acid Ch2", 2, behaviour_acid, "ch2");
+        behaviour_acid->source_ids[1] = midi_matrix_manager->register_source("Acid Ch3", 3, behaviour_acid, "ch3");
+        behaviour_acid->source_ids[2] = midi_matrix_manager->register_source("Acid Ch4", 4, behaviour_acid, "ch4");
     #endif
 
     #ifdef ENABLE_FLEXIARP
