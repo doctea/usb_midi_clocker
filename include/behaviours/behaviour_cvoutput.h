@@ -469,6 +469,12 @@ class DeviceBehaviour_CVOutput : virtual public DeviceBehaviourUltimateBase, vir
             }
             for (int i = 0 ; i < channel_count; i++) {
                 if (outputs[i] != nullptr)
+                    register_setting(new VarSetting<bool>(
+                        (String("Ch ") + String('A' + i) + " Slew Legato Only").c_str(), "Slews",
+                        &outputs[i]->slew_only_legato), SL_SCOPE_SCENE | SL_SCOPE_CLIP);
+            }
+            for (int i = 0 ; i < channel_count; i++) {
+                if (outputs[i] != nullptr)
                     register_setting(new LSaveableSetting<float>(
                         (String("Ch ") + String('A' + i) + " Slew Rate").c_str(), "Slews", nullptr,
                         [=](float v) { slew_base_normal[i] = v; outputs[i]->effective_slew_rate_normal = v; },

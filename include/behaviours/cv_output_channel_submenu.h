@@ -275,6 +275,11 @@ class CVOutputChannelSubMenuItem : public SubMenuItem {
                 [=](bool v) { output_->slew_enabled = v; },
                 [=]() -> bool  { return output_->slew_enabled; }
             ));
+            // slew only between overlapping (legato) notes, as a 303's slide does
+            settings_bar->add(new LambdaToggleControl("Leg. only",
+                [=](bool v) { output_->slew_only_legato = v; },
+                [=]() -> bool  { return output_->slew_only_legato; }
+            ));
 
             // 6. Slew rate
             settings_bar->add(new LambdaNumberControl<float>(
