@@ -3,7 +3,8 @@
 ;; Copy this file to platformio_local.ini (which is gitignored). PlatformIO reads it after
 ;; platformio.ini, and the [env] options below replace the public lib_deps, so the build uses
 ;; the working copies in my_libraries instead of fresh downloads from GitHub.
-;; Change the path to wherever your copies live.
+;; Change the path to wherever your copies live. Use a full path, not a relative one: with a
+;; relative path, PlatformIO picks any stock copy in .pio/libdeps (uClock, Functional-Vlpp) over yours.
 
 [env]
 lib_deps = 
