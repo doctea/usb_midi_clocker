@@ -45,7 +45,7 @@ Patterns have numbers (Acid 1–4), outputs have letters (Acid Out A–D). Patte
 ## Acid slides on a CV output
 
 1. Route the Acid output to one voice, e.g. "CV Output 1 A". "Auto" puts each overlapping note on a different voice, so nothing slides.
-2. On that voice's settings, turn on **Slew** and **Leg. only**.
+2. On that voice's settings, set **Slew** to **Leg**. (**On** slides between all notes.)
 3. Set **Slew Rate** below 1.00, which means no slide. Lower is slower: try 0.50.
 
 Leave Legato off on the Acid output to slide only on the pattern's slide steps. With it on, every note slides.
