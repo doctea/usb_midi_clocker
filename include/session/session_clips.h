@@ -135,6 +135,15 @@ private:
 
 extern SessionClips session_clips;
 
+// The clips' pool and objects, for other Session parts that keep snapshots (scenes' modulation).
+// Main loop only.
+SL_SnapshotSet* session_snapshot_make();				// nullptr if they're all in use
+void session_snapshot_release(SL_SnapshotSet* set);		// nullptr is fine
+// Reads a whole text file (into the pool) and calls on_lines with its lines, split in place; returns
+// what on_lines does, or false if the file can't be read. reading_us, if given, adds the time taken.
+using SessionLinesFunction = bool (*)(const char** lines, size_t line_count, void* context);
+bool session_read_lines(const char* path, SessionLinesFunction on_lines, void* context, uint32_t* reading_us = nullptr);
+
 // The clips' fixed memory pool (reserved at link time, PSRAM on the Teensy 4.1): how much of it is
 // in use, its size, and the biggest piece that could be taken now. For the console.
 size_t session_clip_pool_used();

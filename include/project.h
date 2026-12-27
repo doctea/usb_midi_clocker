@@ -6,6 +6,15 @@
 #include "project_index.h"
 #include "alloc_counter.h"
 #include "sd_listing.h"
+#include "bpm.h"
+#include "session/session_scene_context.h"     // defines SESSION_SCENE_CONTEXTS if it's built
+
+// How many ticks before the end of a phrase a queued project load switches in. The clock
+// interrupt only raises a flag on that tick; the main loop does the switch, which must finish
+// before the next phrase's first tick. 1 = on the phrase's last tick.
+#ifndef PROJECT_SWITCH_TICKS_EARLY
+    #define PROJECT_SWITCH_TICKS_EARLY 1
+#endif
 #ifdef ENABLE_LOOPER
 #include "midi/midi_looper.h"
 #endif
@@ -36,6 +45,23 @@ extern volatile bool global_load_lock;
         #define PROJECT_LOAD_BUFFER_SIZE (131072)
     #endif
     extern char project_load_buffer[PROJECT_LOAD_BUFFER_SIZE];
+#endif
+
+#ifdef ENABLE_SD
+    // The baseline: every setting except the SYSTEM ones, as they were at startup, kept as text in
+    // PSRAM in the same form as a project file (src/project.cpp). A new song starts from it.
+    // Applying it uses the normal file loader on the buffer, so it doesn't allocate.
+    #ifndef PROJECT_BASELINE_BUFFER_SIZE
+        #define PROJECT_BASELINE_BUFFER_SIZE (262144)
+    #endif
+    static constexpr sl_scope_t PROJECT_BASELINE_SCOPE = (sl_scope_t)(SL_SCOPE_ALL & ~SL_SCOPE_SYSTEM);
+
+    // Once, at boot, after the settings tree is set up and before the first project loads
+    bool capture_project_baseline();
+    bool project_baseline_captured();
+    size_t project_baseline_length();
+    // Puts the settings in scope back as they were at startup. Doesn't reset the routing matrix first.
+    bool apply_project_baseline(sl_scope_t scope);
 #endif
 
 // How long each part of the last project load took, in microseconds
@@ -287,6 +313,7 @@ class Project : public SHDynamic<0, 8> {
         }
 
         void loadProjectNumber(int number) {
+            this->cancel_queued_load();     // it would use the same buffer
             if (this->debug) Serial_printf(F("Project#setProjectNumber(%i)...\n"), number);
             //if (this->current_project_number!=number) {
                 this->current_project_number = number;
@@ -571,6 +598,9 @@ class Project : public SHDynamic<0, 8> {
                 #ifdef ENABLE_SESSION
                     session_clips_save(save_to_project_number);
                 #endif
+                #ifdef SESSION_SCENE_CONTEXTS
+                    session_scenes_save(save_to_project_number);
+                #endif
 
                 if (
                     switch_to
@@ -646,10 +676,70 @@ class Project : public SHDynamic<0, 8> {
             return project_number;
         }
 
+        // A new empty song: the lowest unused number, with every setting but the SYSTEM ones as it
+        // was at startup, and no clips (row 1 is each lane's starting state). Saved straight away,
+        // with a new name, so it's in the project list. The loaded project isn't saved first.
+        // Returns the new number, or -1.
+        int start_new_project() {
+            #ifdef ENABLE_SD
+                this->cancel_queued_load();
+                if (!project_baseline_captured()) {
+                    Serial_println(F("start_new_project(): no startup baseline, so no new project"));
+                    return -1;
+                }
+                const int number = project_index.lowest_free();
+                char filename[MAX_FILEPATH];
+                snprintf(filename, MAX_FILEPATH, FILEPATH_PROJECT_SETTINGS_FORMAT, number);
+                if (SD.exists(filename)) {
+                    // the index could be stale or cut short: never overwrite a saved project
+                    Serial_printf(F("start_new_project(): %s already exists\n"), filename);
+                    return -1;
+                }
+
+                const uint32_t started = micros();
+                this->current_project_number = number;
+                make_project_folders(number);
+
+                sl_scope_t scope = (sl_scope_t)(PROJECT_BASELINE_SCOPE & ~SL_SCOPE_ROUTING);
+                if (this->load_matrix_mappings) {
+                    midi_matrix_manager->reset_matrix();
+                    scope = PROJECT_BASELINE_SCOPE;
+                }
+                apply_project_baseline(scope);
+
+                #ifdef ENABLE_SESSION
+                    session_clips_load(number);     // no clips yet: row 1 is each lane's starting state
+                #endif
+                #ifdef SESSION_SCENE_CONTEXTS
+                    session_scenes_load(number);    // no files yet: the startup modulation becomes the project's
+                #endif
+                #ifdef ENABLE_LOOPER
+                    this->initialise_loop_slots();
+                #endif
+                this->initialise_scene_slots();
+                this->notify_behaviours_for_project_change(number);
+
+                const bool saved = this->save_everything_to(number, false);
+                project_index.save_generated_name(number);
+                update_project_filename(filename);
+                Serial_printf(
+                    F("New project %i (%s) started from the startup settings in %u us%s\n"),
+                    number,
+                    project_index.name_of(number),
+                    (unsigned)(micros() - started),
+                    saved ? "" : ", but saving it FAILED"
+                );
+                return number;
+            #else
+                return -1;
+            #endif
+        }
+
         // Another project's settings into this one, without switching to it: the project number,
         // snapshot and loop slots stay this project's. Clips only if with_clips; lanes whose
         // behaviour changes lose their clips anyway (SessionClips::loop). Nothing is saved.
         bool import_project_settings(int from_project, bool with_clips) {
+            this->cancel_queued_load();     // it would use the same buffer
             #ifdef ENABLE_SD
                 char filename[MAX_FILEPATH] = "";
                 snprintf(filename, MAX_FILEPATH, FILEPATH_PROJECT_SETTINGS_FORMAT, from_project);
@@ -689,6 +779,247 @@ class Project : public SHDynamic<0, 8> {
             }
         #endif
 
+        #ifdef ENABLE_SD
+            // The first half of loading a project's settings: project.txt into project_load_buffer.
+            // Only reads; nothing live changes. Sets last_load_times.read and .buffered.
+            void read_project_settings(int project_number, size_t &length) {
+                char filename[MAX_FILEPATH] = "";
+                snprintf(filename, MAX_FILEPATH, FILEPATH_PROJECT_SETTINGS_FORMAT, project_number);
+                const uint32_t started = micros();
+                length = 0;
+                this->last_load_times.buffered = sl_read_file_into_buffer(
+                    filename,
+                    project_load_buffer,
+                    PROJECT_LOAD_BUFFER_SIZE,
+                    length
+                );
+                this->last_load_times.read = micros() - started;
+            }
+
+            // The second half: applies what read_project_settings() read (or, if it didn't fit the
+            // buffer, loads the file the old way). Resets the routing first if routing is loaded.
+            // Sets last_load_times.apply and .apply_allocs.
+            bool apply_project_settings(int project_number, size_t length) {
+                sl_scope_t load_scope = SL_SCOPE_PROJECT;
+                if (this->load_matrix_mappings) {
+                    midi_matrix_manager->reset_matrix();  // disconnect before applying routing from file
+                    load_scope = (sl_scope_t)(SL_SCOPE_PROJECT | SL_SCOPE_ROUTING);
+                }
+
+                const uint32_t started = micros();
+                const AllocCounts apply_allocs_before = alloc_counts_now();
+                bool loaded_ok = false;
+                if (this->last_load_times.buffered) {
+                    loaded_ok = sl_load_from_buffer_into(SL_ROOT, project_load_buffer, length, load_scope);
+                } else {
+                    // missing, too big for the buffer or read short: load it the old way
+                    char filename[MAX_FILEPATH] = "";
+                    snprintf(filename, MAX_FILEPATH, FILEPATH_PROJECT_SETTINGS_FORMAT, project_number);
+                    loaded_ok = sl_load_from_file(filename, load_scope);
+                }
+                this->last_load_times.apply = micros() - started;
+                this->last_load_times.apply_allocs = alloc_counts_since(apply_allocs_before);
+
+                if (!loaded_ok) {
+                    Serial_printf(F("Failed to load project settings for project %i (missing or unreadable).\n"), project_number);
+                }
+                return loaded_ok;
+            }
+        #endif
+
+        // ---- loading a project at the next phrase ----
+        // Queuing does everything that only reads (project.txt into RAM, which slots have files,
+        // and the clips, one per main-loop pass), while the current project keeps playing. Near the
+        // end of the phrase the clock interrupt raises a flag, and the main loop switches: applies
+        // the settings, swaps the clips in and launches row 1. If the transport isn't playing,
+        // queuing loads straight away.
+
+        int get_queued_project() {
+            return this->queued_project;
+        }
+        bool is_load_queued() {
+            return this->queued_project >= 0;
+        }
+
+        // Returns true if queued, false if it loaded straight away (transport stopped) or failed.
+        bool queue_project_load(int number) {
+            this->cancel_queued_load();
+            if (!playing) {
+                this->loadProjectNumber(number);
+                return false;
+            }
+            #ifdef ENABLE_SD
+                if (SL_ROOT == nullptr) {
+                    return false;
+                }
+                this->last_load_times = ProjectLoadTimes();
+                uint32_t started = micros();
+                make_project_folders(number);
+                this->last_load_times.folders = micros() - started;
+
+                this->read_project_settings(number, this->queued_length);
+
+                started = micros();
+                char folder[MAX_FILEPATH];
+                snprintf(folder, MAX_FILEPATH, FILEPATH_SCENE_FOLDER_FORMAT, number);
+                find_numbered_files(folder, "sequence", ".txt", this->queued_scene_slots, NUM_SCENE_SLOTS_PER_PROJECT);
+                #ifdef ENABLE_LOOPER
+                    snprintf(folder, MAX_FILEPATH, FILEPATH_LOOP_FOLDER_FORMAT, number);
+                    find_numbered_files(folder, "loop", ".txt", this->queued_loop_slots, NUM_LOOP_SLOTS_PER_PROJECT);
+                #endif
+                this->last_load_times.slots = micros() - started;
+            #endif
+
+            #ifdef ENABLE_SESSION
+                session_clips_stage_begin(number);
+            #endif
+
+            this->queued_switch_due = false;
+            this->queued_project = number;
+            Serial_printf(F("Project %i queued: it loads at the next phrase\n"), number);
+            return true;
+        }
+
+        void cancel_queued_load() {
+            if (this->queued_project < 0) {
+                return;
+            }
+            #ifdef ENABLE_SESSION
+                session_clips_stage_cancel();
+            #endif
+            Serial_printf(F("Queued load of project %i cancelled\n"), this->queued_project);
+            this->queued_project = -1;
+            this->queued_switch_due = false;
+        }
+
+        // From the clock interrupt, every tick that is PROJECT_SWITCH_TICKS_EARLY before a phrase
+        // starts. Only raises a flag: the switch happens in the main loop.
+        void on_phrase_ending_tick() {
+            if (
+                this->queued_project < 0
+                || this->queued_switch_due
+            ) {
+                return;
+            }
+            this->queued_switch_flagged_at = micros();
+            this->queued_switch_due = true;
+        }
+
+        // Main loop, every pass: prepares one more clip, or switches when it's time.
+        void loop_queued_load() {
+            if (this->viewer_refresh_project >= 0) {
+                // left until after the switch: the viewer reads the file again
+                #ifdef ENABLE_SD
+                    char filename[MAX_FILEPATH] = "";
+                    snprintf(filename, MAX_FILEPATH, FILEPATH_PROJECT_SETTINGS_FORMAT, this->viewer_refresh_project);
+                    update_project_filename(filename);
+                #endif
+                this->viewer_refresh_project = -1;
+            }
+
+            if (this->queued_project < 0) {
+                return;
+            }
+            if (
+                this->queued_switch_due
+                || !playing
+            ) {
+                this->switch_to_queued_project();
+                return;
+            }
+            #ifdef ENABLE_SESSION
+                if (session_clips_staging()) {
+                    session_clips_stage_step();
+                }
+            #endif
+        }
+
+    private:
+        volatile int queued_project = -1;   // -1: nothing queued (the clock interrupt reads it)
+        volatile bool queued_switch_due = false;
+        volatile uint32_t queued_switch_flagged_at = 0;
+        size_t queued_length = 0;
+        bool queued_scene_slots[NUM_SCENE_SLOTS_PER_PROJECT] = {};
+        #ifdef ENABLE_LOOPER
+            bool queued_loop_slots[NUM_LOOP_SLOTS_PER_PROJECT] = {};
+        #endif
+        int viewer_refresh_project = -1;
+
+        // The switch itself: only things that can't be done ahead. Reads nothing from the SD card.
+        void switch_to_queued_project() {
+            const int number = this->queued_project;
+            const bool on_phrase = this->queued_switch_due;
+            const uint32_t flagged_at = this->queued_switch_flagged_at;
+            const uint32_t switch_started = micros();
+            const AllocCounts allocs_before = alloc_counts_now();
+
+            this->queued_project = -1;
+            this->queued_switch_due = false;
+            this->current_project_number = number;
+
+            bool loaded_ok = true;
+            #ifdef ENABLE_SD
+                loaded_ok = this->apply_project_settings(number, this->queued_length);
+            #endif
+
+            uint32_t started = micros();
+            #ifdef ENABLE_SESSION
+                // in the same pass as the settings: loop() would clear clips whose lane changed behaviour
+                if (loaded_ok) {
+                    session_clips_stage_commit();
+                } else {
+                    session_clips_stage_cancel();
+                }
+            #endif
+            #ifdef SESSION_SCENE_CONTEXTS
+                // read now, not ahead: counted in the clips' time, so watch the margin
+                if (loaded_ok) {
+                    session_scenes_load(number);
+                }
+            #endif
+            this->last_load_times.clips = micros() - started;
+
+            started = micros();
+            memcpy(this->scene_slot_has_file, this->queued_scene_slots, sizeof(this->scene_slot_has_file));
+            #ifdef ENABLE_LOOPER
+                memcpy(this->loop_slot_has_file, this->queued_loop_slots, sizeof(this->loop_slot_has_file));
+            #endif
+            this->notify_behaviours_for_project_change(number);
+            this->last_load_times.behaviours = micros() - started;
+
+            const uint32_t switch_took = micros() - switch_started;
+            this->last_load_times.total_allocs = alloc_counts_since(allocs_before);
+            this->viewer_refresh_project = number;
+
+            this->print_load_times(number);
+            #ifdef ENABLE_SD
+                print_found_slots("Snapshot", this->scene_slot_has_file, NUM_SCENE_SLOTS_PER_PROJECT);
+            #endif
+            if (!on_phrase) {
+                Serial_printf(F("Project %i switched in %u us (transport stopped, so straight away)\n"), number, (unsigned)switch_took);
+                return;
+            }
+            // when the next phrase's first tick was due, from when the flag was raised
+            const int32_t margin = (int32_t)(micros_per_tick * PROJECT_SWITCH_TICKS_EARLY)
+                - (int32_t)(micros() - flagged_at);
+            if (margin >= 0) {
+                Serial_printf(
+                    F("Project %i switched at the phrase in %u us, %i us before the downbeat\n"),
+                    number,
+                    (unsigned)switch_took,
+                    (int)margin
+                );
+            } else {
+                Serial_printf(
+                    F("Project %i switched at the phrase in %u us: LATE, %i us after the downbeat\n"),
+                    number,
+                    (unsigned)switch_took,
+                    (int)-margin
+                );
+            }
+        }
+
+    public:
         // Puts a project's settings (and clips) into the live state. Doesn't switch projects:
         // loadProjectNumber() does that, and import_project_settings() uses this without switching.
         bool load_project_settings(int project_number, bool with_clips = true) {
@@ -705,37 +1036,12 @@ class Project : public SHDynamic<0, 8> {
             char filename[MAX_FILEPATH] = "";
             snprintf(filename, MAX_FILEPATH, FILEPATH_PROJECT_SETTINGS_FORMAT, project_number);
             Serial_printf(F("load_project_settings(%i) opening %s\n"), project_number, filename);
-            sl_scope_t load_scope = SL_SCOPE_PROJECT;
-            if (this->load_matrix_mappings) {
-                midi_matrix_manager->reset_matrix();  // disconnect before applying routing from file
-                load_scope = (sl_scope_t)(SL_SCOPE_PROJECT | SL_SCOPE_ROUTING);
-            }
 
-            uint32_t started = micros();
             size_t length = 0;
-            this->last_load_times.buffered = sl_read_file_into_buffer(
-                filename,
-                project_load_buffer,
-                PROJECT_LOAD_BUFFER_SIZE,
-                length
-            );
-            this->last_load_times.read = micros() - started;
+            this->read_project_settings(project_number, length);
+            const bool loaded_ok = this->apply_project_settings(project_number, length);
 
-            started = micros();
-            const AllocCounts apply_allocs_before = alloc_counts_now();
-            bool loaded_ok = false;
-            if (this->last_load_times.buffered) {
-                loaded_ok = sl_load_from_buffer_into(SL_ROOT, project_load_buffer, length, load_scope);
-            } else {
-                // missing, too big for the buffer or read short: load it the old way
-                loaded_ok = sl_load_from_file(filename, load_scope);
-            }
-            this->last_load_times.apply = micros() - started;
-            this->last_load_times.apply_allocs = alloc_counts_since(apply_allocs_before);
-
-            if (!loaded_ok) {
-                Serial_printf(F("Failed to load project settings from %s (missing or unreadable).\n"), filename);
-            }
+            uint32_t started = 0;
             #ifdef ENABLE_SESSION
                 if (
                     loaded_ok
@@ -749,6 +1055,12 @@ class Project : public SHDynamic<0, 8> {
                 }
             #else
                 (void)with_clips;
+            #endif
+            #ifdef SESSION_SCENE_CONTEXTS
+                // modulation is a setting: it comes with the settings, clips or not
+                if (loaded_ok) {
+                    session_scenes_load(project_number);
+                }
             #endif
 
             if (project_number == this->current_project_number) {

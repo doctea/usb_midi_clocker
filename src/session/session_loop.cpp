@@ -13,6 +13,7 @@
 #include "session/session_clips.h"
 #include "session/session_mutes.h"
 #include "session/session_flash.h"
+#include "session/session_scene_context.h"
 #include "behaviours/behaviour_base.h"
 
 #ifdef ENABLE_SCREEN
@@ -145,6 +146,10 @@ void session_loop() {
 	session_clips.loop();
 	// mute and solo: changes at the bar, and keeping the matrix's silenced connections up to date
 	session_mutes.loop();
+	#ifdef SESSION_SCENE_CONTEXTS
+		// scenes' modulation: applied when a scene starts, stored and cleared on request
+		session_scene_context_loop();
+	#endif
 
 	#ifdef ENABLE_SCREEN
 		static constexpr uint32_t select_message_key = 0x4c414e45u;	// "LANE"

@@ -43,9 +43,9 @@ We should definitely look into whether we can make the device knob popup display
 # Project Management / scenes
 
 - Reset all settings to baseline when changing project/scene etc?  So that users start with a clean slate and avoid unintended carryover of settings from previous projects or scenes.  (Possibly make this optional or configurable to suit different user workflows)
-  - **Agreed, not built (2026-12-18):** capture the project-scope settings at boot, before the first project loads, and apply them before every project load. SYSTEM settings are left out. "New empty song" and "saving only differences" both need this first.
+  - **Half built (2026-12-18):** the baseline is captured at boot, before the first project loads: every setting but the SYSTEM ones, as text in PSRAM (`capture_project_baseline()`, src/project.cpp). "New empty song" uses it. **Not yet:** applying it before every project load. That would add a few ms to the switch at the next phrase, so try it and time it. "Saving only differences" needs it too.
 - Queued project switching: make able to switch on phrases, so that the transition occurs seamlessly at the start of the next phrase rather than immediately, allowing for more precise timing and avoiding abrupt changes during playback.
-  - **Ready apart from clips (2026-12-18):** project loads now read project.txt into RAM first and make no allocations. At the switch, applying settings takes about 6ms and launching row 1 about 4ms, which fits in one tick. Waiting on the Session agent splitting clip loading into "build ahead" and "switch in". Then: "Load at next phrase" in the Load confirm; if the transport is stopped, it loads straight away.
+  - **Built, not yet tried (2026-12-18):** Load confirm has Now / At next phrase / Cancel; console `load proj N next` and `load proj cancel`. Queuing reads project.txt, the slots and the clips ahead; the switch happens on the phrase's last tick (`PROJECT_SWITCH_TICKS_EARLY`) and the log says how far before the downbeat it finished. If the transport is stopped, it loads straight away.
 - Consider adding a visual indicator for queued project switches, so that users can easily see which project will be activated next and plan their workflow accordingly.
 - Maybe do a blend/transition between the current project and the queued project, so that changes occur more smoothly rather than abruptly, enhancing the user experience during project switches.
 - UX for cherry-picking settings or parameters between projects/scenes, ensuring that users can easily transfer desired configurations without disrupting their workflow.
@@ -126,3 +126,8 @@ hold lane select - expand lane, so eg all the individual euclidian patterns get 
 
 add the flexiarp output options to the knob banks
 
+----
+
+## Skulpt
+
+Connect with USB instead; can we probe it for its values/get updates on the changed values?  So that we can more reliably not overwrite the existing panel settings?

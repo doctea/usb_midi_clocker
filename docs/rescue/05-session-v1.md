@@ -98,6 +98,11 @@ Activator and Solo, audible, via routing pauses, with LEDs.
 **Status:** C1 done and tried on the hardware: pads store, launch and stop clips, with lights in the lane's colour. Hold a pad = launch at the phrase; Clip Stop = home; Shift + Clip Stop = let go. Clips hold the variation too, and never change lock or freeze. 10 rows, one per song section, scrolling with the Scene Launch buttons. How it works: [session-clips.md](../session-clips.md).
 - **Done, in the 2026-12-12 jam build:** C2 clips saved with the project; C3 a playing pad pulses once the lane is tweaked; C4 Scene Launch launches that row's clips (Shift + Scene Launch: the section only); hold Clip Stop + pad deletes a clip. A project with no clips gets row 1 filled with every lane's starting state when it loads.
 - **Written after the jam, not yet built:** row 1's starting state shows as playing (so tweaks pulse it); Euclidean densities apply straight after a project load or clip launch (they waited for the next mutation); Turing steps capped at 64 (above that it wrote past its note array and crashed).
+- **2026-12-17/18, built and loading on the hardware, not yet tried in play:**
+  - **Clips are the source of truth.** Loading a project launches row 1, and lanes with no clip there keep the project's settings. See [08-projects-scenes-clips.md](08-projects-scenes-clips.md).
+  - **Saving asks about unstored tweaks** (the pulsing pads): store them into their pads, save without them, or cancel. Console: `clips unstored`, `clips keep`.
+  - **Faster, with no heap:** clips use a fixed 384KB pool. A project load went from about 180ms to 33ms; launching row 1 takes about 4ms.
+  - **Prepare, then switch:** a project's clips can be prepared while the current ones play, then switched in quickly. This is ready for "load at the next phrase", which isn't built yet.
 
 ### 6. Scenes
 Scene Launch queues a song section, with correct RGB LEDs.
@@ -115,6 +120,7 @@ The device knobs follow the selected lane. Start with **one page for EucDrums** 
   2. **Done, tried on the hardware: Turing.** Kept simple, at your request: two pages of patterns (probability, steps, duration, mutation lock amount), then two pages of outputs (low, high, drop/wrap mode, octave). Freezing also holds its modulated steps and duration, like the Euclidean lanes. A free page is left for a "combined" output later: one routing source carrying all 4 patterns' notes, with its own note limits.
   3. **Done, tried on the hardware: Neutron.** One page: Low · High · Mode / Drone · MGun. The three note-limit knobs are now one shared group, used by Turing's outputs too, so they work the same everywhere (your request).
   4. **Done, used in the 2026-12-12 jam: Skulpt and Progression.** Skulpt: three pages (Tone, FX, Voice with the note-limit knobs). Progression: one page "Harmony" (key walk, root, mode, chord rate; three octaves). Progression clips hold the key, so a clip there is a key change (your call, 2026-12-12: try key-by-clip rather than key-by-scene).
+  5. **Written 2026-12-18, not yet built: FlexiArp outputs.** After "Groups", one page per channel: pattern N on the top row, output N on the bottom row (base degree, next mode, change every, octave).
 
 ---
 

@@ -36,7 +36,11 @@
                 "Project number",
                 [=]() -> const char* { 
                     static char buf[36];
-                    snprintf(buf, sizeof(buf), "Current: %d", project->getProjectNumber());
+                    if (project->is_load_queued()) {
+                        snprintf(buf, sizeof(buf), "Current: %d, next: %d", project->getProjectNumber(), project->get_queued_project());
+                    } else {
+                        snprintf(buf, sizeof(buf), "Current: %d", project->getProjectNumber());
+                    }
                     return buf;
                 },
                 false
@@ -49,6 +53,7 @@
         // the loaded project and the system settings, in one go; or the same as a new song
         menu->add(make_save_everything_menu_item());
         menu->add(make_save_new_song_menu_item());
+        menu->add(make_new_empty_song_menu_item());
 
         // ----
 

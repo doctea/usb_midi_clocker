@@ -55,7 +55,10 @@ static constexpr sl_scope_t clip_scope = SL_SCOPE_CLIP;
 #endif
 // every clip and home, a project's worth more being prepared for a switch, and a few
 // short-lived pieces (a clip file being read, a clip being applied)
-static constexpr uint16_t clip_set_count = SessionClips::lane_count * (SessionClips::row_count * 2 + 1);
+// ...and the scenes' modulation (session_scene_context.cpp): the project's, each scene's, and three
+// to work in
+static constexpr uint16_t scene_set_count = 1 + SessionClips::row_count + 3;	// a row per scene
+static constexpr uint16_t clip_set_count = SessionClips::lane_count * (SessionClips::row_count * 2 + 1) + scene_set_count;
 static constexpr uint16_t clip_piece_count = clip_set_count + 8;
 
 #if defined(ARDUINO_TEENSY41)
@@ -130,6 +133,81 @@ static void release_clip_set(SL_SnapshotSet* set) {
 	}
 	set->~SL_SnapshotSet();
 	clip_set_used[index] = false;
+}
+
+SL_SnapshotSet* session_snapshot_make() {
+	return make_clip_set();
+}
+
+void session_snapshot_release(SL_SnapshotSet* set) {
+	release_clip_set(set);
+}
+
+bool session_read_lines(const char* path, SessionLinesFunction on_lines, void* context, uint32_t* reading_us) {
+	#ifdef ENABLE_SD
+		const uint32_t reading_started = micros();
+		FsFile file = SD.sdfs.open(path, O_RDONLY);
+		if (!file)
+			return false;
+		const size_t size = static_cast<size_t>(file.fileSize());
+		char* text = static_cast<char*>(clip_alloc(size + 1));
+		if (text == nullptr) {
+			file.close();
+			return false;
+		}
+		const int got = file.read(text, size);
+		file.close();
+		if (got < 0) {
+			clip_free(text);
+			return false;
+		}
+		const size_t read = static_cast<size_t>(got);
+		text[read] = '\0';
+
+		size_t line_count = 1;
+		for (size_t index = 0; index < read; ++index) {
+			if (text[index] == '\n')
+				++line_count;
+		}
+		const char** lines = static_cast<const char**>(clip_alloc(line_count * sizeof(const char*)));
+		if (lines == nullptr) {
+			clip_free(text);
+			return false;
+		}
+		size_t found = 0;
+		char* line = text;
+		for (size_t index = 0; index <= read; ++index) {
+			if (
+				text[index] != '\n'
+				&& text[index] != '\0'
+			)
+				continue;
+			const bool end = text[index] == '\0';
+			text[index] = '\0';
+			if (
+				index > 0
+				&& text[index - 1] == '\r'
+			)
+				text[index - 1] = '\0';
+			lines[found++] = line;
+			line = text + index + 1;
+			if (end)
+				break;
+		}
+		if (reading_us != nullptr)
+			*reading_us += micros() - reading_started;
+
+		const bool ok = on_lines(lines, found, context);
+		clip_free(lines);
+		clip_free(text);
+		return ok;
+	#else
+		(void)path;
+		(void)on_lines;
+		(void)context;
+		(void)reading_us;
+		return false;
+	#endif
 }
 
 size_t session_clip_pool_used() {
@@ -853,69 +931,24 @@ void SessionClips::print_load_times() {
 // Reads a clip file, splits it into lines in place, and builds the clip from them into the staged
 // clips, without touching anything live. The behaviour comes from the file's header line, as the
 // lane's behaviour may only change at the switch.
+struct StageClipContext {
+	SessionClips* clips;
+	uint8_t lane;
+	int8_t row;
+	const char* path;
+};
+
 bool SessionClips::stage_clip(uint8_t lane, int8_t row, const char* path) {
-	#ifdef ENABLE_SD
-		const uint32_t reading_started = micros();
-		FsFile file = SD.sdfs.open(path, O_RDONLY);
-		if (!file)
-			return false;
-		const size_t size = static_cast<size_t>(file.fileSize());
-		char* text = static_cast<char*>(clip_alloc(size + 1));
-		if (text == nullptr) {
-			file.close();
-			return false;
-		}
-		const int got = file.read(text, size);
-		file.close();
-		if (got < 0) {
-			clip_free(text);
-			return false;
-		}
-		const size_t read = static_cast<size_t>(got);
-		text[read] = '\0';
-
-		size_t line_count = 1;
-		for (size_t index = 0; index < read; ++index) {
-			if (text[index] == '\n')
-				++line_count;
-		}
-		const char** lines = static_cast<const char**>(clip_alloc(line_count * sizeof(const char*)));
-		if (lines == nullptr) {
-			clip_free(text);
-			return false;
-		}
-		size_t found = 0;
-		char* line = text;
-		for (size_t index = 0; index <= read; ++index) {
-			if (
-				text[index] != '\n'
-				&& text[index] != '\0'
-			)
-				continue;
-			const bool end = text[index] == '\0';
-			text[index] = '\0';
-			if (
-				index > 0
-				&& text[index - 1] == '\r'
-			)
-				text[index - 1] = '\0';
-			lines[found++] = line;
-			line = text + index + 1;
-			if (end)
-				break;
-		}
-		load_times.reading += micros() - reading_started;
-
-		bool ok = stage_lines(lane, row, path, lines, found);
-		clip_free(lines);
-		clip_free(text);
-		return ok;
-	#else
-		(void)lane;
-		(void)row;
-		(void)path;
-		return false;
-	#endif
+	StageClipContext context = {this, lane, row, path};
+	return session_read_lines(
+		path,
+		[](const char** lines, size_t line_count, void* pointer) -> bool {
+			StageClipContext* context = static_cast<StageClipContext*>(pointer);
+			return context->clips->stage_lines(context->lane, context->row, context->path, lines, line_count);
+		},
+		&context,
+		&load_times.reading
+	);
 }
 
 bool SessionClips::stage_lines(uint8_t lane, int8_t row, const char* path, const char** lines, size_t line_count) {

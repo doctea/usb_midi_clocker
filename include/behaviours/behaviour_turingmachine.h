@@ -35,6 +35,8 @@ class VirtualBehaviour_TuringMachine : virtual public DeviceBehaviourUltimateBas
 public:
 	// for storing the next 3 source_ids (first is regular source_id variable in DeviceBehaviourUltimateBase) for the 4 TuringMachine patterns
 	source_id_t source_ids[NUM_TURINGMACHINE_PATTERNS-1] = { -1, -1, -1 };
+	// "TuringMachine All": every channel's notes as well, to route them all with one connection
+	source_id_t all_source_id = -1;
 
 	VirtualBehaviour_TuringMachine() : DeviceBehaviourUltimateBase () {
 		this->output_processor = new MIDIOutputProcessor(this);
@@ -149,6 +151,8 @@ public:
 		} else {
 			midi_matrix_manager->processNoteOn(this->source_id, note, velocity);
 		}
+		if (this->all_source_id >= 0)
+			midi_matrix_manager->processNoteOn(this->all_source_id, note, velocity);
 	}
 
 	// virtual void sendNoteOff(uint8_t note, uint8_t velocity, uint8_t channel) override {
@@ -161,6 +165,8 @@ public:
 		} else {
 			midi_matrix_manager->processNoteOff(this->source_id, note, velocity);
 		}
+		if (this->all_source_id >= 0)
+			midi_matrix_manager->processNoteOff(this->all_source_id, note, velocity);
 	}
 
 	bool already_initialised = false;

@@ -316,7 +316,7 @@ public:
 	}
 
 	#ifdef ENABLE_PARAMETERS
-	private:
+	protected:	// FlexiArp reuses the Groups page
 		ScaledParameterKnob* lane_density_knobs[density_knob_count] = {};
 		ParameterKnob* lane_master_density_knob = nullptr;
 		ParameterKnob* lane_mutation_knob = nullptr;

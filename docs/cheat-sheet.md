@@ -1,0 +1,107 @@
+# Nexus6 Session cheat-sheet
+
+One page for playing. The details are in [session-clips.md](session-clips.md), [session-scenes.md](session-scenes.md), [session-knobs.md](session-knobs.md) and [session-mute.md](session-mute.md).
+
+## The big picture
+
+- **8 lanes** = the APC40's 8 columns. Each lane has one behaviour on it (EucDrums, FlexiArp, Turing, Progression, Neutron, Skulpt…).
+- **Clips** (pads) remember a lane's sound and variation.
+- **Scenes** (Scene Launch) are song sections plus that row of clips.
+- **The project** holds everything else, and is where you fall back to.
+- **Loading a project launches row 1.** So row 1 is "the start of the song".
+
+## Lanes
+
+| Do | Gets you |
+|---|---|
+| Track Select 1–8 | select that lane (the device knobs follow it) |
+| Activator | mute / unmute, at once |
+| Solo (tap) | solo just this lane |
+| Hold Solo + other Solos | add / remove lanes from the solo |
+| Shift + Activator / Solo | the same, at the next bar |
+| Record Arm | **lock**: keeps this variation (solid light) |
+| Hold Record Arm, or Shift + Record Arm | **freeze**: nothing changes at all (flashing light) |
+
+Lock and freeze are saved with the project.
+
+## Device knobs
+
+| Do | Gets you |
+|---|---|
+| Device bank buttons 1–8 | page 1–8 of the selected lane |
+| Press the lit bank again | flash the page's labels again |
+| Session | open the menu page for these knobs |
+| Shift + Session | go back to where you were |
+
+Pages, by lane:
+- **EucDrums:** 1 Groups (densities, master, mutation, shuffle), then two patterns per page.
+- **FlexiArp:** 1 Groups, then 2–5 one channel each: pattern on top (steps, pulses, rotation, duration), its output below (degree, next mode, change every, octave).
+- **Turing:** 1–4 one channel each: pattern on top, output below (low, high, limit mode, octave).
+- **Progression:** 1 Harmony (walk, root, mode, rate; three octaves).
+- **Neutron, Skulpt:** their own pages.
+
+## Clips (pads)
+
+| Do | Gets you |
+|---|---|
+| Empty pad | **store** the lane as it is now (no change in sound) |
+| Stored pad | launch it at the next bar |
+| Hold a stored pad | launch it at the next phrase |
+| Tap a blinking pad | cancel that launch |
+| Shift + pad | store now, replacing what's there (**keeps your tweaks**) |
+| Clip Stop | at the next bar, go **home** (how the lane was before you launched) |
+| Shift + Clip Stop | **let go**: keep the sound, stop following clips |
+| **Hold Clip Stop + pad** | **delete** that clip |
+
+Pad lights, in the lane's colour:
+- off = empty;
+- dim = stored;
+- blinking = launching soon;
+- bright = playing;
+- **pulsing = playing, but tweaked since.** Shift + pad keeps the tweaks.
+
+## Scenes (Scene Launch)
+
+| Do | Gets you |
+|---|---|
+| Scene Launch | at the end of the phrase: that section, and that row's clips |
+| Hold Scene Launch | the same, at the end of the 2-phrase cycle |
+| Tap it again while blinking | cancel |
+| Hold Stop All Clips + Scene Launch | section only, clips carry on |
+| Bank Select ▲ / ▼ | scroll the 5 buttons through the 10 sections |
+
+### Scene modulation (new, not tried on the hardware yet)
+
+| Do | Gets you |
+|---|---|
+| Shift + Scene Launch | **store**: the scene keeps how modulation differs from the project now |
+| Hold Clip Stop + Scene Launch | **clear**: the scene forgets its modulation. The sound doesn't change |
+| A scene starts | modulation goes back to the project's, then the scene's goes on top |
+| …with **Record** lit | what's playing is kept; only the scene's goes on top |
+
+- **The playing scene's button pulses** when modulation differs from what's stored. Shift + Scene Launch keeps it.
+- **Unstored modulation is lost when the next scene starts**, unless Record is lit.
+- **Saving makes unstored tweaks part of the project**, except settings the playing scene changes.
+- Clips don't hold modulation; scenes and the project do.
+
+## Projects (menu: Project)
+
+- **Save everything:** saves the project, its clips, its modulation (the project's and each scene's) and the system settings. If any pads are pulsing, it asks first:
+  - **store the tweaks** into their pads, then save;
+  - **save without them** (they'll be lost on reload);
+  - cancel.
+- **Save as new song:** the same, to a new project number, and switches to it.
+- **Load**, then **Now** or **At next phrase**. At next phrase, the switch lands on the next phrase while you keep playing. With the clock stopped, it loads at once.
+- **Import:** another project's settings (and clips) into this one, without switching.
+
+To make sure everything is kept: **Save everything**, and choose "store" if it asks about tweaks.
+
+## Console, if something looks wrong
+
+- `clips`: the clip grid and memory;
+- `clips unstored`: which lanes have tweaks not stored in a pad;
+- `scene`: sections, playing and queued;
+- `scene info` / `scene info 3`: how much modulation each scene changes, or what scene 3 changes;
+- `scene store 3` / `scene clear 3`: the same as the buttons;
+- `lanes`: what's on each lane;
+- `save all`: save everything (add `store` to keep tweaks).

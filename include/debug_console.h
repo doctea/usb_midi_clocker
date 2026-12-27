@@ -426,6 +426,9 @@ bool execute_command(const char *command_line) {
     } else if (strcmp(command, "name") == 0) {
         execute_name_console_command(arg1, arg2);
         return true;
+    } else if (strcmp(command, "newsong") == 0) {
+        execute_new_song_console_command();
+        return true;
     } else if (strcmp(command, "import") == 0) {
         execute_import_console_command(arg1, arg2);
         return true;
@@ -569,13 +572,26 @@ bool execute_command(const char *command_line) {
             return true;
         }
         if (strcmp(arg1, "proj") == 0) {
-            if (arg2[0] == '\0') {
-                Serial_println("Usage: load proj <number>");
+            if (
+                arg2[0] == '\0'
+                || (strcmp(arg2, "cancel") != 0 && !isdigit((unsigned char)arg2[0]))
+            ) {
+                Serial_println("Usage: load proj <number> [next] | load proj cancel");
+                return true;
+            }
+            if (strcmp(arg2, "cancel") == 0) {
+                if (!project->is_load_queued()) {
+                    Serial_println("No project load is queued");
+                    return true;
+                }
+                project->cancel_queued_load();
                 return true;
             }
             int project_number = atoi(arg2);
-            if (project_number < 0) {
-                Serial_printf("Invalid project number: %i\n", project_number);
+            if (strstr(arg2, "next") != nullptr) {
+                // at the next phrase, the same as the menu's "At next phrase"
+                if (!project->queue_project_load(project_number))
+                    Serial_printf("Not playing, so project %i loaded straight away\n", project_number);
                 return true;
             }
             // a full switch, the same as the menu's Load: settings, clips, slots and behaviours
@@ -867,6 +883,7 @@ bool execute_command(const char *command_line) {
         Serial_println("    show <snapshot|proj|system|loop> [number] - Show a snapshot, project, system settings, or loop file");
         Serial_println("    save <snapshot|proj> [number] - Save snapshot or project settings to a slot");
         Serial_println("    load <snapshot|proj> <number> - Load a snapshot, or switch to a project (same as the menu's Load)");
+        Serial_println("    load proj <number> next - Switch to a project at the next phrase (now if not playing); load proj cancel");
         Serial_println("    loadline - Load a line of text as if it were from a snapshot file (for testing parsing)");
         Serial_println("  == Playlist and Song section commmands ==");
         Serial_println("    listplaylists - List all playlist entries with their section, repeats, and max bars");

@@ -16,3 +16,6 @@ MenuItem *make_save_everything_menu_item();
 
 // to the lowest unused number, as a new song with a new name
 MenuItem *make_save_new_song_menu_item();
+
+// a new song at the lowest unused number, from the startup settings, with no clips
+MenuItem *make_new_empty_song_menu_item();

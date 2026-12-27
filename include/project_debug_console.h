@@ -12,6 +12,8 @@ inline void print_project_console_help() {
 	Serial_println("    save all [store|anyway] - Save the loaded project (with its clips) and the system settings");
 	Serial_println("    save new [store|anyway] - Save everything as a new song, to the lowest unused number, and switch to it");
 	Serial_println("      (if lanes have tweaks not stored in their pads: store = store them first, anyway = save without)");
+	Serial_println("    newsong - Start a new empty song: lowest unused number, startup settings, no clips, saved with a new name");
+	Serial_println("      (the loaded project isn't saved first)");
 	Serial_println("    import proj <number> [clips] - Copy another project's settings into this one, without switching to it;");
 	Serial_println("      add `clips` to replace the clips too. Nothing is saved until you save");
 }
@@ -128,6 +130,16 @@ inline void execute_name_console_command(const char *first_word, const char *res
 		}
 	}
 	Serial_printf("Project %i name: '%s'\n", number, project_index.name_of(number));
+}
+
+// newsong: the same as the menu's "New empty song"
+inline void execute_new_song_console_command() {
+	const int number = project->start_new_project();
+	if (number < 0) {
+		Serial_println("Couldn't start a new song");
+		return;
+	}
+	Serial_printf("Now on new song %i (%s)\n", number, project_index.name_of(number));
 }
 
 // projects: rescan, then list every saved project

@@ -424,6 +424,7 @@ void setup_midi_mapper_matrix_manager() {
         behaviour_turingmachine->source_ids[0] = midi_matrix_manager->register_source("TuringMachine Ch2", 2, behaviour_turingmachine, "ch2");
         behaviour_turingmachine->source_ids[1] = midi_matrix_manager->register_source("TuringMachine Ch3", 3, behaviour_turingmachine, "ch3");
         behaviour_turingmachine->source_ids[2] = midi_matrix_manager->register_source("TuringMachine Ch4", 4, behaviour_turingmachine, "ch4");
+        behaviour_turingmachine->all_source_id = midi_matrix_manager->register_source("TuringMachine All", 0, behaviour_turingmachine, "All");
     #endif
 
     #ifdef ENABLE_FLEXIARP
@@ -431,6 +432,7 @@ void setup_midi_mapper_matrix_manager() {
         behaviour_flexiarp->source_ids[0] = midi_matrix_manager->register_source("FlexiArp Ch2", 2, behaviour_flexiarp, "ch2");
         behaviour_flexiarp->source_ids[1] = midi_matrix_manager->register_source("FlexiArp Ch3", 3, behaviour_flexiarp, "ch3");
         behaviour_flexiarp->source_ids[2] = midi_matrix_manager->register_source("FlexiArp Ch4", 4, behaviour_flexiarp, "ch4");
+        behaviour_flexiarp->all_source_id = midi_matrix_manager->register_source("FlexiArp All", 0, behaviour_flexiarp, "All");
     #endif
 
     behaviour_sequencer_gates->source_id = midi_matrix_manager->register_source("Gate Sequencer", GM_CHANNEL_DRUMS, behaviour_sequencer_gates);
