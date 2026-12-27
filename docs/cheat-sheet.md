@@ -40,6 +40,8 @@ Pages, by lane:
 - **Progression:** 1 Harmony (walk, root, mode, rate; three octaves).
 - **Neutron, Skulpt:** their own pages.
 
+Patterns have numbers (Acid 1–4), outputs have letters (Acid Out A–D). Pattern 1 plays Out A unless you change its output. "Acid All", "Flexi All" and "TM All" in the MIDI matrix carry all four outputs at once.
+
 ## Clips (pads)
 
 | Do | Gets you |

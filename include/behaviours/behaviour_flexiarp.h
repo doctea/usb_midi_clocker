@@ -43,7 +43,7 @@ class VirtualBehaviour_FlexiArp : public VirtualBehaviour_EuclidianBase {
   public:
     // for storing the next 3 source_ids (first is regular source_id variable in DeviceBehaviourUltimateBase) for the 4 FlexiArp patterns
     source_id_t source_ids[NUM_FLEXIARP_PATTERNS-1] = { -1, -1, -1 };
-    // "FlexiArp All": every channel's notes as well, to route them all with one connection
+    // "Flexi All": every channel's notes as well, to route them all with one connection
     source_id_t all_source_id = -1;
 
     VirtualBehaviour_FlexiArp() : DeviceBehaviourUltimateBase () {
@@ -52,8 +52,9 @@ class VirtualBehaviour_FlexiArp : public VirtualBehaviour_EuclidianBase {
         // one FlexiArpOutput per source, each an independent arpeggiator; the patterns trigger them
         for (int i = 0 ; i < NUM_FLEXIARP_PATTERNS ; i++) {
             char label[32];
-            snprintf(label, 32, "FlexiArp Ch%i", i+1);
+            snprintf(label, 32, "Flexi Out %c", 'A' + i);
             FlexiArpOutput* output = new FlexiArpOutput(label, this, i+1);
+            output->set_path_segment_fmt("FlexiArp Ch%i", i+1);    // its original name, still used in saved projects
             this->arp_outputs[i] = output;
             this->output_processor->addNode(output);
         }
@@ -249,11 +250,12 @@ class VirtualBehaviour_FlexiArp : public VirtualBehaviour_EuclidianBase {
             place_arp_knob(row[3], knobs.octave, knobs.octave, "Oct");
         }
 
-        // "Pat2 / Ch2"; "Pat2>Ch3 / Ch2" when pattern 2 is routed to another output
+        // "Pat2 / Out B"; "Pat2>Out C / Out B" when pattern 2 is routed to another output
         const char* arp_page_name(uint8_t channel) {
             char* name = this->arp_page_names[channel];
             const size_t size = sizeof(this->arp_page_names[channel]);
             const unsigned number = channel + 1;
+            const char letter = 'A' + channel;
             const char* routed_to = nullptr;
             EuclidianPattern* pattern = this->get_pattern(channel);
             if (pattern != nullptr)
@@ -264,16 +266,16 @@ class VirtualBehaviour_FlexiArp : public VirtualBehaviour_EuclidianBase {
                 || output == nullptr
                 || strcmp(routed_to, output->label) == 0
             ) {
-                snprintf(name, size, "Pat%u / Ch%u", number, number);
+                snprintf(name, size, "Pat%u / Out %c", number, letter);
                 return name;
             }
-            snprintf(name, size, "Pat%u>%s / Ch%u", number, short_output_name(routed_to), number);
+            snprintf(name, size, "Pat%u>%s / Out %c", number, short_output_name(routed_to), letter);
             return name;
         }
 
-        // "FlexiArp Ch3" -> "Ch3"
+        // "Flexi Out C" -> "Out C"
         static const char* short_output_name(const char* label) {
-            static const char prefix[] = "FlexiArp ";
+            static const char prefix[] = "Flexi ";
             if (strncmp(label, prefix, sizeof(prefix) - 1) == 0)
                 return label + sizeof(prefix) - 1;
             return label;

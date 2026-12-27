@@ -27,12 +27,12 @@ controls" are described in [direct-controls.md](direct-controls.md).
   are one per pattern.
 
 **FlexiArp** (`include/behaviours/behaviour_flexiarp.h`): after "Groups", one
-page per channel, "Pat1 / Ch1" to "Pat4 / Ch4":
+page per channel, "Pat1 / Out A" to "Pat4 / Out D":
 - top row: pattern N's steps, pulses, rotation, duration;
 - bottom row: output N's base degree, next mode (Never, Bounce up…),
   change every (0 = never), octave.
 - The bottom row is always output N. If pattern N is routed to another
-  output, the page name says so, e.g. "Pat2>Ch3 / Ch2".
+  output, the page name says so, e.g. "Pat2>Out C / Out B".
 - The whole page flashes in the pattern's colour.
 - Pages 6–8 are free.
 

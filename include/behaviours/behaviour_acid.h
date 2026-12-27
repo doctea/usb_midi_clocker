@@ -35,6 +35,8 @@ class VirtualBehaviour_Acid : virtual public DeviceBehaviourUltimateBase {
 public:
 	// the first pattern uses source_id from DeviceBehaviourUltimateBase; these are for the rest
 	source_id_t source_ids[NUM_ACID_PATTERNS - 1] = { -1, -1, -1 };
+	// "Acid All": every output's notes as well, to route them all with one connection
+	source_id_t all_source_id = -1;
 
 	VirtualBehaviour_Acid() : DeviceBehaviourUltimateBase() {
 		this->output_processor = new MIDIOutputProcessor(this);
@@ -42,8 +44,9 @@ public:
 
 		for (int i = 0; i < NUM_ACID_PATTERNS; ++i) {
 			char label[32];
-			snprintf(label, sizeof(label), "Acid_%i", i + 1);
+			snprintf(label, sizeof(label), "Acid Out %c", 'A' + i);
 			MIDINoteOutput* output = new MIDINoteOutput(label, this, i + 1);
+			output->set_path_segment_fmt("Acid_%i", i + 1);		// its original name, still used in saved projects
 			output->set_octave(0);		// patterns hold real MIDI notes
 			this->output_processor->addNode(output);
 
@@ -114,10 +117,14 @@ public:
 
 	virtual void actualSendNoteOn(uint8_t note, uint8_t velocity, uint8_t channel) override {
 		midi_matrix_manager->processNoteOn(this->get_source_id_for_channel(channel), note, velocity);
+		if (this->all_source_id >= 0)
+			midi_matrix_manager->processNoteOn(this->all_source_id, note, velocity);
 	}
 
 	virtual void actualSendNoteOff(uint8_t note, uint8_t velocity, uint8_t channel) override {
 		midi_matrix_manager->processNoteOff(this->get_source_id_for_channel(channel), note, velocity);
+		if (this->all_source_id >= 0)
+			midi_matrix_manager->processNoteOff(this->all_source_id, note, velocity);
 	}
 
 	bool already_initialised = false;

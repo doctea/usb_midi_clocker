@@ -425,26 +425,27 @@ void setup_midi_mapper_matrix_manager() {
     #endif
 
     #ifdef ENABLE_TURINGMACHINE
-        behaviour_turingmachine->source_id     = midi_matrix_manager->register_source("TuringMachine Ch1", 1, behaviour_turingmachine, "ch1");
-        behaviour_turingmachine->source_ids[0] = midi_matrix_manager->register_source("TuringMachine Ch2", 2, behaviour_turingmachine, "ch2");
-        behaviour_turingmachine->source_ids[1] = midi_matrix_manager->register_source("TuringMachine Ch3", 3, behaviour_turingmachine, "ch3");
-        behaviour_turingmachine->source_ids[2] = midi_matrix_manager->register_source("TuringMachine Ch4", 4, behaviour_turingmachine, "ch4");
-        behaviour_turingmachine->all_source_id = midi_matrix_manager->register_source("TuringMachine All", 0, behaviour_turingmachine, "All");
+        behaviour_turingmachine->source_id     = midi_matrix_manager->register_source("TM Out A", 1, behaviour_turingmachine, "Out A", "TuringMachine Ch1");
+        behaviour_turingmachine->source_ids[0] = midi_matrix_manager->register_source("TM Out B", 2, behaviour_turingmachine, "Out B", "TuringMachine Ch2");
+        behaviour_turingmachine->source_ids[1] = midi_matrix_manager->register_source("TM Out C", 3, behaviour_turingmachine, "Out C", "TuringMachine Ch3");
+        behaviour_turingmachine->source_ids[2] = midi_matrix_manager->register_source("TM Out D", 4, behaviour_turingmachine, "Out D", "TuringMachine Ch4");
+        behaviour_turingmachine->all_source_id = midi_matrix_manager->register_source("TM All", 0, behaviour_turingmachine, "All", "TuringMachine All");
     #endif
 
     #ifdef ENABLE_ACID
-        behaviour_acid->source_id     = midi_matrix_manager->register_source("Acid Ch1", 1, behaviour_acid, "ch1");
-        behaviour_acid->source_ids[0] = midi_matrix_manager->register_source("Acid Ch2", 2, behaviour_acid, "ch2");
-        behaviour_acid->source_ids[1] = midi_matrix_manager->register_source("Acid Ch3", 3, behaviour_acid, "ch3");
-        behaviour_acid->source_ids[2] = midi_matrix_manager->register_source("Acid Ch4", 4, behaviour_acid, "ch4");
+        behaviour_acid->source_id     = midi_matrix_manager->register_source("Acid Out A", 1, behaviour_acid, "Out A", "Acid Ch1");
+        behaviour_acid->source_ids[0] = midi_matrix_manager->register_source("Acid Out B", 2, behaviour_acid, "Out B", "Acid Ch2");
+        behaviour_acid->source_ids[1] = midi_matrix_manager->register_source("Acid Out C", 3, behaviour_acid, "Out C", "Acid Ch3");
+        behaviour_acid->source_ids[2] = midi_matrix_manager->register_source("Acid Out D", 4, behaviour_acid, "Out D", "Acid Ch4");
+        behaviour_acid->all_source_id = midi_matrix_manager->register_source("Acid All", 0, behaviour_acid, "All");
     #endif
 
     #ifdef ENABLE_FLEXIARP
-        behaviour_flexiarp->source_id   = midi_matrix_manager->register_source("FlexiArp Ch1", 1, behaviour_flexiarp, "ch1");
-        behaviour_flexiarp->source_ids[0] = midi_matrix_manager->register_source("FlexiArp Ch2", 2, behaviour_flexiarp, "ch2");
-        behaviour_flexiarp->source_ids[1] = midi_matrix_manager->register_source("FlexiArp Ch3", 3, behaviour_flexiarp, "ch3");
-        behaviour_flexiarp->source_ids[2] = midi_matrix_manager->register_source("FlexiArp Ch4", 4, behaviour_flexiarp, "ch4");
-        behaviour_flexiarp->all_source_id = midi_matrix_manager->register_source("FlexiArp All", 0, behaviour_flexiarp, "All");
+        behaviour_flexiarp->source_id   = midi_matrix_manager->register_source("Flexi Out A", 1, behaviour_flexiarp, "Out A", "FlexiArp Ch1");
+        behaviour_flexiarp->source_ids[0] = midi_matrix_manager->register_source("Flexi Out B", 2, behaviour_flexiarp, "Out B", "FlexiArp Ch2");
+        behaviour_flexiarp->source_ids[1] = midi_matrix_manager->register_source("Flexi Out C", 3, behaviour_flexiarp, "Out C", "FlexiArp Ch3");
+        behaviour_flexiarp->source_ids[2] = midi_matrix_manager->register_source("Flexi Out D", 4, behaviour_flexiarp, "Out D", "FlexiArp Ch4");
+        behaviour_flexiarp->all_source_id = midi_matrix_manager->register_source("Flexi All", 0, behaviour_flexiarp, "All", "FlexiArp All");
     #endif
 
     behaviour_sequencer_gates->source_id = midi_matrix_manager->register_source("Gate Sequencer", GM_CHANNEL_DRUMS, behaviour_sequencer_gates);
