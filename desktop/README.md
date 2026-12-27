@@ -5,6 +5,13 @@ It's for quick testing of menus, the sequencer, save/load and so on.
 
 ## Build and run
 
+The stand-ins for the Teensy core are the [kipple-replicant](https://github.com/doctea/kipple-replicant)
+library, a git submodule in `desktop/kipple-replicant`. After cloning or pulling, fetch it with:
+
+```
+git submodule update --init
+```
+
 You need MinGW gcc from MSYS2 (`pacman -S mingw-w64-ucrt-x86_64-gcc`).
 The build finds it in `C:\msys64\ucrt64\bin` (or set `MINGW_BIN`), so it needn't be on PATH.
 The exe has the MinGW runtime linked in, so it runs on its own:
@@ -85,8 +92,8 @@ Not there yet:
 
 ## How it works
 
-- `desktop/shim/` comes first on the include path. It stands in for the Teensy core and hardware libraries: `Arduino.h`, `SD.h`, `Wire.h` and so on.
+- `desktop/kipple-replicant/include/` comes first on the include path. It stands in for the Teensy core and hardware libraries: `Arduino.h`, `SD.h`, `Wire.h` and so on. Its `src/` has `Serial` over TCP, the SD-card-as-a-folder, `usbMIDI` on Windows MIDI ports, and the crash handler.
 - `ILI9341_t3n.h` is a stand-in for the screen driver. It draws into memory, so mymenu's real display code runs unchanged.
-- `stdint.h` makes `int32_t` and the other fixed-width types the same C++ types as on the Teensy's ARM compiler (for example `long` rather than `int`). The code has overloads that rely on that.
-- `desktop/src/` holds `main()`, `Serial` over TCP, the SD-card-as-a-folder, and `usbMIDI` on Windows MIDI ports (`desktop_midi_winmm.cpp`; the port picker page is `desktop_midi_menu.cpp`, added after the firmware's `setup()`).
+- `stdint.h` makes `int32_t` and the other fixed-width types the same C++ types as on the Teensy's ARM compiler (for example `long` rather than `int`); the build turns that on with `KIPPLE_REPLICANT_TEENSY_INTS`. The code has overloads that rely on that.
+- `desktop/src/` holds Penfield's own `main()` (it calls `uClock.run()` each loop, so the library's `main()` is off with `KIPPLE_REPLICANT_NO_MAIN`) and the MIDI port picker page (`desktop_midi_menu.cpp`, added after the firmware's `setup()`).
 - The build defines `DESKTOP_SIM`, `CORE_TEENSY` and `ARDUINO_TEENSY41`, so the code takes its Teensy paths. ARM-only code also checks `__arm__`, which is off here.

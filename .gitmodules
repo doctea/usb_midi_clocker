@@ -1,0 +1,3 @@
+[submodule "desktop/kipple-replicant"]
+	path = desktop/kipple-replicant
+	url = https://github.com/doctea/kipple-replicant

@@ -20,7 +20,7 @@
 
 static const uint16_t default_port = 7777;
 
-void desktop_install_crash_handler();	// desktop_crash.cpp
+void desktop_install_crash_handler();	// kipple-replicant
 void desktop_midi_add_menu_page();	// desktop_midi_menu.cpp
 
 int main(int argc, char **argv) {
