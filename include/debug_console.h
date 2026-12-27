@@ -9,6 +9,7 @@
 #include "project.h"
 #include "project_debug_console.h"
 #include "load_report.h"
+#include "legacy_names.h"
 #include "storage.h"
 #include "midi/midi_note_debug_console.h"
 #include "behaviours/behaviour_beatstep.h"
@@ -423,6 +424,9 @@ bool execute_command(const char *command_line) {
         return true;
     } else if (strcmp(command, "loadreport") == 0) {
         execute_load_report_console_command();
+        return true;
+    } else if (strcmp(command, "legacynames") == 0) {
+        execute_legacy_names_console_command();
         return true;
     } else if (strcmp(command, "name") == 0) {
         execute_name_console_command(arg1, arg2);
@@ -879,6 +883,7 @@ bool execute_command(const char *command_line) {
         Serial_println("    showtree [scopemask] - Show the current settings tree (optional scopemask, outputs to depth 8)");
         print_project_console_help();
         print_load_report_console_help();
+        print_legacy_names_console_help();
         Serial_println("    list <project_number> - List files on the SD card for the given project");
         Serial_println("    set project/snapshot <number> - Set the current project or snapshot number (scene remains an alias)");
         Serial_println("    show <snapshot|proj|system|loop> [number] - Show a snapshot, project, system settings, or loop file");

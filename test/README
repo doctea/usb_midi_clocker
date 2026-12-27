@@ -175,6 +175,14 @@ then back, Shift goes straight back, and changing bank mid-way keeps the
 place to go back to. It does not check which menu pages each behaviour
 names, or the menu itself.
 
+Old names in saved files:
+
+    g++ -std=c++11 -Wall -Wextra -I include test/native/legacy_names_test.cpp -o legacy_names_test && ./legacy_names_test
+
+Checks include/legacy_names.h's list and include/legacy_name_matcher.h: old
+output, source and pattern names become the new ones, and new names are left
+alone. It does not load a real file.
+
 Saved-projects index:
 
     g++ -std=c++11 -Wall -Wextra -I include test/native/project_index_test.cpp -o project_index_test && ./project_index_test

@@ -42,6 +42,14 @@ Pages, by lane:
 
 Patterns have numbers (Acid 1–4), outputs have letters (Acid Out A–D). Pattern 1 plays Out A unless you change its output. "Acid All", "Flexi All" and "TM All" in the MIDI matrix carry all four outputs at once.
 
+## Acid slides on a CV output
+
+1. Route the Acid output to one voice, e.g. "CV Output 1 A". "Auto" puts each overlapping note on a different voice, so nothing slides.
+2. On that voice's settings, turn on **Slew** and **Leg. only**.
+3. Set **Slew Rate** below 1.00, which means no slide. Lower is slower: try 0.50.
+
+Leave Legato off on the Acid output to slide only on the pattern's slide steps. With it on, every note slides.
+
 ## Clips (pads)
 
 | Do | Gets you |

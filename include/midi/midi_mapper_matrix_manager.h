@@ -98,7 +98,6 @@ class MIDIMatrixManager : public SHDynamic<0, 8> {
         int16_t menu_page_index = -1;  // index into Menu::pages; -1 = no associated page
         MIDIEndpointOwner *owner = nullptr;
         const char *role = nullptr;    // short display name within owner (eg "ch10"); nullptr = use handle
-        const char *old_handle = nullptr;   // name used in projects saved before a rename; nullptr = never renamed
         uint32_t last_activity_ms = 0;
         bool has_activity = false;
     };
@@ -107,13 +106,12 @@ class MIDIMatrixManager : public SHDynamic<0, 8> {
     source_entry *sources = nullptr;
 
     // assign a source_id for the given name
-    // role and old_handle must point to storage that outlives the matrix (eg a string literal)
+    // role must point to storage that outlives the matrix (eg a string literal)
     FLASHMEM source_id_t register_source(
         const char *handle,
         uint8_t default_channel = 0,
         MIDIEndpointOwner *owner = nullptr,
-        const char *role = nullptr,
-        const char *old_handle = nullptr
+        const char *role = nullptr
     ) {
         if (NUM_REGISTERED_SOURCES >= MAX_NUM_SOURCES || sources == nullptr) {
             Serial_printf(F("!! register_source('%s') failed: source table full (%u/%u) or uninitialised\n"),
@@ -129,7 +127,6 @@ class MIDIMatrixManager : public SHDynamic<0, 8> {
         entry.default_channel = default_channel;
         entry.owner = owner;
         entry.role = role;
-        entry.old_handle = old_handle;
         return NUM_REGISTERED_SOURCES++;
     }
     // assign a source_id for the midi track
@@ -143,10 +140,6 @@ class MIDIMatrixManager : public SHDynamic<0, 8> {
     FLASHMEM source_id_t get_source_id_for_handle(const char *handle) {
         for (source_id_t i = 0; i < NUM_REGISTERED_SOURCES ; i++) {
             if (strcmp(handle, sources[i].handle)==0)
-                return i;
-        }
-        for (source_id_t i = 0; i < NUM_REGISTERED_SOURCES ; i++) {
-            if (sources[i].old_handle != nullptr && strcmp(handle, sources[i].old_handle)==0)
                 return i;
         }
         Serial_printf(F("!! get_source_id_for_handle couldn't find a source for handle '%s'\n"), handle);

@@ -6,6 +6,7 @@
 
 #include "mymenu/menu_fileviewers.h"
 #include "load_report.h"
+#include "legacy_names.h"
 
 #include <cstddef>
 #include <util/atomic.h>
@@ -373,6 +374,7 @@ bool load_system_settings(bool debug) {
 		char *filename = get_system_settings_filename();
 		if (debug) Serial_printf(F("load_system_settings() opening %s\n"), filename);
 
+		sl_recover_interrupted_save(filename);		// or the check below would miss a file it could restore
 		if (!SD.exists(filename)) {
 			messages_log_add(String("System settings file does not exist: ") + String(filename));
 			update_system_settings_filename(filename);
@@ -381,6 +383,7 @@ bool load_system_settings(bool debug) {
 
 		uint32_t micros_start = micros();
 		bool ok = sl_load_from_file(filename, SL_SCOPE_SYSTEM);
+		legacy_names_loaded("system settings");
 		if (ok) {
 			Serial_printf(F("Loaded system settings in %lu microseconds.\n"), micros() - micros_start);
 			messages_log_add(String("Loaded system settings"));
@@ -454,6 +457,7 @@ bool load_scene(int project_number, uint8_t scene_number, savestate *output, boo
 			&last_load_report
 		);
 		last_load_report.finish(report);
+		legacy_names_loaded(what);
 		// settings that no longer exist are skipped, which doesn't make the load a failure
 		const bool ok = last_load_report.ok();
 		uint32_t total_us = micros() - micros_start;
@@ -542,6 +546,8 @@ void setup_saveloadlib() {
 	// set up file read buffer for sl_load_from_file -- also much faster than EXTMEM new() on demand
 	EXTMEM static char sl_file_buf[READ_FILE_BUF_SIZE];
 	sl_set_file_read_buffer(sl_file_buf, READ_FILE_BUF_SIZE);
+
+	setup_legacy_names();
 
 	settings_root = new SettingsRoot();
 

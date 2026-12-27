@@ -63,7 +63,6 @@ public:
 			char label[32];
 			snprintf(label, 32, "TM Out %c", 'A' + i);
 			this->outputs[i] = new MIDINoteOutput(label, this, i+1);
-			this->outputs[i]->set_path_segment_fmt("TuringMachine_%i", i+1);		// its original name, still used in saved projects
 			this->output_processor->addNode(this->outputs[i]);
 		}
 

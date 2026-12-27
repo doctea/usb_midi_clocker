@@ -3,6 +3,7 @@
 #include "Config.h"
 
 #include "storage.h"
+#include "legacy_names.h"
 #include "project_index.h"
 #include "alloc_counter.h"
 #include "sd_listing.h"
@@ -978,6 +979,11 @@ class Project : public SHDynamic<0, 8> {
                 }
             #endif
             this->last_load_times.clips = micros() - started;
+            {
+                char what[24];
+                snprintf(what, sizeof(what), "project %i", number);
+                legacy_names_loaded(what);
+            }
 
             started = micros();
             memcpy(this->scene_slot_has_file, this->queued_scene_slots, sizeof(this->scene_slot_has_file));
@@ -1062,6 +1068,12 @@ class Project : public SHDynamic<0, 8> {
                     session_scenes_load(project_number);
                 }
             #endif
+
+            {
+                char what[24];
+                snprintf(what, sizeof(what), "project %i", project_number);
+                legacy_names_loaded(what);
+            }
 
             if (project_number == this->current_project_number) {
                 // an import leaves this project's file showing.

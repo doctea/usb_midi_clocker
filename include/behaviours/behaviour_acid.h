@@ -46,7 +46,6 @@ public:
 			char label[32];
 			snprintf(label, sizeof(label), "Acid Out %c", 'A' + i);
 			MIDINoteOutput* output = new MIDINoteOutput(label, this, i + 1);
-			output->set_path_segment_fmt("Acid_%i", i + 1);		// its original name, still used in saved projects
 			output->set_octave(0);		// patterns hold real MIDI notes
 			this->output_processor->addNode(output);
 

@@ -54,7 +54,6 @@ class VirtualBehaviour_FlexiArp : public VirtualBehaviour_EuclidianBase {
             char label[32];
             snprintf(label, 32, "Flexi Out %c", 'A' + i);
             FlexiArpOutput* output = new FlexiArpOutput(label, this, i+1);
-            output->set_path_segment_fmt("FlexiArp Ch%i", i+1);    // its original name, still used in saved projects
             this->arp_outputs[i] = output;
             this->output_processor->addNode(output);
         }
