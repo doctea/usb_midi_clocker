@@ -1,0 +1,70 @@
+;; Local library setup for developing Penfield and the doctea libraries side by side.
+;;
+;; Copy this file to platformio_local.ini (which is gitignored). PlatformIO reads it after
+;; platformio.ini, and the [env] options below replace the public lib_deps, so the build uses
+;; the working copies in my_libraries instead of fresh downloads from GitHub.
+;; Change the path to wherever your copies live.
+
+[env]
+lib_deps = 
+	;; core support libraries
+	# khoih-prog=https://github.com/khoih-prog/Functional-Vlpp@>=1.0.2	; TODO: specify doctea fork here
+	foundling
+	functional-vlpp	; needs to be the doctea fork from here https://github.com/doctea/functional-vlpp
+	; functional-vlpp=https://github.com/doctea/functional-vlpp
+	midi
+	;uClock=https://github.com/doctea/uClock#fix/external-sync	; needs to be this patched doctea one (for now)
+	uClock
+	WDT_T4=https://github.com/tonton81/WDT_T4 ; watchdog timer so that USB failures can be recovered from - @@TODO: still needed?
+
+	;; hardware support libraries
+	; ILI9341_t3n		; needs to be the doctea patched fork 
+	ILI9341_t3n=https://github.com/doctea/ILI9341_t3n
+	ADS1X15=https://github.com/RobTillaart/ADS1X15@>=0.5.0
+	MCP23S17=https://github.com/RobTillaart/MCP23S17@>=0.5.0
+	DAC8574=https://github.com/RobTillaart/DAC8574@>=0.1.1
+	USBHost_t36>=0.2.1-doctea		; needs to be the doctea patched fork in 'fix/crashes'!
+	; USBHost_t36=https://github.com/doctea/USBHost_t36#fix/crashes
+
+	;; UI/storage dependencies
+
+	Bounce2=https://github.com/thomasfredericks/Bounce2@^2.71
+	SD @>=2.0.0
+	SdFat
+
+	;; my custom libraries
+	;apc40mkii=https://github.com/doctea/apc40mkii
+	;foundling=https://github.com/doctea/foundling
+	;mymenu=https://github.com/doctea/mymenu
+	;parameters=https://github.com/doctea/parameters
+	;midihelpers=https://github.com/doctea/midihelpers
+	;saveloadlib=https://github.com/doctea/saveloadlib
+	;seqlib=https://github.com/doctea/seqlib
+	apc40mkii
+	foundling
+	midihelpers
+	mymenu
+	parameters
+	saveloadlib
+	seqlib
+
+lib_ignore = 
+	Adafruit TinyUSB Library		; won't compile on teensy so ignore it if it is present in lib_extra_dirs etc
+lib_extra_dirs = 
+	../my_libraries		; working copies of the doctea libraries, shared between projects
+	lib
+
+;; the desktop sim build, using the same working copies
+[env:desktop]
+lib_deps =
+	foundling
+	functional-vlpp
+	fortyseveneffects/MIDI Library@5.0.2
+	uClock
+	Bounce2=https://github.com/thomasfredericks/Bounce2@^2.71
+	apc40mkii
+	midihelpers
+	mymenu
+	parameters
+	saveloadlib
+	seqlib

@@ -1,5 +1,4 @@
 #include "Config.h"
-#if defined(ENABLE_APCMINI) && defined(ENABLE_APCMINI_DISPLAY)
 
 // enable workaround to prevent some LED updates being somehow missed
 // this only started happening recently (i believe in the month before 2023-12-01)
@@ -7,6 +6,7 @@
 #define ENABLE_APCMINI_PARTIAL_UPDATE_WORKAROUND
 
 //#include "behaviours/behaviour_apcmini->device.h"
+#include "midi/midi_apcmini.h"
 #include "midi/midi_apcmini_display.h"
 
 #include "midi_helpers.h"
@@ -22,6 +22,96 @@
 apc_gate_page_t apc_gate_page = CLOCKS;
 
 int8_t apc_note_last_sent[MIDI_NUM_NOTES] = {};
+
+// ---------------------------------------------------------------------------
+// Shared with the screen pages, so compiled with or without an APC mini:
+// gate-page state, the last-sent cache and the colour helpers.
+// ---------------------------------------------------------------------------
+/*const byte colour_intensity[] = {
+  APCMINI_GREEN,
+  APCMINI_YELLOW,
+  APCMINI_RED,
+};*/
+byte get_colour(byte lev) {
+  if (lev>=sizeof(colour_intensity))
+    lev = sizeof(colour_intensity)-1;
+  return colour_intensity[lev];
+}
+
+#ifdef ENABLE_CLOCKS
+byte get_colour_for_clock_multiplier(float cm) {
+  if (cm<=0.25) {
+    return get_colour(LEVEL_3);
+  } else if (cm<=0.5) {
+    return get_colour(LEVEL_2);
+  } else if (cm<=1.0) {
+    return get_colour(LEVEL_1);
+  } else if (cm>16.0) {
+    return get_colour(LEVEL_3);
+  } else if (cm>8.0) {
+    return get_colour(LEVEL_2);
+  } else if (cm>4.0) {
+    return get_colour(LEVEL_1);
+  }
+  return get_colour(LEVEL_1);
+}
+
+int get_sequencer_cell_apc_colour(byte row, byte column) {
+  if (row < NUM_CLOCKS) {
+    // clock
+    int io = (column - current_state.clock_delay[row]) % APCMINI_DISPLAY_WIDTH;
+    float cm = behaviour_clock_gates->get_clock_multiplier(row);
+    if (behaviour_clock_gates->is_clock_off(row)) {
+      return APCMINI_OFF;
+    } else if (cm<=1.0 || io%(byte)cm==0) {
+      return get_colour_for_clock_multiplier(cm);
+    } else { // shouldn't reach this
+      return APCMINI_OFF;
+    }
+  } else {
+    // sequencer
+    int v = behaviour_sequencer_gates-> read_sequence(row-NUM_CLOCKS, column);
+    return v ? get_colour(v-1) : APCMINI_OFF;
+  }
+}
+int get_sequencer_cell_565_colour(byte row, byte column) {
+  int colour = get_sequencer_cell_apc_colour(row, column);
+  return get_565_colour_for_apc_note(colour);
+}
+int16_t get_565_colour_for_apc_note(int colour) {
+  switch(colour) {
+    case APCMINI_GREEN: return GREEN;
+    case APCMINI_RED:   return RED;
+    case APCMINI_YELLOW:return YELLOW;
+    case APCMINI_GREEN_BLINK: return millis()%500 > 250 ? GREEN  : DARK_GREEN;
+    case APCMINI_RED_BLINK:   return millis()%500 > 250 ? RED    : DARK_RED;
+    case APCMINI_YELLOW_BLINK:return millis()%500 > 250 ? YELLOW : DARK_YELLOW;
+    default:
+      return colour>0 ? C_WHITE : BLACK;
+  }
+}
+#endif
+
+void set_apc_gate_page(apc_gate_page_t page) {
+  //Serial.printf("Switched to page %i\n", page);
+  apc_gate_page = page;
+}
+apc_gate_page_t get_apc_gate_page() {
+  return apc_gate_page;
+}
+
+#if !defined(ENABLE_APCMINI) || !defined(ENABLE_APCMINI_DISPLAY)
+  // no APC mini compiled in: just reset the cache
+  void apcdisplay_initialise_last_sent() {
+    for (uint_fast8_t i = 0 ; i < MIDI_NUM_NOTES ; i++)
+      apc_note_last_sent[i] = -1;
+  }
+#endif
+
+// ---------------------------------------------------------------------------
+// APC mini device output
+// ---------------------------------------------------------------------------
+#if defined(ENABLE_APCMINI) && defined(ENABLE_APCMINI_DISPLAY)
 struct APCPendingNote {
   int8_t value = 0;
   int8_t channel = 1;
@@ -113,17 +203,6 @@ void apcdisplay_drawgrid_on(int column, int row, int8_t value, bool force = fals
   apcdisplay_sendNoteOn(note, value, 1, force);
 }
 
-/*const byte colour_intensity[] = {
-  APCMINI_GREEN,
-  APCMINI_YELLOW,
-  APCMINI_RED,
-};*/
-byte get_colour(byte lev) {
-  if (lev>=sizeof(colour_intensity))
-    lev = sizeof(colour_intensity)-1;
-  return colour_intensity[lev];
-}
-
 void apcmini_update_position_display(unsigned long ticks) {
   if (behaviour_apcmini==nullptr) return;
   if (behaviour_apcmini->device==nullptr) return;
@@ -139,58 +218,6 @@ void apcmini_update_position_display(unsigned long ticks) {
 
 
 #ifdef ENABLE_CLOCKS
-
-byte get_colour_for_clock_multiplier(float cm) {
-  if (cm<=0.25) {
-    return get_colour(LEVEL_3);
-  } else if (cm<=0.5) {
-    return get_colour(LEVEL_2);
-  } else if (cm<=1.0) {
-    return get_colour(LEVEL_1);
-  } else if (cm>16.0) {
-    return get_colour(LEVEL_3);
-  } else if (cm>8.0) {
-    return get_colour(LEVEL_2);
-  } else if (cm>4.0) {
-    return get_colour(LEVEL_1);
-  }
-  return get_colour(LEVEL_1);
-}
-
-int get_sequencer_cell_apc_colour(byte row, byte column) {
-  if (row < NUM_CLOCKS) {
-    // clock
-    int io = (column - current_state.clock_delay[row]) % APCMINI_DISPLAY_WIDTH;
-    float cm = behaviour_clock_gates->get_clock_multiplier(row);
-    if (behaviour_clock_gates->is_clock_off(row)) {
-      return APCMINI_OFF;
-    } else if (cm<=1.0 || io%(byte)cm==0) {
-      return get_colour_for_clock_multiplier(cm);
-    } else { // shouldn't reach this
-      return APCMINI_OFF;
-    }
-  } else {
-    // sequencer
-    int v = behaviour_sequencer_gates-> read_sequence(row-NUM_CLOCKS, column);
-    return v ? get_colour(v-1) : APCMINI_OFF;
-  }
-}
-int get_sequencer_cell_565_colour(byte row, byte column) {
-  int colour = get_sequencer_cell_apc_colour(row, column);
-  return get_565_colour_for_apc_note(colour);
-}
-int16_t get_565_colour_for_apc_note(int colour) {
-  switch(colour) {
-    case APCMINI_GREEN: return GREEN;
-    case APCMINI_RED:   return RED;
-    case APCMINI_YELLOW:return YELLOW;
-    case APCMINI_GREEN_BLINK: return millis()%500 > 250 ? GREEN  : DARK_GREEN;
-    case APCMINI_RED_BLINK:   return millis()%500 > 250 ? RED    : DARK_RED;
-    case APCMINI_YELLOW_BLINK:return millis()%500 > 250 ? YELLOW : DARK_YELLOW;
-    default:
-      return colour>0 ? C_WHITE : BLACK;
-  }
-}
 
 void redraw_clock_row(byte clock_number, bool force) {
     if (behaviour_apcmini->device==nullptr) return;
@@ -411,13 +438,5 @@ void redraw_pads_row(byte row, bool force) {
     #endif
   }
 #endif
-
-void set_apc_gate_page(apc_gate_page_t page) {
-  //Serial.printf("Switched to page %i\n", page);
-  apc_gate_page = page;
-}
-apc_gate_page_t get_apc_gate_page() {
-  return apc_gate_page;
-}
 
 #endif

@@ -4,6 +4,8 @@
 
 #include "behaviours/behaviour_apckey25.h"
 #include "behaviours/behaviour_apcmini.h"
+#include "behaviours/behaviour_gate_clocks.h"
+#include "behaviours/behaviour_gate_sequencer.h"
 #include "behaviours/behaviour_apc40mkii.h"
 #include "behaviours/behaviour_bamble.h"
 #include "behaviours/behaviour_beatstep.h"
@@ -39,9 +41,11 @@
 
 #include "behaviours/behaviour_midibassproxy.h"
 #include "behaviours/behaviour_arpeggiator.h"
+#include "behaviours/behaviour_pcmidi.h"
 
 #include "behaviours/behaviour_euclidianrhythms.h"
 #include "behaviours/behaviour_turingmachine.h"
+#include "behaviours/behaviour_acid.h"
 #include "behaviours/behaviour_flexiarp.h"
 
 #include "behaviours/behaviour_progression.h"
@@ -80,8 +84,10 @@ void behaviour_manager_kill_all_current_notes () {
 
 //FLASHMEM
 void setup_behaviour_manager() {
-    { extern unsigned long _estack; uint32_t _sp; asm volatile("mov %0, sp" : "=r"(_sp)); Serial_printf("setup_behaviour_manager() frame depth from _estack: %u bytes\n", (uint32_t)&_estack - _sp); Serial_flush(); }
-    behaviour_manager = DeviceBehaviourManager::getInstance();
+    #ifdef __arm__
+        { extern unsigned long _estack; uint32_t _sp; asm volatile("mov %0, sp" : "=r"(_sp)); Serial_printf("setup_behaviour_manager() frame depth from _estack: %u bytes\n", (uint32_t)&_estack - _sp); Serial_flush(); }
+    #endif
+    behaviour_manager =DeviceBehaviourManager::getInstance();
 
     #ifdef ENABLE_PROGRESSION
         behaviour_progression = new VirtualBehaviour_Progression();
@@ -110,6 +116,11 @@ void setup_behaviour_manager() {
     #ifdef ENABLE_TURINGMACHINE
         behaviour_turingmachine = new VirtualBehaviour_TuringMachine();
         behaviour_manager->registerBehaviour(behaviour_turingmachine);
+    #endif
+
+    #ifdef ENABLE_ACID
+        behaviour_acid = new VirtualBehaviour_Acid();
+        behaviour_manager->registerBehaviour(behaviour_acid);
     #endif
 
     #ifdef ENABLE_LOOPER
@@ -267,6 +278,11 @@ void setup_behaviour_manager() {
 
     behaviour_arpeggiator = new VirtualBehaviour_Arpeggiator();
     behaviour_manager->registerBehaviour(behaviour_arpeggiator);
+
+    #ifdef ENABLE_PC_MIDI_BEHAVIOUR
+        behaviour_pcmidi = new VirtualBehaviour_PCMIDI();
+        behaviour_manager->registerBehaviour(behaviour_pcmidi);
+    #endif
 
     #ifdef ENABLE_CRAFTSYNTH_USB
         Serial_println(F("about to register DeviceBehaviour_CraftSynth...")); Serial_flush();

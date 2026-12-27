@@ -177,7 +177,9 @@ class StatusDebugPanel : public MenuItem {
         // How many behaviours?
         tft->printf("  Behaviours: %i (total)\n", behaviour_manager->behaviours->size());
         tft->printf("    Virtual: %i  \n", behaviour_manager->behaviours_virtual->size());
-        tft->printf("    MIDI-DIN: %i  MIDI-USB: %i\n", behaviour_manager->behaviours_serial->size(), behaviour_manager->behaviours_usb->size());
+        // behaviours_usb is only allocated with USB host enabled
+        const int usb_behaviour_count = behaviour_manager->behaviours_usb ? behaviour_manager->behaviours_usb->size() : 0;
+        tft->printf("    MIDI-DIN: %i  MIDI-USB: %i\n", behaviour_manager->behaviours_serial->size(), usb_behaviour_count);
         #ifdef ENABLE_USBSERIAL
             tft->printf("    Serial-USB: %i\n", behaviour_manager->behaviours_usbserial->size());
         #endif

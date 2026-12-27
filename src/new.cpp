@@ -22,6 +22,9 @@
  * CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
  * SOFTWARE.
  */
+// Teensy only: the desktop sim uses the standard operator new/delete.
+#ifdef __arm__
+
 #include <stdlib.h>
 #include <new>
 
@@ -133,3 +136,5 @@ void operator delete[](void * ptr, size_t size)
         free(ptr);
     }
 }
+
+#endif // __arm__

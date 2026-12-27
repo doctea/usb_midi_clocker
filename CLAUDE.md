@@ -1,4 +1,4 @@
-# Notes for agents working on Nexus6 (usb_teensy_clocker)
+# Notes for agents working on Penfield (previously Nexus6; repo usb_midi_clocker)
 
 Teensy 4.1 firmware: a clock, MIDI/USB hub and generative sequencer for Eurorack. See [README.md](README.md).
 
@@ -19,7 +19,7 @@ Teensy 4.1 firmware: a clock, MIDI/USB hub and generative sequencer for Eurorack
 ## Working rules
 
 - **Builds and uploads are done by the user.** Agents can run host-side checks and tests only.
-- **Shared libraries** live in `../my_libraries/` and are also used by other projects (Microlidian, Compulidian). Don't break their existing APIs. Keep Nexus6-specific code in this repo, or behind opt-in features in the libraries.
+- **Shared libraries** live in `../my_libraries/` and are also used by other projects (Microlidian, Compulidian). Don't break their existing APIs. Keep Penfield-specific code in this repo, or behind opt-in features in the libraries.
 - **Small, understandable steps.** Each one is tried on the hardware by the user before the next. Don't pile up unverified features.
 - **Separation:** controller code (APC40, APCMini…) only translates input into named actions and draws feedback. The rules live elsewhere. Menu, controllers and the serial console call the same functions. Heavy work runs in the main loop, never in USB or clock callbacks.
 - **Tests** are mainly for agents to check their assumptions. Prefer a few small C++ tests that run the real code. Don't write regex-extraction test harnesses. A passing host test is not proof that something works on the hardware, so don't report it as such.

@@ -22,6 +22,8 @@
     #include "session/function_knob.h"
     #include "session/parameter_knob.h"
 #endif
+#include "midi/midi_apcmini.h"          // APCMINI_* buttons and colours, needed even when ENABLE_APCMINI is off
+#include "midi/midi_apcmini_display.h"
 
 #include "mymenu/menuitems_scale.h"
 #include "mymenu/menuitems_notedisplay.h"

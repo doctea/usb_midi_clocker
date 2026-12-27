@@ -37,6 +37,7 @@
 
 #include "behaviours/behaviour_euclidianrhythms.h"
 #include "behaviours/behaviour_turingmachine.h"
+#include "behaviours/behaviour_acid.h"
 #include "behaviours/behaviour_flexiarp.h"
 
 #include "behaviours/behaviour_progression.h"
@@ -323,7 +324,9 @@ void setup_midi_mapper_matrix_manager() {
         #if defined(ENABLE_BAMBLE) && defined(ENABLE_BAMBLE_INPUT)
             behaviour_bamble->self_register_midi_matrix_sources(midi_matrix_manager);
         #endif
+    #endif
 
+    #ifdef ENABLE_PC_USB_MIDI
         // add the sources - these are *from* PC *to* Teensy
         MIDIPortOwner *pc_usb_owner = new MIDIPortOwner("PC USB");
         midi_matrix_manager->register_port_owner(pc_usb_owner);
@@ -351,7 +354,9 @@ void setup_midi_mapper_matrix_manager() {
             midi_matrix_manager->register_target(new MIDIOutputWrapper_PC((const char*)"PC : Host : 3", 2, 1), "PC : Host : 3", pc_usb_owner, "Out 3");
             midi_matrix_manager->register_target(new MIDIOutputWrapper_PC((const char*)"PC : Host : 4", 3, 1), "PC : Host : 4", pc_usb_owner, "Out 4");
         #endif
+    #endif
 
+    #ifdef ENABLE_USB
         #ifdef ENABLE_BEATSTEP
             behaviour_beatstep->target_id = midi_matrix_manager->register_target(make_midioutputwrapper((const char*)"USB : Beatstep trans", behaviour_beatstep, 1));
         #endif
@@ -425,6 +430,13 @@ void setup_midi_mapper_matrix_manager() {
         behaviour_turingmachine->source_ids[1] = midi_matrix_manager->register_source("TuringMachine Ch3", 3, behaviour_turingmachine, "ch3");
         behaviour_turingmachine->source_ids[2] = midi_matrix_manager->register_source("TuringMachine Ch4", 4, behaviour_turingmachine, "ch4");
         behaviour_turingmachine->all_source_id = midi_matrix_manager->register_source("TuringMachine All", 0, behaviour_turingmachine, "All");
+    #endif
+
+    #ifdef ENABLE_ACID
+        behaviour_acid->source_id     = midi_matrix_manager->register_source("Acid Ch1", 1, behaviour_acid, "ch1");
+        behaviour_acid->source_ids[0] = midi_matrix_manager->register_source("Acid Ch2", 2, behaviour_acid, "ch2");
+        behaviour_acid->source_ids[1] = midi_matrix_manager->register_source("Acid Ch3", 3, behaviour_acid, "ch3");
+        behaviour_acid->source_ids[2] = midi_matrix_manager->register_source("Acid Ch4", 4, behaviour_acid, "ch4");
     #endif
 
     #ifdef ENABLE_FLEXIARP
