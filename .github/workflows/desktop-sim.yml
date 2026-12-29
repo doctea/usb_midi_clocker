@@ -1,0 +1,38 @@
+# Builds the desktop sim on Windows and runs it for a few seconds, to check it starts.
+name: desktop sim
+
+on:
+  push:
+    branches: [feat/kipple-replicant]
+  workflow_dispatch:
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+      - uses: msys2/setup-msys2@v2
+        id: msys2
+        with:
+          msystem: UCRT64
+          install: mingw-w64-ucrt-x86_64-gcc
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install platformio
+      - name: Build
+        env:
+          MINGW_BIN: ${{ steps.msys2.outputs.msys2-location }}\ucrt64\bin
+        run: pio run -e desktop
+      - name: Run it for 10 seconds
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath .pio\build\desktop\firmware_desktop.exe -ArgumentList '--port','7781' -RedirectStandardOutput out.txt -RedirectStandardError err.txt -PassThru
+          Start-Sleep -Seconds 10
+          $alive = -not $p.HasExited
+          if ($alive) { Stop-Process -Id $p.Id }
+          Get-Content out.txt -TotalCount 80
+          Get-Content err.txt
+          if (-not $alive) { Write-Error "the sim stopped by itself"; exit 1 }
