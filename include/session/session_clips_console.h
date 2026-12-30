@@ -27,6 +27,8 @@ namespace session_clips_console {
 		Serial_println("    clips clear <lane 1-8> <row 1-10> - delete a clip");
 		Serial_println("    clips info <lane 1-8> <row 1-10> - the settings a clip holds (* = differs from the lane now)");
 		Serial_println("    clips scope <lane 1-8> - the lane's scene settings that clips leave alone (no SL_SCOPE_CLIP)");
+		Serial_println("    clips unstored - lanes tweaked since their clip launched (a project reload would lose those tweaks)");
+		Serial_println("    clips keep - store each of those lanes into its playing pad, as Shift + pad would");
 	}
 
 	inline char pad_symbol(ClipPadState state) {
@@ -73,6 +75,12 @@ namespace session_clips_console {
 			"%u clips, %u bytes\n",
 			static_cast<unsigned>(session_clips.clip_count()),
 			static_cast<unsigned>(session_clips.bytes_used())
+		);
+		Serial_printf(
+			"clip memory: %u of %u bytes used, biggest free piece %u\n",
+			static_cast<unsigned>(session_clip_pool_used()),
+			static_cast<unsigned>(session_clip_pool_size()),
+			static_cast<unsigned>(session_clip_pool_largest_free())
 		);
 	}
 
@@ -185,6 +193,15 @@ namespace session_clips_console {
 			else
 				session_clips.let_go(lane);
 			print_grid();
+			return true;
+		}
+		if (strcmp(subcommand, "unstored") == 0) {
+			Serial_printf("%u lanes have tweaks not stored in their playing pad\n", static_cast<unsigned>(session_clips.unstored_lane_count()));
+			print_grid();
+			return true;
+		}
+		if (strcmp(subcommand, "keep") == 0) {
+			Serial_printf("Stored %u lanes into their playing pads\n", static_cast<unsigned>(session_clips.store_unstored()));
 			return true;
 		}
 		if (strcmp(subcommand, "scope") == 0) {

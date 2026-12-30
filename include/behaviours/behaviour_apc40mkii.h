@@ -42,6 +42,7 @@
 #ifdef ENABLE_PROGRESSION
     #include "arranger.h"
     #include "session/session_scenes.h"
+    #include "session/session_scene_context.h"
 #endif
 #ifdef ENABLE_SESSION
     #include "session/session_lanes.h"
@@ -94,18 +95,21 @@ class DeviceBehaviour_APC40MKII : virtual public DeviceBehaviourUSBBase, virtual
             // Scene Launch long presses (session/launch_button.h); the section each button was pressed on
             LaunchButton scene_launch_buttons[APC40MKII::scene::NUM_SCENE_ROWS];
             int8_t scene_launch_sections[APC40MKII::scene::NUM_SCENE_ROWS] = {};
-            // false: Shift was held, so the section only, not that row's clips
+            // false: Stop All Clips was held, so the section only, not that row's clips
             bool scene_launch_with_clips[APC40MKII::scene::NUM_SCENE_ROWS] = {};
             uint8_t scene_buttons_held = 0;
+            bool clip_stop_all_held = false;
             int8_t scene_led_current = -2;
             int8_t scene_led_pending = -2;
             int8_t scene_led_offset = -1;
+            bool scene_led_unstored = false;
 
             // Scene Launch lights (see VERIFIED_BEHAVIOUR.md in the apc40mkii library): the MIDI channel
             // picks the effect, the velocity the palette colour.
             static constexpr uint8_t scene_channel_solid = 0;
             static constexpr uint8_t scene_channel_blink = 14;     // blinks every beat, in time with the clock
             static constexpr uint8_t scene_channel_blink_slow = 15;   // every half note: queued for 2 phrases
+            static constexpr uint8_t scene_channel_pulse_slow = 10;   // playing, with modulation not stored
             static constexpr uint8_t scene_colour_other = 1;       // dark grey: a section to choose
             static constexpr uint8_t scene_colour_playing = 21;    // green
 
@@ -118,6 +122,14 @@ class DeviceBehaviour_APC40MKII : virtual public DeviceBehaviourUSBBase, virtual
                 switch (scene_led(section)) {
                     case SceneLed::current:
                         apc_controller.feedback.setButtonLED(note, scene_channel_solid, scene_colour_playing);
+                        #ifdef SESSION_SCENE_CONTEXTS
+                            // pulses: modulation differs from what's stored; Shift + Scene Launch stores it
+                            if (
+                                session_scene_unstored()
+                                && session_scene_applied() == section
+                            )
+                                apc_controller.feedback.setButtonLED(note, scene_channel_pulse_slow, scene_colour_other);
+                        #endif
                         return;
                     case SceneLed::queued:
                         // no solid colour first, so it blinks between green and off
@@ -142,11 +154,16 @@ class DeviceBehaviour_APC40MKII : virtual public DeviceBehaviourUSBBase, virtual
                     return;
                 const int8_t current = scene_current();
                 const int8_t pending = scene_queued();
+                bool unstored = false;
+                #ifdef SESSION_SCENE_CONTEXTS
+                    unstored = session_scene_unstored();
+                #endif
                 if (
                     !force
                     && current == scene_led_current
                     && pending == scene_led_pending
                     && scene_offset == scene_led_offset
+                    && unstored == scene_led_unstored
                 )
                     return;
                 for (uint8_t button = 0; button < APC40MKII::scene::NUM_SCENE_ROWS; ++button)
@@ -154,6 +171,7 @@ class DeviceBehaviour_APC40MKII : virtual public DeviceBehaviourUSBBase, virtual
                 scene_led_current = current;
                 scene_led_pending = pending;
                 scene_led_offset = scene_offset;
+                scene_led_unstored = unstored;
             }
 
             #ifdef ENABLE_SCREEN
@@ -223,8 +241,16 @@ class DeviceBehaviour_APC40MKII : virtual public DeviceBehaviourUSBBase, virtual
                 return true;
             }
 
+            // Scene Launch: launches that section and its row of clips; with Stop All Clips held, the
+            // section only. Shift + Scene Launch stores the scene's modulation; holding a Clip Stop
+            // clears it. Bank Select scrolls.
             void handle_scene_button(uint8_t channel, uint8_t note, bool pressed, bool learning) {
                 if (channel != 1) return;
+
+                if (note == APC40MKII::scene::BUTTON_CLIP_STOP_ALL) {
+                    this->clip_stop_all_held = pressed;
+                    return;
+                }
 
                 // buttons are numbered for the held-buttons mask: the scene rows, then bank up and down
                 constexpr int bank_up_button = APC40MKII::scene::NUM_SCENE_ROWS;
@@ -264,8 +290,22 @@ class DeviceBehaviour_APC40MKII : virtual public DeviceBehaviourUSBBase, virtual
                     const int8_t section = scene_offset + button;
                     if (!scene_valid(section))
                         return;
+                    #ifdef SESSION_SCENE_CONTEXTS
+                        // these don't launch: the button's hold and release then do nothing
+                        #ifdef APC40_SESSION_CLIPS
+                            if (this->clip_stops_held != 0) {
+                                this->clip_stop_used = true;     // so releasing the Clip Stop doesn't go home
+                                session_scene_request_clear(section);
+                                return;
+                            }
+                        #endif
+                        if (this->apc40mkii_shift_held) {
+                            session_scene_request_store(section);
+                            return;
+                        }
+                    #endif
                     scene_launch_sections[button] = section;
-                    scene_launch_with_clips[button] = !this->apc40mkii_shift_held;
+                    scene_launch_with_clips[button] = !this->clip_stop_all_held;
                     scene_apply(
                         scene_launch_buttons[button].pressed(scene_queued() == section),
                         section,
@@ -942,12 +982,19 @@ class DeviceBehaviour_APC40MKII : virtual public DeviceBehaviourUSBBase, virtual
                         APC40MKII::device::NOTE_BUTTON_BANK_SELECT_LEFT,
                         APC40MKII::device::NOTE_BUTTON_BANK
                     };
+
                     constexpr uint8_t general_button_count =
                         sizeof(general_button_notes) / sizeof(general_button_notes[0]);
+
                     for (uint8_t index = 0; index < general_button_count; ++index) {
                         char name[17];
-                        snprintf(name, sizeof(name), "Button %u",
-                            static_cast<unsigned>(general_button_notes[index]));
+
+                        snprintf(
+                            name, sizeof(name), 
+                            "Button %u",
+                            static_cast<unsigned>(general_button_notes[index])
+                        );
+
                         this->add_note_parameter_input(
                             {APC40ControlKind::Button, 0, general_button_notes[index]},
                             name, "APC40 Buttons"
@@ -957,15 +1004,18 @@ class DeviceBehaviour_APC40MKII : virtual public DeviceBehaviourUSBBase, virtual
             }
 
             void update_note_parameter_inputs(uint8_t channel, uint8_t note, APC40InputPhase phase) {
-                if (channel < 1 || channel > 16)
-                    return;
+                if (channel < 1 || channel > 16) return;
+
                 const uint8_t zero_based_channel = channel - 1;
+
                 for (APC40ControlKind kind : {APC40ControlKind::Button, APC40ControlKind::Pad}) {
-                    auto *input = static_cast<APC40NoteParameterInput *>(this->apc_control_inputs.resolve(
-                        {kind, zero_based_channel, note}
-                    ));
-                    if (input != nullptr)
-                        input->apply(phase);
+                    auto *input = static_cast<APC40NoteParameterInput *>(
+                        this->apc_control_inputs.resolve(
+                            {kind, zero_based_channel, note}
+                        )
+                    );
+
+                    if (input != nullptr) input->apply(phase);
                 }
             }
         #endif
@@ -974,7 +1024,6 @@ class DeviceBehaviour_APC40MKII : virtual public DeviceBehaviourUSBBase, virtual
             this->apc_controller.setPlayState(playing);
             this->apc_controller.setRecordState(transport_state.record_enabled);
         }
-
 
         #ifdef ENABLE_PARAMETERS_MIDI_LEARN
             uint32_t midi_learn_revision = 0;
@@ -1079,6 +1128,7 @@ class DeviceBehaviour_APC40MKII : virtual public DeviceBehaviourUSBBase, virtual
         DeviceBehaviour_APC40MKII() : DeviceBehaviourUSBBase(), apc_controller(apc_transport) {
 
             this->apc_controller.setup_banks();
+
             for (uint8_t bank = 0; bank < APC40MKII::tracks::NUM_BANKS; ++bank) {
                 for (uint8_t track = 0; track < APC40MKII::tracks::NUM_KNOBS; ++track) {
                     this->track_knob_inputs[bank][track] = new APC40LogicalKnobParameterInput(
@@ -1277,10 +1327,12 @@ class DeviceBehaviour_APC40MKII : virtual public DeviceBehaviourUSBBase, virtual
 
         virtual void loop(uint32_t ticks) override {
             DeviceBehaviourUSBBase::loop(ticks);
+
             #ifdef ENABLE_APC40_PROBE
                 if (this->probe_hold)
                     return;
             #endif
+
             #ifdef ENABLE_PROGRESSION
                 this->update_scene_launch_leds();
                 #ifdef ENABLE_SCREEN
@@ -1291,28 +1343,37 @@ class DeviceBehaviour_APC40MKII : virtual public DeviceBehaviourUSBBase, virtual
                     }
                 #endif
             #endif
+
             #ifdef ENABLE_SESSION
                 this->update_lane_button_leds();
             #endif
+
             #ifdef APC40_SESSION_CLIPS
                 this->update_clip_leds();
             #endif
+
             this->synchronize_transport_state();
+            
             #ifdef ENABLE_PARAMETERS_MIDI_LEARN
                 this->synchronize_midi_learn_state();
             #endif
+
             #ifdef ENABLE_APC40_LANE_KNOBS
                 // each lane remembers its own bank: on reselecting one, light that Bank button and have
                 // the knobs use it
                 if (this->apc_controller.getDeviceBank() != session_lanes.knob_page())
                     this->apc_controller.setDeviceBank(session_lanes.knob_page());
+
                 this->update_device_knob_rings();
+
                 #ifdef ENABLE_SCREEN
                     // knob-change flashes take the colour of the lane being edited
                     this->device_knob_feedback.colour = session_lanes.lane_colour(session_lanes.selected(), C_WHITE);
                 #endif
+
                 this->device_knob_feedback.flush();
             #endif
+
             this->apc_controller.loop();
         }
 

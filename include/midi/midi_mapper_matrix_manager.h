@@ -19,7 +19,7 @@
 #include "midi_helpers.h"
 #include "Drums.h"
 
-#define MAX_NUM_SOURCES 50
+#define MAX_NUM_SOURCES 56
 #define MAX_NUM_TARGETS 50
 #define NUM_REGISTERED_TARGETS targets_count
 #define NUM_REGISTERED_SOURCES sources_count
@@ -107,7 +107,12 @@ class MIDIMatrixManager : public SHDynamic<0, 8> {
 
     // assign a source_id for the given name
     // role must point to storage that outlives the matrix (eg a string literal)
-    FLASHMEM source_id_t register_source(const char *handle, uint8_t default_channel = 0, MIDIEndpointOwner *owner = nullptr, const char *role = nullptr) {
+    FLASHMEM source_id_t register_source(
+        const char *handle,
+        uint8_t default_channel = 0,
+        MIDIEndpointOwner *owner = nullptr,
+        const char *role = nullptr
+    ) {
         if (NUM_REGISTERED_SOURCES >= MAX_NUM_SOURCES || sources == nullptr) {
             Serial_printf(F("!! register_source('%s') failed: source table full (%u/%u) or uninitialised\n"),
                 handle ? handle : "(null)", (unsigned int)NUM_REGISTERED_SOURCES, (unsigned int)MAX_NUM_SOURCES);
@@ -915,11 +920,41 @@ class MIDIMatrixManager : public SHDynamic<0, 8> {
 	uint8_t sorted_sources_count = 0;
 	uint8_t sorted_targets_count = 0;
 
+	// "CV Output 1 Auto" -> length of "CV Output 1 " (the shared prefix, with its space); 0 if the label
+	// doesn't end in a summary word. Summary endpoints stand for their siblings, so they're listed first.
+	static size_t summary_prefix_length(const char *label) {
+		static const char *const suffixes[] = { " Auto", " All" };
+		const size_t label_length = strlen(label);
+		for (const char *suffix : suffixes) {
+			const size_t suffix_length = strlen(suffix);
+			if (label_length <= suffix_length)
+				continue;
+			if (strcasecmp(label + label_length - suffix_length, suffix) != 0)
+				continue;
+			return label_length - suffix_length + 1;
+		}
+		return 0;
+	}
+
 	static bool label_sorts_before(const char *a, const char *b) {
 		if (a == nullptr)
 			return false;
 		if (b == nullptr)
 			return true;
+		const size_t a_prefix = summary_prefix_length(a);
+		const size_t b_prefix = summary_prefix_length(b);
+		if (
+			a_prefix > 0
+			&& b_prefix == 0
+			&& strncasecmp(a, b, a_prefix) == 0
+		)
+			return true;
+		if (
+			b_prefix > 0
+			&& a_prefix == 0
+			&& strncasecmp(a, b, b_prefix) == 0
+		)
+			return false;
 		return strcasecmp(a, b) < 0;
 	}
 

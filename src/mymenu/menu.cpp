@@ -107,15 +107,9 @@ DisplayTranslator_Configured display_translator = DisplayTranslator_Configured()
 
 // add Conductor menus
 void setup_menu_transport() {
-    conductor->make_menu_items(menu, COMBINE_NONE);
-
-    SubMenuItemBar *midi_matrix_bar = new SubMenuItemBar("MIDI routing", false, false);
-    midi_matrix_bar->add(new LambdaActionItem("PANIC", [=]() -> void { midi_matrix_manager->stop_all_notes(); } )); 
-    midi_matrix_bar->add(new LambdaActionConfirmItem("{HARD}", [=]() -> void { midi_matrix_manager->stop_all_notes_force(); } ));
-    midi_matrix_bar->add(new LambdaActionConfirmItem("Clear", [=]() -> void { midi_matrix_manager->reset_matrix(); } ));
-    menu->add(midi_matrix_bar);
-
     int current_page = menu->get_selected_page_index();
+
+    conductor->make_menu_items(menu, COMBINE_NONE);
 
     menu->select_page(current_page);
 }
@@ -205,6 +199,22 @@ void setup_menu(bool button_high_state) {
     #ifdef ENABLE_TAPTEMPO
         setup_menu_taptempo();
     #endif
+
+    // todo: decide where to put these refugees
+
+    SubMenuItemBar *midi_matrix_bar = new SubMenuItemBar("MIDI routing", false, false);
+    midi_matrix_bar->add(new LambdaActionItem("PANIC", [=]() -> void { midi_matrix_manager->stop_all_notes(); } )); 
+    midi_matrix_bar->add(new LambdaActionConfirmItem("{HARD}", [=]() -> void { midi_matrix_manager->stop_all_notes_force(); } ));
+    midi_matrix_bar->add(new LambdaActionConfirmItem("Clear", [=]() -> void { midi_matrix_manager->reset_matrix(); } ));
+    menu->add(midi_matrix_bar);
+
+    SubMenuItemBar *midi_matrix_bar_2 = new SubMenuItemBar("MIDI routing 2", false, false);
+    // todo: add a selector to choose the tuning note.
+    // and a button that when pressed will: force stop all notes, then sends the tuning note to every midi routing target
+    // that supports tuning.  would actually be better if it could override any behaviours of the target devices temporarily to 
+    // ensure that the tuning note is correct; maybe try and guarantee it by temporarily disabling any quantise, but then
+    // we also need to restore it afterwards...
+    menu->add(midi_matrix_bar_2);
 
     setup_menu_project();
     #ifdef ENABLE_SESSION

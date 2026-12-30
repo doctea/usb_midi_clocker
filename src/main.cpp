@@ -519,6 +519,11 @@ void setup() {
   // Re-apply project at end of setup: this runs load + behaviour notification
   // after all major systems are initialized, so migration/save-back paths can
   // execute with a fully ready save tree.
+  #ifdef ENABLE_SD
+    // everything but the system settings as it is now, before any project has loaded: a new song starts from it
+    capture_project_baseline();
+  #endif
+
   const uint32_t project_load_start = millis();
   project->loadProjectNumber(project->current_project_number);
   Serial_printf(F("Session startup: project load %ums\n"),
@@ -768,6 +773,10 @@ void loop() {
   }
   RECORD_USB_PHASE(Loop);
 
+  // a project queued for the next phrase: prepares one clip per pass, or switches when it's time.
+  // Before the queued snapshot load, so a snapshot queued at the phrase goes to the new project.
+  project->loop_queued_load();
+
   int queued_scene_project = 0;
   uint8_t queued_scene_number = 0;
   if (storage::take_queued_scene_load(queued_scene_project, queued_scene_number)
@@ -1013,6 +1022,9 @@ void do_tick(uint32_t in_ticks) {
     DEBUG_MAIN_PRINTLN(F("do_tick(): just did behaviour_manager->do_bar()"));
   } else if (is_bpm_on_phrase(ticks+1)) {
     behaviour_manager->do_end_phrase_pre_clock(BPM_CURRENT_PHRASE);
+  }
+  if (is_bpm_on_phrase(ticks + PROJECT_SWITCH_TICKS_EARLY)) {
+    project->on_phrase_ending_tick();     // only raises a flag: the main loop switches a queued project
   }
 
   DEBUG_MAIN_PRINTLN(F("do_tick(): about to behaviour_manager->do_pre_clock()"));

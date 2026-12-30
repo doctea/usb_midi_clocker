@@ -106,27 +106,40 @@ inline void format_project_saved(
 	}
 }
 
-// "project12" -> 12; anything else (eg "project", "project1a", "clips") -> -1
-inline int parse_project_folder_name(const char *name) {
-	if (name == nullptr) return -1;
-
-	static const char prefix[] = "project";
-	const char *p = name;
-	for (const char *q = prefix; *q != '\0'; ++p, ++q) {
+// Moves p past text if it starts there, ignoring case (text is lower case); false if it doesn't
+inline bool skip_text_ignoring_case(const char *&p, const char *text) {
+	for (; *text != '\0'; ++p, ++text) {
 		char c = *p;
 		if (c >= 'A' && c <= 'Z')
 			c = c - 'A' + 'a';
-		if (c != *q) return -1;
+		if (c != *text)
+			return false;
 	}
-	if (*p == '\0') return -1;
+	return true;
+}
+
+// "<prefix><number><suffix>", ignoring case -> number; anything else -> -1.
+// eg ("sequence3.txt", "sequence", ".txt") -> 3. prefix and suffix are lower case.
+inline int parse_numbered_name(const char *name, const char *prefix, const char *suffix) {
+	if (name == nullptr) return -1;
+
+	const char *p = name;
+	if (!skip_text_ignoring_case(p, prefix)) return -1;
+	if (*p < '0' || *p > '9') return -1;
 
 	long number = 0;
-	for (; *p != '\0'; ++p) {
-		if (*p < '0' || *p > '9') return -1;
+	for (; *p >= '0' && *p <= '9'; ++p) {
 		number = number * 10 + (*p - '0');
 		if (number > INT16_MAX) return -1;
 	}
+	if (!skip_text_ignoring_case(p, suffix)) return -1;
+	if (*p != '\0') return -1;
 	return (int)number;
+}
+
+// "project12" -> 12; anything else (eg "project", "project1a", "clips") -> -1
+inline int parse_project_folder_name(const char *name) {
+	return parse_numbered_name(name, "project", "");
 }
 
 // The saved projects, kept sorted by number.

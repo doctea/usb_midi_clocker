@@ -99,6 +99,16 @@ static void folder_names_parse() {
 	assert(parse_project_folder_name("") == -1);
 	assert(parse_project_folder_name(nullptr) == -1);
 	assert(parse_project_folder_name("project99999999") == -1);
+
+	assert(parse_numbered_name("sequence3.txt", "sequence", ".txt") == 3);
+	assert(parse_numbered_name("SEQUENCE15.TXT", "sequence", ".txt") == 15);
+	assert(parse_numbered_name("loop0.txt", "loop", ".txt") == 0);
+	assert(parse_numbered_name("sequence.txt", "sequence", ".txt") == -1);
+	assert(parse_numbered_name("sequence3.txt.bak", "sequence", ".txt") == -1);
+	assert(parse_numbered_name("sequence3", "sequence", ".txt") == -1);
+	assert(parse_numbered_name("sequence3.tx", "sequence", ".txt") == -1);
+	assert(parse_numbered_name("loop3.txt", "sequence", ".txt") == -1);
+	assert(parse_numbered_name("sequence3a.txt", "sequence", ".txt") == -1);
 }
 
 static void dates_format() {

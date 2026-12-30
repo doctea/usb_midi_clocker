@@ -36,24 +36,24 @@
                 "Project number",
                 [=]() -> const char* { 
                     static char buf[36];
-                    snprintf(buf, sizeof(buf), "Current: %d", project->getProjectNumber());
+                    if (project->is_load_queued()) {
+                        snprintf(buf, sizeof(buf), "Current: %d, next: %d", project->getProjectNumber(), project->get_queued_project());
+                    } else {
+                        snprintf(buf, sizeof(buf), "Current: %d", project->getProjectNumber());
+                    }
                     return buf;
                 },
                 false
             )
         );
 
-        // saved projects with their dates: load, save over, or save to a new number
+        // saved projects with their names and dates: load, save over, rename
         menu->add(make_project_list_menu_item());
 
-        // the loaded project and the system settings, in one go
-        menu->add(new LambdaActionConfirmItem("Save everything", [=]() -> void {
-            const bool ok = project->save_everything();
-            if (ok)
-                messages_log_add_fmt("Saved everything to project %i", project->getProjectNumber());
-            else
-                messages_log_add_fmt("Save everything to project %i FAILED", project->getProjectNumber());
-        }));
+        // the loaded project and the system settings, in one go; or the same as a new song
+        menu->add(make_save_everything_menu_item());
+        menu->add(make_save_new_song_menu_item());
+        menu->add(make_new_empty_song_menu_item());
 
         // ----
 

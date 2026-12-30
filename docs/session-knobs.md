@@ -22,9 +22,19 @@ controls" are described in [direct-controls.md](direct-controls.md).
 `include/behaviours/behaviour_euclidian_base.h`):
 - page 1 "Groups": density groups 1–4 / master density, mutation, shuffle 0
   and 1;
-- then two patterns per page (steps, pulses, rotation, duration).
+- EucDrums: then two patterns per page (steps, pulses, rotation, duration).
 - FlexiArp's 4 patterns each have their own density group, so its Den1–4
   are one per pattern.
+
+**FlexiArp** (`include/behaviours/behaviour_flexiarp.h`): after "Groups", one
+page per channel, "Pat1 / Out A" to "Pat4 / Out D":
+- top row: pattern N's steps, pulses, rotation, duration;
+- bottom row: output N's base degree, next mode (Never, Bounce up…),
+  change every (0 = never), octave.
+- The bottom row is always output N. If pattern N is routed to another
+  output, the page name says so, e.g. "Pat2>Out C / Out B".
+- The whole page flashes in the pattern's colour.
+- Pages 6–8 are free.
 
 **Turing** (`include/behaviours/behaviour_turingmachine.h`), one page per
 channel, "TM 1" to "TM 4":
@@ -80,8 +90,8 @@ Freezing a lane never holds them.
 - **Shift + Session** goes straight back.
 - Changing bank or lane mid-way keeps the place to go back to.
 - Which pages: EucDrums/FlexiArp "Groups" → the page with the densities;
-  pattern banks → each pattern's page. Turing → the channel's pattern page,
-  then its output page. Other lanes → the behaviour's own page.
+  EucDrums pattern banks → each pattern's page. Turing and FlexiArp → the
+  channel's pattern page, then its output page. Other lanes → the behaviour's own page.
 - While MIDI Learn is on, Session keeps its old job: choosing whether the
   APC40 takes part.
 - Console: `lanes page`, `lanes page back`.
@@ -111,8 +121,8 @@ The ring then shows a single dot instead of a bar, and the flash says why,
 e.g. `Density 1 0.60 (master x0)`.
 
 Shuffle knobs are never held by freeze, because shuffle is shared by the whole
-system. Nor are note limits, Turing's octaves, or Neutron's drone and
-machinegun.
+system. Nor are note limits, Turing's octaves, FlexiArp's output knobs, or
+Neutron's drone and machinegun.
 
 ## Detents
 

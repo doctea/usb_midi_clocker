@@ -270,11 +270,26 @@ class CVOutputChannelSubMenuItem : public SubMenuItem {
             #endif
 
             // -- Slew - combine with the Settings bar
-            // 5. Slew enable toggle
-            settings_bar->add(new LambdaToggleControl("Slew",
-                [=](bool v) { output_->slew_enabled = v; },
-                [=]() -> bool  { return output_->slew_enabled; }
-            ));
+            // 5. Slew: off, on for every change, or only between overlapping (legato) notes, as a 303's slide does
+            auto *slew_mode = new LambdaSelectorControl<uint8_t>("Slew",
+                [=](uint8_t v) {
+                    output_->slew_enabled = v != 0;
+                    output_->slew_only_legato = v == 2;
+                },
+                [=]() -> uint8_t {
+                    if (!output_->slew_enabled)
+                        return 0;
+                    if (output_->slew_only_legato)
+                        return 2;
+                    return 1;
+                },
+                nullptr,
+                true
+            );
+            slew_mode->add_available_value(0, "Off");
+            slew_mode->add_available_value(1, "On");
+            slew_mode->add_available_value(2, "Leg");
+            settings_bar->add(slew_mode);
 
             // 6. Slew rate
             settings_bar->add(new LambdaNumberControl<float>(

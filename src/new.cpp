@@ -29,6 +29,7 @@
 #include <new>
 
 #include "wiring.h"
+#include "alloc_counter.h"
 
 #if !defined(__EXCEPTIONS)
 namespace std {
@@ -50,21 +51,39 @@ extern unsigned long _heap_start;
 extern unsigned long _heap_end;
 extern char *__brkval;
 
+// Counted so that a piece of code's allocations can be measured (include/alloc_counter.h)
+static volatile uint32_t count_news = 0;
+static volatile uint32_t count_news_in_psram = 0;
+static volatile uint32_t count_deletes = 0;
+
+AllocCounts alloc_counts_now()
+{
+    AllocCounts counts;
+    counts.news = count_news;
+    counts.news_in_psram = count_news_in_psram;
+    counts.deletes = count_deletes;
+    return counts;
+}
+
 void * operator new(size_t size)
 {
-    if ((char *)&_heap_end - __brkval > RESERVE_RAM2+size) {
+    count_news = count_news + 1;
+    if ((char *)&_heap_end - __brkval > (unsigned long)RESERVE_RAM2+size) {
         void * new_obj = malloc(size);
         if (new_obj) return new_obj;
     }
+    count_news_in_psram = count_news_in_psram + 1;
     return extmem_malloc(size);
 }
 
 void * operator new[](size_t size)
 {
-    if ((char *)&_heap_end - __brkval > RESERVE_RAM2+size) {
+    count_news = count_news + 1;
+    if ((char *)&_heap_end - __brkval > (unsigned long)RESERVE_RAM2+size) {
         void * new_obj = malloc(size);
         if (new_obj) return new_obj;
     }
+    count_news_in_psram = count_news_in_psram + 1;
     return extmem_malloc(size);
 }
 
@@ -80,6 +99,7 @@ void * operator new[](size_t size, const std::nothrow_t &) noexcept
 
 void operator delete(void * ptr)
 {
+    count_deletes = count_deletes + 1;
     if ((uint32_t) ptr >= 0x70000000) {
         extmem_free(ptr);
     } else {
@@ -89,6 +109,7 @@ void operator delete(void * ptr)
 
 void operator delete[](void * ptr)
 {
+    count_deletes = count_deletes + 1;
     if ((uint32_t) ptr >= 0x70000000) {
         extmem_free(ptr);
     } else {
@@ -98,6 +119,7 @@ void operator delete[](void * ptr)
 
 void operator delete(void * ptr, size_t size)
 {
+    count_deletes = count_deletes + 1;
     if ((uint32_t) ptr >= 0x70000000) {
         extmem_free(ptr);
     } else {
@@ -107,6 +129,7 @@ void operator delete(void * ptr, size_t size)
 
 void operator delete[](void * ptr, size_t size)
 {
+    count_deletes = count_deletes + 1;
     if ((uint32_t) ptr >= 0x70000000) {
         extmem_free(ptr);
     } else {

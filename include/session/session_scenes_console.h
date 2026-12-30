@@ -11,13 +11,19 @@
 #include <shared_debug.h>
 
 #include "session/session_scenes.h"
+#include "session/session_scene_context.h"
 
 namespace session_scenes_console {
 
 	inline void print_help() {
 		Serial_println("    scene - show the scenes (song sections): which is playing, which is queued");
-		Serial_println("    scene <1-10> [2] [only] - queue that scene for the end of the phrase (or of the 2-phrase cycle), with that row's clips, or cancel it if it's queued (like Scene Launch); \"only\": without the clips (like Shift + Scene Launch)");
+		Serial_println("    scene <1-10> [2] [only] - queue that scene for the end of the phrase (or of the 2-phrase cycle), with that row's clips, or cancel it if it's queued (like Scene Launch); \"only\": without the clips (like Stop All Clips + Scene Launch)");
 		Serial_println("    scene cancel - cancel the queued scene");
+		#ifdef SESSION_SCENE_CONTEXTS
+			Serial_println("    scene info [1-10] - scenes' modulation: how many settings each changes, or what that one changes");
+			Serial_println("    scene store <1-10> - that scene keeps how modulation differs from the project now (like Shift + Scene Launch)");
+			Serial_println("    scene clear <1-10> - that scene forgets its modulation; the sound doesn't change (like holding Clip Stop + Scene Launch)");
+		#endif
 	}
 
 	inline void print_status() {
@@ -59,6 +65,28 @@ namespace session_scenes_console {
 			print_status();
 			return true;
 		}
+		#ifdef SESSION_SCENE_CONTEXTS
+			// the rest of the line is the scene's number, 1-10
+			const int8_t section = static_cast<int8_t>(atoi(phrases_text) - 1);
+			if (strcmp(argument, "info") == 0) {
+				session_scene_print_info(section);
+				return true;
+			}
+			if (
+				strcmp(argument, "store") == 0
+				|| strcmp(argument, "clear") == 0
+			) {
+				if (!scene_valid(section)) {
+					Serial_printf("No scene %s: use 1-%u\n", phrases_text, static_cast<unsigned>(scene_count()));
+					return true;
+				}
+				if (strcmp(argument, "store") == 0)
+					session_scene_store(section);
+				else
+					session_scene_clear(section);
+				return true;
+			}
+		#endif
 
 		const int number = atoi(argument);
 		uint8_t phrases = 1;

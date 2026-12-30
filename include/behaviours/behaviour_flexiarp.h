@@ -16,6 +16,11 @@
 
 #include "midi/midi_mapper_matrix_manager.h"
 
+#ifdef ENABLE_PARAMETERS
+    #include "session/parameter_knob.h"
+    #include "session/function_knob.h"
+#endif
+
 #ifdef USE_UCLOCK
     #include "uClock.h"
 #endif
@@ -38,6 +43,8 @@ class VirtualBehaviour_FlexiArp : public VirtualBehaviour_EuclidianBase {
   public:
     // for storing the next 3 source_ids (first is regular source_id variable in DeviceBehaviourUltimateBase) for the 4 FlexiArp patterns
     source_id_t source_ids[NUM_FLEXIARP_PATTERNS-1] = { -1, -1, -1 };
+    // "Flexi All": every channel's notes as well, to route them all with one connection
+    source_id_t all_source_id = -1;
 
     VirtualBehaviour_FlexiArp() : DeviceBehaviourUltimateBase () {
         this->output_processor = new MIDIOutputProcessor(this);
@@ -45,8 +52,10 @@ class VirtualBehaviour_FlexiArp : public VirtualBehaviour_EuclidianBase {
         // one FlexiArpOutput per source, each an independent arpeggiator; the patterns trigger them
         for (int i = 0 ; i < NUM_FLEXIARP_PATTERNS ; i++) {
             char label[32];
-            snprintf(label, 32, "FlexiArp Ch%i", i+1);
-            this->output_processor->addNode(new FlexiArpOutput(label, this, i+1));
+            snprintf(label, 32, "Flexi Out %c", 'A' + i);
+            FlexiArpOutput* output = new FlexiArpOutput(label, this, i+1);
+            this->arp_outputs[i] = output;
+            this->output_processor->addNode(output);
         }
 
         #ifdef ENABLE_SCREEN
@@ -78,6 +87,8 @@ class VirtualBehaviour_FlexiArp : public VirtualBehaviour_EuclidianBase {
         } else {
             midi_matrix_manager->processNoteOn(this->source_id, note, velocity);
         }
+        if (this->all_source_id >= 0)
+            midi_matrix_manager->processNoteOn(this->all_source_id, note, velocity);
     }
 
     // virtual void sendNoteOff(uint8_t note, uint8_t velocity, uint8_t channel) override {
@@ -90,7 +101,185 @@ class VirtualBehaviour_FlexiArp : public VirtualBehaviour_EuclidianBase {
         } else {
             midi_matrix_manager->processNoteOff(this->source_id, note, velocity);
         }
+        if (this->all_source_id >= 0)
+            midi_matrix_manager->processNoteOff(this->all_source_id, note, velocity);
     }
+
+    #ifdef ENABLE_PARAMETERS
+        // Session device-knob pages: "Groups" (as EucDrums), then 3 unused.
+        // Then the one page per channel on the next bank row. 
+        // The top row edits pattern N, the bottom row output N: always output N, whichever output the pattern is
+        // routed to; the page name shows a re-routing. See docs/session-knobs.md.
+        virtual uint8_t get_lane_knob_page_count() override {
+            return 1 + NUM_FLEXIARP_PATTERNS + 3;   // 0 is groups, 1-3 are unused for now, 4-7 are the patterns
+        }
+
+        virtual bool get_lane_knob_page(uint8_t index, LaneKnobPage& page) override {
+            if (index >= this->get_lane_knob_page_count())
+                return false;
+            page = LaneKnobPage();
+            if (index == 0)
+                return this->get_groups_page(page);
+
+            if (index == 1 || index == 2 || index == 3)
+                // Not used yet
+                return false;
+
+            // put the channels 1-4 on banks 5 to 8
+            const uint8_t channel = index - 4;
+            this->build_arp_output_knobs();
+            this->place_arp_pattern_row(channel, &page.knobs[0]);
+            this->place_arp_output_row(channel, &page.knobs[LaneKnobPage::knobs_per_row]);
+            page.name = this->arp_page_name(channel);
+
+            #ifdef ENABLE_SCREEN
+                // flash the whole page in the pattern's colour, as in its menu pages
+                EuclidianPattern* pattern = this->get_pattern(channel);
+                if (pattern != nullptr) {
+                    for (uint8_t knob = 0; knob < LaneKnobPage::knob_count; ++knob)
+                        page.knobs[knob].set_colour(pattern->get_colour());
+                }
+            #endif
+            return true;
+        }
+
+        #ifdef ENABLE_SCREEN
+            // "Groups": the densities page; a channel: its pattern's page, then its output's
+            virtual uint8_t get_lane_knob_menu_pages(uint8_t index, page_t** pages, uint8_t capacity) override {
+
+                if (index == 0)
+                    return VirtualBehaviour_EuclidianBase::get_lane_knob_menu_pages(index, pages, capacity);
+
+                if (index > 0 && index < 4)
+                    //Not used yet
+                    return 0;
+
+                const uint8_t channel = index - 4;
+                uint8_t count = 0;
+                EuclidianPattern* pattern = this->get_pattern(channel);
+                if (count < capacity && pattern != nullptr && pattern->menu_page != nullptr)
+                    pages[count++] = pattern->menu_page;
+
+                FlexiArpOutput* output = this->arp_outputs[channel];
+                if (count < capacity && output != nullptr && output->menu_page != nullptr)
+                    pages[count++] = output->menu_page;
+                    
+                return count;
+            }
+        #endif
+
+    private:
+        FlexiArpOutput* arp_outputs[NUM_FLEXIARP_PATTERNS] = {};
+
+        struct ArpOutputKnobs {
+            ParameterKnob* degree = nullptr;
+            ParameterKnob* next_mode = nullptr;
+            ParameterKnob* change_every = nullptr;
+            FunctionKnob* octave = nullptr;
+        };
+        ArpOutputKnobs arp_output_knobs[NUM_FLEXIARP_PATTERNS];
+        bool arp_output_knobs_built = false;
+        char arp_page_names[NUM_FLEXIARP_PATTERNS][24] = {};
+
+        static ParameterKnob* make_whole_number_knob(FloatParameter* parameter, const char* label, const char* owner_label) {
+            if (parameter == nullptr)
+                return nullptr;
+            ParameterKnob* knob = new ParameterKnob(parameter, label, owner_label);
+            knob->value_step = whole_number_step(parameter);
+            return knob;
+        }
+
+        // Parameters exist once setup is done, so the knobs are made on first use.
+        void build_arp_output_knobs() {
+            if (this->arp_output_knobs_built)
+                return;
+            this->arp_output_knobs_built = true;
+
+            for (uint8_t channel = 0; channel < NUM_FLEXIARP_PATTERNS; ++channel) {
+                FlexiArpOutput* output = this->arp_outputs[channel];
+                if (output == nullptr)
+                    continue;
+                ArpOutputKnobs& knobs = this->arp_output_knobs[channel];
+                ParameterList* parameters = output->get_parameters();
+                const char* owner = output->label;
+                knobs.degree = make_whole_number_knob(find_parameter(parameters, "Base Degree"), "Base degree", owner);
+                knobs.next_mode = make_whole_number_knob(find_parameter(parameters, "Next mode"), "Next mode", owner);
+                knobs.change_every = make_whole_number_knob(find_parameter(parameters, "Change every"), "Change every", owner);
+                knobs.octave = new FunctionKnob(
+                    "Octave",
+                    owner,
+                    [](void* context) -> double {
+                        return static_cast<MIDINoteOutput*>(context)->get_octave();
+                    },
+                    [](void* context, double value) {
+                        static_cast<MIDINoteOutput*>(context)->set_octave(static_cast<int_fast8_t>(value + 0.5));
+                    },
+                    output,
+                    0,
+                    10
+                );
+            }
+        }
+
+        static void place_arp_knob(LaneKnob& slot, DirectControlHost* host, const DirectControl* control, const char* short_label) {
+            if (
+                host == nullptr
+                || control == nullptr
+            )
+                return;
+            slot = LaneKnob(host, control, short_label);
+        }
+
+        // pattern N's steps, pulses, rotation and duration, as on EucDrums' pattern pages
+        void place_arp_pattern_row(uint8_t channel, LaneKnob* row) {
+            static const char* const short_labels[LaneKnobPage::knobs_per_row] = {"Stps", "Puls", "Rot", "Dur"};
+            EuclidianPattern* pattern = this->get_pattern(channel);
+            if (pattern == nullptr)
+                return;
+            for (uint8_t control = 0; control < LaneKnobPage::knobs_per_row; ++control)
+                place_arp_knob(row[control], pattern, pattern->get_direct_control(control), short_labels[control]);
+        }
+
+        // output N: base degree, next mode, change every, octave
+        void place_arp_output_row(uint8_t channel, LaneKnob* row) {
+            ArpOutputKnobs& knobs = this->arp_output_knobs[channel];
+            place_arp_knob(row[0], knobs.degree, knobs.degree, "Degr");
+            place_arp_knob(row[1], knobs.next_mode, knobs.next_mode, "Next");
+            place_arp_knob(row[2], knobs.change_every, knobs.change_every, "Evry");
+            place_arp_knob(row[3], knobs.octave, knobs.octave, "Oct");
+        }
+
+        // "Pat2 / Out B"; "Pat2>Out C / Out B" when pattern 2 is routed to another output
+        const char* arp_page_name(uint8_t channel) {
+            char* name = this->arp_page_names[channel];
+            const size_t size = sizeof(this->arp_page_names[channel]);
+            const unsigned number = channel + 1;
+            const char letter = 'A' + channel;
+            const char* routed_to = nullptr;
+            EuclidianPattern* pattern = this->get_pattern(channel);
+            if (pattern != nullptr)
+                routed_to = pattern->get_output_label();
+            FlexiArpOutput* output = this->arp_outputs[channel];
+            if (
+                routed_to == nullptr
+                || output == nullptr
+                || strcmp(routed_to, output->label) == 0
+            ) {
+                snprintf(name, size, "Pat%u / Out %c", number, letter);
+                return name;
+            }
+            snprintf(name, size, "Pat%u>%s / Out %c", number, short_output_name(routed_to), letter);
+            return name;
+        }
+
+        // "Flexi Out C" -> "Out C"
+        static const char* short_output_name(const char* label) {
+            static const char prefix[] = "Flexi ";
+            if (strncmp(label, prefix, sizeof(prefix) - 1) == 0)
+                return label + sizeof(prefix) - 1;
+            return label;
+        }
+    #endif
 };
 
 extern VirtualBehaviour_FlexiArp *behaviour_flexiarp;

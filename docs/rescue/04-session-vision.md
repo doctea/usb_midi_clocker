@@ -118,3 +118,4 @@ Set up what comes next while the current sound carries on, then move to it when 
   - a modulatable machinegun rate.
 - **FlexiArp outputs:** more settings than one page holds, via shift layers or context pages.
 - **Hanging notes:** keep a running list of anywhere notes can get stuck, and fix them.
+

@@ -136,6 +136,7 @@
 #endif
 
 #define ENABLE_TURINGMACHINE
+#define ENABLE_ACID
 #define ENABLE_FLEXIARP
 
 // enable MIDI looping for MPK49
@@ -181,6 +182,7 @@
 
     #ifdef PCB_STUDIO
         #define ENABLE_APC40MKII
+        #define ENABLE_APCKEY25
     #endif
 
     #define ENABLE_BEATSTEP

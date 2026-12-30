@@ -7,23 +7,24 @@
 
 #include "behaviours/behaviour_manager.h"
 
+#include "behaviours/behaviour_apckey25.h"
+#include "behaviours/behaviour_apcmini.h"
 #include "behaviours/behaviour_bamble.h"
-#include "behaviours/behaviour_craftsynth.h"
-#include "behaviours/behaviour_skulptsynth.h"
-#include "behaviours/behaviour_mpk49.h"
 #include "behaviours/behaviour_beatstep.h"
-#include "behaviours/behaviour_keystep.h"
-
 #include "behaviours/behaviour_bitbox.h"
-#include "behaviours/behaviour_neutron.h"
-#include "behaviours/behaviour_lestrum.h"
-#include "behaviours/behaviour_drumkit.h"
+#include "behaviours/behaviour_craftsynth.h"
 #include "behaviours/behaviour_dptlooper.h"
+#include "behaviours/behaviour_drumkit.h"
+#include "behaviours/behaviour_keystep.h"
+#include "behaviours/behaviour_lestrum.h"
+#include "behaviours/behaviour_microlidian.h"
+#include "behaviours/behaviour_mpk49.h"
+#include "behaviours/behaviour_neutron.h"
+#include "behaviours/behaviour_skulptsynth.h"
+
 #include "behaviours/behaviour_kawair50.h"
 #include "behaviours/behaviour_midimuso_4pv.h"
 #include "behaviours/behaviour_midimuso_4mv.h"
-
-#include "behaviours/behaviour_microlidian.h"
 
 #include "behaviours/behaviour_cvinput.h"
 #include "behaviours/behaviour_cvoutput.h"
@@ -34,10 +35,9 @@
 
 #include "behaviours/behaviour_gate_sequencer.h"
 
-#include "behaviours/behaviour_apcmini.h"
-
 #include "behaviours/behaviour_euclidianrhythms.h"
 #include "behaviours/behaviour_turingmachine.h"
+#include "behaviours/behaviour_acid.h"
 #include "behaviours/behaviour_flexiarp.h"
 
 #include "behaviours/behaviour_progression.h"
@@ -297,25 +297,33 @@ void setup_midi_mapper_matrix_manager() {
     behaviour_displayer->target_id = midi_matrix_manager->register_target(make_midioutputwrapper((const char*)"Displayer", behaviour_displayer, 1));
     behaviour_displayer->source_id = midi_matrix_manager->register_source("Displayer", 0, behaviour_displayer);
 
-    #ifdef ENABLE_TD3
-        midi_matrix_manager->register_target(make_midioutputwrapper("TD3", behaviour_td3));
-        midi_matrix_manager->register_source(behaviour_td3, "TD3");
-    #endif      
+    #ifdef ENABLE_USB
 
-    #if defined(ENABLE_BAMBLE) && defined(ENABLE_BAMBLE_OUTPUT)
-        behaviour_bamble->self_register_midi_matrix_targets(midi_matrix_manager);
-    #endif
+        #ifdef ENABLE_APCKEY25
+            midi_matrix_manager->register_target(make_midioutputwrapper("APCKey25", behaviour_apckey25));
+            midi_matrix_manager->register_source(behaviour_apckey25, "APCKey25");
+        #endif
 
-    #ifdef ENABLE_CRAFTSYNTH_USB
-        behaviour_craftsynth->target_id = midi_matrix_manager->register_target(make_midioutputwrapper((const char*)"USB : CraftSynth : ch 1", behaviour_craftsynth, 1));
-    #endif
+        #ifdef ENABLE_TD3
+            midi_matrix_manager->register_target(make_midioutputwrapper("TD3", behaviour_td3));
+            midi_matrix_manager->register_source(behaviour_td3, "TD3");
+        #endif      
 
-    #ifdef ENABLE_SKULPTSYNTH_USB
-        behaviour_skulptsynth->target_id = midi_matrix_manager->register_target(make_midioutputwrapper((const char*)"USB : SkulptSynth : ch 1", behaviour_skulptsynth, 1));
-    #endif
+        #if defined(ENABLE_BAMBLE) && defined(ENABLE_BAMBLE_OUTPUT)
+            behaviour_bamble->self_register_midi_matrix_targets(midi_matrix_manager);
+        #endif
 
-    #if defined(ENABLE_BAMBLE) && defined(ENABLE_BAMBLE_INPUT)
-        behaviour_bamble->self_register_midi_matrix_sources(midi_matrix_manager);
+        #ifdef ENABLE_CRAFTSYNTH_USB
+            behaviour_craftsynth->target_id = midi_matrix_manager->register_target(make_midioutputwrapper((const char*)"USB : CraftSynth : ch 1", behaviour_craftsynth, 1));
+        #endif
+
+        #ifdef ENABLE_SKULPTSYNTH_USB
+            behaviour_skulptsynth->target_id = midi_matrix_manager->register_target(make_midioutputwrapper((const char*)"USB : SkulptSynth : ch 1", behaviour_skulptsynth, 1));
+        #endif
+
+        #if defined(ENABLE_BAMBLE) && defined(ENABLE_BAMBLE_INPUT)
+            behaviour_bamble->self_register_midi_matrix_sources(midi_matrix_manager);
+        #endif
     #endif
 
     #ifdef ENABLE_PC_USB_MIDI
@@ -417,17 +425,27 @@ void setup_midi_mapper_matrix_manager() {
     #endif
 
     #ifdef ENABLE_TURINGMACHINE
-        behaviour_turingmachine->source_id     = midi_matrix_manager->register_source("TuringMachine Ch1", 1, behaviour_turingmachine, "ch1");
-        behaviour_turingmachine->source_ids[0] = midi_matrix_manager->register_source("TuringMachine Ch2", 2, behaviour_turingmachine, "ch2");
-        behaviour_turingmachine->source_ids[1] = midi_matrix_manager->register_source("TuringMachine Ch3", 3, behaviour_turingmachine, "ch3");
-        behaviour_turingmachine->source_ids[2] = midi_matrix_manager->register_source("TuringMachine Ch4", 4, behaviour_turingmachine, "ch4");
+        behaviour_turingmachine->source_id     = midi_matrix_manager->register_source("TM Out A", 1, behaviour_turingmachine, "Out A");
+        behaviour_turingmachine->source_ids[0] = midi_matrix_manager->register_source("TM Out B", 2, behaviour_turingmachine, "Out B");
+        behaviour_turingmachine->source_ids[1] = midi_matrix_manager->register_source("TM Out C", 3, behaviour_turingmachine, "Out C");
+        behaviour_turingmachine->source_ids[2] = midi_matrix_manager->register_source("TM Out D", 4, behaviour_turingmachine, "Out D");
+        behaviour_turingmachine->all_source_id = midi_matrix_manager->register_source("TM All", 0, behaviour_turingmachine, "All");
+    #endif
+
+    #ifdef ENABLE_ACID
+        behaviour_acid->source_id     = midi_matrix_manager->register_source("Acid Out A", 1, behaviour_acid, "Out A");
+        behaviour_acid->source_ids[0] = midi_matrix_manager->register_source("Acid Out B", 2, behaviour_acid, "Out B");
+        behaviour_acid->source_ids[1] = midi_matrix_manager->register_source("Acid Out C", 3, behaviour_acid, "Out C");
+        behaviour_acid->source_ids[2] = midi_matrix_manager->register_source("Acid Out D", 4, behaviour_acid, "Out D");
+        behaviour_acid->all_source_id = midi_matrix_manager->register_source("Acid All", 0, behaviour_acid, "All");
     #endif
 
     #ifdef ENABLE_FLEXIARP
-        behaviour_flexiarp->source_id   = midi_matrix_manager->register_source("FlexiArp Ch1", 1, behaviour_flexiarp, "ch1");
-        behaviour_flexiarp->source_ids[0] = midi_matrix_manager->register_source("FlexiArp Ch2", 2, behaviour_flexiarp, "ch2");
-        behaviour_flexiarp->source_ids[1] = midi_matrix_manager->register_source("FlexiArp Ch3", 3, behaviour_flexiarp, "ch3");
-        behaviour_flexiarp->source_ids[2] = midi_matrix_manager->register_source("FlexiArp Ch4", 4, behaviour_flexiarp, "ch4");
+        behaviour_flexiarp->source_id   = midi_matrix_manager->register_source("Flexi Out A", 1, behaviour_flexiarp, "Out A");
+        behaviour_flexiarp->source_ids[0] = midi_matrix_manager->register_source("Flexi Out B", 2, behaviour_flexiarp, "Out B");
+        behaviour_flexiarp->source_ids[1] = midi_matrix_manager->register_source("Flexi Out C", 3, behaviour_flexiarp, "Out C");
+        behaviour_flexiarp->source_ids[2] = midi_matrix_manager->register_source("Flexi Out D", 4, behaviour_flexiarp, "Out D");
+        behaviour_flexiarp->all_source_id = midi_matrix_manager->register_source("Flexi All", 0, behaviour_flexiarp, "All");
     #endif
 
     behaviour_sequencer_gates->source_id = midi_matrix_manager->register_source("Gate Sequencer", GM_CHANNEL_DRUMS, behaviour_sequencer_gates);

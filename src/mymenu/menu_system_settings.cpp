@@ -51,7 +51,7 @@ void setup_system_settings_menu() {
     #ifdef ENABLE_SD
         system_settings_fileviewer = new PageFileViewerMenuItem("System");
         menu->add(system_settings_fileviewer);
-        update_system_settings_filename(String(storage::get_system_settings_filename()));
+        update_system_settings_filename(storage::get_system_settings_filename());
     #endif
 }
 

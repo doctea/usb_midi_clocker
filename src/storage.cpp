@@ -5,6 +5,8 @@
 #include "behaviours/behaviour_manager.h"	// idempotent
 
 #include "mymenu/menu_fileviewers.h"
+#include "load_report.h"
+#include "legacy_names.h"
 
 #include <cstddef>
 #include <util/atomic.h>
@@ -308,7 +310,7 @@ bool save_scene(int project_number, uint8_t scene_number, savestate *input, bool
 		}
 		Serial_printf("save_scene took %lu micros\n", micros() - micros_start);
 
-		update_scene_filename(String(filename));
+		update_scene_filename(filename);
 		messages_log_add(String("Saved snapshot ") + String(project_number) + ":" + String(scene_number));
 		return true;
 	#endif
@@ -355,7 +357,7 @@ bool save_system_settings(bool debug) {
 			Serial_printf(F("Failed to save system settings to %s\n"), filename);
 			messages_log_add(String("Failed to save system settings"));
 		}
-		update_system_settings_filename(String(filename));
+		update_system_settings_filename(filename);
 		return ok;
 	#endif
 
@@ -372,14 +374,16 @@ bool load_system_settings(bool debug) {
 		char *filename = get_system_settings_filename();
 		if (debug) Serial_printf(F("load_system_settings() opening %s\n"), filename);
 
+		sl_recover_interrupted_save(filename);		// or the check below would miss a file it could restore
 		if (!SD.exists(filename)) {
 			messages_log_add(String("System settings file does not exist: ") + String(filename));
-			update_system_settings_filename(String(filename));
+			update_system_settings_filename(filename);
 			return false;
 		}
 
 		uint32_t micros_start = micros();
 		bool ok = sl_load_from_file(filename, SL_SCOPE_SYSTEM);
+		legacy_names_loaded("system settings");
 		if (ok) {
 			Serial_printf(F("Loaded system settings in %lu microseconds.\n"), micros() - micros_start);
 			messages_log_add(String("Loaded system settings"));
@@ -387,7 +391,7 @@ bool load_system_settings(bool debug) {
 			Serial_printf(F("Failed to load system settings from %s (missing or unreadable).\n"), filename);
 			messages_log_add(String("No system settings file found"));
 		}
-		update_system_settings_filename(String(filename));
+		update_system_settings_filename(filename);
 		return ok;
 	#endif
 
@@ -418,6 +422,10 @@ bool take_queued_scene_load(int& project_number, uint8_t& scene_number) {
 
 bool load_scene(int project_number, uint8_t scene_number, savestate *output, bool debug) {
 	#ifdef ENABLE_SD
+		char what[32];
+		snprintf(what, sizeof(what), "snapshot %i:%i", project_number, scene_number);
+		last_load_report.begin(what);
+
 		bool lock_acquired = false;
 		ATOMIC_BLOCK(ATOMIC_RESTORESTATE) {
 			if (!global_load_lock) {
@@ -425,11 +433,15 @@ bool load_scene(int project_number, uint8_t scene_number, savestate *output, boo
 				lock_acquired = true;
 			}
 		}
-		if (!lock_acquired) return false;
+		if (!lock_acquired) {
+			Serial_printf(F("Load of %s skipped: another load is still running.\n"), what);
+			last_load_report.finish_busy();
+			return false;
+		}
 
 		messages_log_add(String("Loading snapshot ") + String(scene_number));
 		char *filename = get_scene_filename(project_number, scene_number);
-		update_scene_filename(String(filename));
+		update_scene_filename(filename);
 		if (debug) Serial_printf(F("load_scene(%i,%i) from %s\n"), project_number, scene_number, filename);
 
 		uint32_t micros_start = micros();
@@ -438,26 +450,32 @@ bool load_scene(int project_number, uint8_t scene_number, savestate *output, boo
 			filename,
 			SL_SCOPE_SCENE,
 			scene_load_owners,
-			SCENE_LOAD_MAX_OWNERS
+			SCENE_LOAD_MAX_OWNERS,
+			nullptr,
+			nullptr,
+			LoadReport::failure_callback,
+			&last_load_report
 		);
-		bool ok = report.read_ok && report.failed == 0;
+		last_load_report.finish(report);
+		legacy_names_loaded(what);
+		// settings that no longer exist are skipped, which doesn't make the load a failure
+		const bool ok = last_load_report.ok();
 		uint32_t total_us = micros() - micros_start;
 		Serial_printf(
-			F("Scene load for snapshot %i:%i: %lu us, %u applied, %u unchanged, %u failed, %s read (result: %s).\n"),
+			F("Scene load for snapshot %i:%i: %lu us, %u applied, %u unchanged, %u skipped, %u failed, %s read (result: %s).\n"),
 			project_number,
 			scene_number,
 			total_us,
-			(unsigned)report.applied,
-			(unsigned)report.unchanged,
-			(unsigned)report.failed,
+			(unsigned)last_load_report.applied,
+			(unsigned)last_load_report.unchanged,
+			(unsigned)last_load_report.skipped,
+			(unsigned)last_load_report.failed,
 			report.bulk_read ? "bulk" : "streaming",
 			ok ? "success" : "failure"
 		);
 		if (!report.read_ok) Serial_println(F("Scene file missing or read incomplete."));
-		if (report.unresolved) Serial_printf(F("Snapshot %i:%i has %u unresolved settings.\n"),
-			project_number, scene_number, (unsigned)report.unresolved);
 		if (report.owner_capacity_exceeded) Serial_println(F("Scene notification workspace full; some settings were skipped."));
-		if (report.failed) Serial_println(F("Scene load partially applied; some settings failed."));
+		if (report.failed) Serial_println(F("Some lines weren't applied: `loadreport` lists them."));
 
 		ATOMIC_BLOCK(ATOMIC_RESTORESTATE) {
 			global_load_lock = false;
@@ -528,6 +546,8 @@ void setup_saveloadlib() {
 	// set up file read buffer for sl_load_from_file -- also much faster than EXTMEM new() on demand
 	EXTMEM static char sl_file_buf[READ_FILE_BUF_SIZE];
 	sl_set_file_read_buffer(sl_file_buf, READ_FILE_BUF_SIZE);
+
+	setup_legacy_names();
 
 	settings_root = new SettingsRoot();
 

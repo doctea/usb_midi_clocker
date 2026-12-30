@@ -82,6 +82,10 @@ class VirtualBehaviour_Progression : virtual public VirtualBehaviourBase {
     VirtualBehaviour_Progression() : DeviceBehaviourUltimateBase() {
         this->set_path_segment("progression");
 
+        // a chord change mid-chord (modulation, the second chord in a bar) leaves notes that don't change
+        // playing; turned on in the menu as "Retrigger held notes"
+        this->chord_player->set_retrigger_held_notes(false);
+
         // Wire up arranger callbacks
         arranger->on_chord_changed([this](const chord_identity_t& chord, bool requantise) {
             this->chord_arrived(chord, requantise);
@@ -106,6 +110,12 @@ class VirtualBehaviour_Progression : virtual public VirtualBehaviourBase {
     chord_identity_t held_chord;
     bool rejoin_pending = false;
     scale_identity_t last_scale;    // to tell a change of key from a change of chord
+
+    // A change of harmony is replayed at the next clock tick, not when it's announced. Modulation and
+    // menus change the harmony from the main loop, but chords arrive from the clock interrupt, and the
+    // MIDI matrix's note ledger isn't safe to use from both at once (it gave stuck notes).
+    volatile bool replay_pending = false;
+    volatile bool replay_key_changed = false;
 
     // The chord that's sounding, for the APC Mini: its grid column, and whether it's that column's
     // second chord. Follows what's heard, so a held chord stays marked while the song moves on.
@@ -141,6 +151,8 @@ class VirtualBehaviour_Progression : virtual public VirtualBehaviourBase {
         if (this->chord_lock != LaneLock::Unlocked) {
             if (this->held_chord.is_valid_chord())
                 this->chord_player->play_chord(this->held_chord);
+            this->replay_pending = false;      // just played, in the current key
+            this->replay_key_changed = false;
             return;
         }
         this->rejoin_pending = false;
@@ -150,6 +162,8 @@ class VirtualBehaviour_Progression : virtual public VirtualBehaviourBase {
         this->play_chord(chord, requantise);
         if (chord.is_valid_chord())
             this->held_chord = conductor->get_chord_identity();     // hold what's heard, modulation included
+        this->replay_pending = false;          // just played, with the latest harmony
+        this->replay_key_changed = false;
     }
 
     virtual const char *get_label() override {
@@ -228,6 +242,16 @@ class VirtualBehaviour_Progression : virtual public VirtualBehaviourBase {
         register_setting(new VarSetting<uint8_t>("Chord octave",    "Progression", &chord_octave), SL_SCOPE_SCENE | SL_SCOPE_CLIP);
         register_setting(new VarSetting<uint8_t>("Bass octave",     "Progression", &bass_octave), SL_SCOPE_SCENE | SL_SCOPE_CLIP);
         register_setting(new VarSetting<uint8_t>("Topline octave",  "Progression", &topline_octave), SL_SCOPE_SCENE | SL_SCOPE_CLIP);
+        register_setting(
+            new LSaveableSetting<bool>(
+                "Retrigger held notes",
+                "Progression",
+                nullptr,
+                [this](bool retrigger) { this->chord_player->set_retrigger_held_notes(retrigger); },
+                [this]() -> bool { return this->chord_player->is_retrigger_held_notes(); }
+            ),
+            SL_SCOPE_SCENE | SL_SCOPE_CLIP
+        );
 
         // The global key and the chord rate belong to the conductor and the arranger, and are saved with
         // the project there. These copies make them part of the Progression lane's clips (and scenes),
@@ -547,6 +571,7 @@ class VirtualBehaviour_Progression : virtual public VirtualBehaviourBase {
     }
 
     virtual void on_tick(uint32_t tick) override {
+        this->replay_if_harmony_changed();
         if (this->chord_lock != LaneLock::Unlocked)
             return;     // held: the second chord waits too
         if (!this->second_chord_due(tick))
@@ -789,12 +814,27 @@ class VirtualBehaviour_Progression : virtual public VirtualBehaviourBase {
     // itself; the matrix leaves its held notes alone rather than re-quantising them.
     virtual bool regenerates_notes_on_harmony_change() override { return true; }
 
+    // Only notes the change here: it's replayed at the next tick, by replay_if_harmony_changed().
     virtual void on_harmony_changed() override {
         const scale_identity_t &scale = conductor->get_scale_identity();
         const bool key_changed =
             scale.root_note != this->last_scale.root_note
             || scale.scale_number != this->last_scale.scale_number;
         this->last_scale = scale;
+
+        // key first, so a tick in between never sees the replay without it
+        if (key_changed)
+            this->replay_key_changed = true;
+        this->replay_pending = true;
+    }
+
+    // Called from on_tick(), in the clock interrupt like the rest of the chord playing.
+    void replay_if_harmony_changed() {
+        if (!this->replay_pending)
+            return;
+        const bool key_changed = this->replay_key_changed;
+        this->replay_pending = false;
+        this->replay_key_changed = false;
 
         if (!this->chord_player->is_playing_chord)
             return;
@@ -811,8 +851,8 @@ class VirtualBehaviour_Progression : virtual public VirtualBehaviourBase {
         }
 
         const chord_identity_t &chord = this->sounding_chord();
-        if (debug) Serial_printf("behaviour_progression#on_harmony_changed: re-playing chord %i\n", chord.degree);
-        this->chord_player->stop_chord();
+        if (debug) Serial_printf("behaviour_progression#replay_if_harmony_changed: re-playing chord %i\n", chord.degree);
+        // play_chord() stops the old chord itself, or only the notes that change (see "Retrigger held notes")
         this->chord_player->play_chord(chord);
     }
 
@@ -1173,6 +1213,13 @@ class VirtualBehaviour_Progression : virtual public VirtualBehaviourBase {
                 0, 10, true, true
             ));
             menuitems->add(limit_ranges_bar);
+
+            // off: when the chord changes while it's playing, notes that are in both chords keep playing
+            menuitems->add(new LambdaToggleControl(
+                "Retrigger held notes",
+                [=](bool retrigger) -> void { this->chord_player->set_retrigger_held_notes(retrigger); },
+                [=]() -> bool { return this->chord_player->is_retrigger_held_notes(); }
+            ));
 
             //this->sequencer->make_menu_items(menu, true);
             //this->output_processor->create_menu_items(true);

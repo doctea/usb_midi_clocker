@@ -35,6 +35,8 @@ class VirtualBehaviour_TuringMachine : virtual public DeviceBehaviourUltimateBas
 public:
 	// for storing the next 3 source_ids (first is regular source_id variable in DeviceBehaviourUltimateBase) for the 4 TuringMachine patterns
 	source_id_t source_ids[NUM_TURINGMACHINE_PATTERNS-1] = { -1, -1, -1 };
+	// "TM All": every channel's notes as well, to route them all with one connection
+	source_id_t all_source_id = -1;
 
 	VirtualBehaviour_TuringMachine() : DeviceBehaviourUltimateBase () {
 		this->output_processor = new MIDIOutputProcessor(this);
@@ -59,7 +61,7 @@ public:
 		// Add output nodes for multi-source routing via MIDI channels
 		for (int i = 0 ; i < NUM_TURINGMACHINE_PATTERNS ; i++) {
 			char label[32];
-			snprintf(label, 32, "TuringMachine_%i", i+1);
+			snprintf(label, 32, "TM Out %c", 'A' + i);
 			this->outputs[i] = new MIDINoteOutput(label, this, i+1);
 			this->output_processor->addNode(this->outputs[i]);
 		}
@@ -149,6 +151,8 @@ public:
 		} else {
 			midi_matrix_manager->processNoteOn(this->source_id, note, velocity);
 		}
+		if (this->all_source_id >= 0)
+			midi_matrix_manager->processNoteOn(this->all_source_id, note, velocity);
 	}
 
 	// virtual void sendNoteOff(uint8_t note, uint8_t velocity, uint8_t channel) override {
@@ -161,6 +165,8 @@ public:
 		} else {
 			midi_matrix_manager->processNoteOff(this->source_id, note, velocity);
 		}
+		if (this->all_source_id >= 0)
+			midi_matrix_manager->processNoteOff(this->all_source_id, note, velocity);
 	}
 
 	bool already_initialised = false;
@@ -282,10 +288,10 @@ public:
 		PatternKnobs lane_pattern_knobs[NUM_TURINGMACHINE_PATTERNS];
 		OutputKnobs lane_output_knobs[NUM_TURINGMACHINE_PATTERNS];
 		char pattern_names[NUM_TURINGMACHINE_PATTERNS][8] = {};		// "TM 1": shown when a knob turns
-		char output_names[NUM_TURINGMACHINE_PATTERNS][8] = {};		// "Out 1"
+		char output_names[NUM_TURINGMACHINE_PATTERNS][8] = {};		// "Out A"
 		bool lane_knobs_built = false;
 
-		// A pattern's Parameter, e.g. "steps" finds "TM 0 steps" for the first pattern.
+		// A pattern's Parameter, e.g. "steps" finds "TM 1 steps" for the first pattern.
 		FloatParameter* find_pattern_parameter(uint8_t index, const char* parameter_name) {
 			TuringMachinePattern* pattern = this->get_turing_pattern(index);
 			if (pattern == nullptr)
@@ -316,7 +322,7 @@ public:
 
 			for (uint8_t index = 0; index < NUM_TURINGMACHINE_PATTERNS; ++index) {
 				snprintf(this->pattern_names[index], sizeof(this->pattern_names[index]), "TM %u", static_cast<unsigned>(index + 1));
-				snprintf(this->output_names[index], sizeof(this->output_names[index]), "Out %u", static_cast<unsigned>(index + 1));
+				snprintf(this->output_names[index], sizeof(this->output_names[index]), "Out %c", 'A' + index);
 				this->build_pattern_knobs(index);
 				this->build_output_knobs(index);
 			}

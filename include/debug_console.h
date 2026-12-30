@@ -8,6 +8,8 @@
 
 #include "project.h"
 #include "project_debug_console.h"
+#include "load_report.h"
+#include "legacy_names.h"
 #include "storage.h"
 #include "midi/midi_note_debug_console.h"
 #include "behaviours/behaviour_beatstep.h"
@@ -420,8 +422,20 @@ bool execute_command(const char *command_line) {
     } else if (strcmp(command, "projects") == 0) {
         execute_projects_console_command();
         return true;
+    } else if (strcmp(command, "loadreport") == 0) {
+        execute_load_report_console_command();
+        return true;
+    } else if (strcmp(command, "legacynames") == 0) {
+        execute_legacy_names_console_command();
+        return true;
     } else if (strcmp(command, "name") == 0) {
         execute_name_console_command(arg1, arg2);
+        return true;
+    } else if (strcmp(command, "newsong") == 0) {
+        execute_new_song_console_command();
+        return true;
+    } else if (strcmp(command, "import") == 0) {
+        execute_import_console_command(arg1, arg2);
         return true;
     } else if (strcmp(command, "list") == 0) {
         // list files and filesize on SD card in given project folder
@@ -563,18 +577,32 @@ bool execute_command(const char *command_line) {
             return true;
         }
         if (strcmp(arg1, "proj") == 0) {
-            // load project settings from the specified file
-            if (arg2[0] == '\0') {
-                Serial_println("Usage: load proj <filename>");
+            if (
+                arg2[0] == '\0'
+                || (strcmp(arg2, "cancel") != 0 && !isdigit((unsigned char)arg2[0]))
+            ) {
+                Serial_println("Usage: load proj <number> [next] | load proj cancel");
+                return true;
+            }
+            if (strcmp(arg2, "cancel") == 0) {
+                if (!project->is_load_queued()) {
+                    Serial_println("No project load is queued");
+                    return true;
+                }
+                project->cancel_queued_load();
                 return true;
             }
             int project_number = atoi(arg2);
-            if (project_number < 0) {
-                Serial_printf("Invalid project number: %i\n", project_number);
+            if (strstr(arg2, "next") != nullptr) {
+                // at the next phrase, the same as the menu's "At next phrase"
+                if (!project->queue_project_load(project_number))
+                    Serial_printf("Not playing, so project %i loaded straight away\n", project_number);
                 return true;
             }
-            Serial_printf("Loading project settings from file %i...\n", project_number);
-            project->load_project_settings(project_number);
+            // a full switch, the same as the menu's Load: settings, clips, slots and behaviours
+            // (loading only the settings left the old project number current, so a save would overwrite it)
+            Serial_printf("Loading project %i...\n", project_number);
+            project->loadProjectNumber(project_number);
 
             return true;
         } else if (is_snapshot_type(arg1)) {
@@ -610,11 +638,11 @@ bool execute_command(const char *command_line) {
         // save a scene, project, etc to a file on the SD card. Usage: save <type> <filename>
         if (strcmp(arg1, "all") == 0) {
             // the loaded project (settings, lanes, routing, song, clips) and the system settings
-            project->save_everything();
+            execute_save_all_console_command(arg2);
             return true;
         }
         if (strcmp(arg1, "new") == 0) {
-            execute_save_new_console_command();
+            execute_save_new_console_command(arg2);
             return true;
         }
         if (arg1[0] == '\0' || arg2[0] == '\0') {
@@ -854,12 +882,14 @@ bool execute_command(const char *command_line) {
         Serial_println("  == saveload/file commands ==");
         Serial_println("    showtree [scopemask] - Show the current settings tree (optional scopemask, outputs to depth 8)");
         print_project_console_help();
+        print_load_report_console_help();
+        print_legacy_names_console_help();
         Serial_println("    list <project_number> - List files on the SD card for the given project");
         Serial_println("    set project/snapshot <number> - Set the current project or snapshot number (scene remains an alias)");
         Serial_println("    show <snapshot|proj|system|loop> [number] - Show a snapshot, project, system settings, or loop file");
         Serial_println("    save <snapshot|proj> [number] - Save snapshot or project settings to a slot");
-        Serial_println("    save all - Save the loaded project (with its clips) and the system settings");
-        Serial_println("    load <snapshot|proj> <number> - Load a snapshot or project settings from a slot");
+        Serial_println("    load <snapshot|proj> <number> - Load a snapshot, or switch to a project (same as the menu's Load)");
+        Serial_println("    load proj <number> next - Switch to a project at the next phrase (now if not playing); load proj cancel");
         Serial_println("    loadline - Load a line of text as if it were from a snapshot file (for testing parsing)");
         Serial_println("  == Playlist and Song section commmands ==");
         Serial_println("    listplaylists - List all playlist entries with their section, repeats, and max bars");

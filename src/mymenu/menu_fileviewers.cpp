@@ -13,21 +13,21 @@ PageFileViewerMenuItem *sequence_fileviewer = nullptr;
 PageFileViewerMenuItem *project_fileviewer = nullptr;
 PageFileViewerMenuItem *system_settings_fileviewer = nullptr;
 
-void update_scene_filename(String filename) {
+void update_scene_filename(const char *filename) {
     if (sequence_fileviewer!=nullptr) {
-        sequence_fileviewer->readFile(filename.c_str());
+        sequence_fileviewer->readFile(filename);
     }
 }
 
-void update_project_filename(String filename) {
+void update_project_filename(const char *filename) {
     if (project_fileviewer!=nullptr) {
-        project_fileviewer->readFile(filename.c_str());
+        project_fileviewer->readFile(filename);
     }
 }
 
-void update_system_settings_filename(String filename) {
+void update_system_settings_filename(const char *filename) {
     if (system_settings_fileviewer!=nullptr) {
-        system_settings_fileviewer->readFile(filename.c_str());
+        system_settings_fileviewer->readFile(filename);
     }
 }
 

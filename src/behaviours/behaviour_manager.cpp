@@ -2,6 +2,7 @@
 
 #include "behaviours/behaviour_manager.h"
 
+#include "behaviours/behaviour_apckey25.h"
 #include "behaviours/behaviour_apcmini.h"
 #include "behaviours/behaviour_gate_clocks.h"
 #include "behaviours/behaviour_gate_sequencer.h"
@@ -44,6 +45,7 @@
 
 #include "behaviours/behaviour_euclidianrhythms.h"
 #include "behaviours/behaviour_turingmachine.h"
+#include "behaviours/behaviour_acid.h"
 #include "behaviours/behaviour_flexiarp.h"
 
 #include "behaviours/behaviour_progression.h"
@@ -116,11 +118,21 @@ void setup_behaviour_manager() {
         behaviour_manager->registerBehaviour(behaviour_turingmachine);
     #endif
 
+    #ifdef ENABLE_ACID
+        behaviour_acid = new VirtualBehaviour_Acid();
+        behaviour_manager->registerBehaviour(behaviour_acid);
+    #endif
+
     #ifdef ENABLE_LOOPER
         extern MIDITrack midi_loop_track;  // defined in src/midi/midi_looper.cpp
         behaviour_midilooper = new VirtualBehaviour_MidiLooper();
         behaviour_midilooper->track = &midi_loop_track;
         behaviour_manager->registerBehaviour(behaviour_midilooper);
+    #endif
+
+    #ifdef ENABLE_APCKEY25
+        behaviour_apckey25 = new DeviceBehaviour_APCKey25();
+        behaviour_manager->registerBehaviour(behaviour_apckey25);
     #endif
 
     #ifdef ENABLE_APCMINI

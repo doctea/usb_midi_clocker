@@ -4,18 +4,41 @@
 
 #include <Arduino.h>
 #include <string.h>
+#include <new>
 #include <shared_debug.h>
 #include "bpm.h"
 #include "session/bar_due.h"
 #include "saveloadlib.h"
 #include "behaviours/behaviour_base.h"
 #include "session/session_flash.h"
+#include "session/clip_pool.h"
 #ifdef ENABLE_PROGRESSION
 	#include "session/session_scenes.h"
 #endif
 #include "storage.h"
+#include "project_index_core.h"	// parse_numbered_name
+#ifdef ENABLE_SD
+	#include "sd_listing.h"
+#endif
 
 SessionClips session_clips;
+
+// Where a project load's clip time goes, in microseconds: printed after each load, to see what could
+// be prepared ahead of a switch (finding, reading, building) and what can't (launching row 1, split
+// into its steps).
+struct ClipLoadTimes {
+	uint32_t finding = 0;		// listing the clips folder
+	uint32_t reading = 0;		// opening, reading and splitting the files
+	uint32_t building = 0;		// capture_text: the clips from the lines
+	uint32_t launching = 0;		// launch_first_row or keep_starting_state, all of it
+	uint32_t keeping_home = 0;	// ...of which: capturing each lane's home
+	uint32_t beginning = 0;		// ...begin_clip_launch (unlocking)
+	uint32_t applying = 0;		// ...apply_strict (the settings)
+	uint32_t ending = 0;		// ...end_clip_launch (variation, recompute, relock)
+	uint32_t allocations_before = 0;	// clip_alloc / clip_free counts when the load started
+	uint32_t frees_before = 0;
+};
+static ClipLoadTimes load_times;
 
 // What a clip holds: the lane's settings tagged SL_SCOPE_CLIP, i.e. its sound and its variation (a
 // Euclidean lane's "Variation", a Turing pattern's notes). Settings a clip must not change (lock and
@@ -23,21 +46,180 @@ SessionClips session_clips;
 // "clips scope <lane>" lists them.
 static constexpr sl_scope_t clip_scope = SL_SCOPE_CLIP;
 
-// Clips can add up, so they go in PSRAM when the board has it (extmem_malloc falls back to RAM).
+// Clips never use the heap after setup: their memory is one pool reserved at link time (PSRAM on
+// the Teensy 4.1), and the clip objects are a fixed set. The pool's table of pieces is in fast RAM.
+// 384KB: project 1 (6 clips plus homes) used 18.8KB, so every pad on every lane plus a second
+// project being prepared is about 270KB at that size, with room for bigger clips.
+#ifndef SESSION_CLIP_POOL_BYTES
+	#define SESSION_CLIP_POOL_BYTES (384u * 1024u)
+#endif
+// every clip and home, a project's worth more being prepared for a switch, and a few
+// short-lived pieces (a clip file being read, a clip being applied)
+// ...and the scenes' modulation (session_scene_context.cpp): the project's, each scene's, and three
+// to work in
+static constexpr uint16_t scene_set_count = 1 + SessionClips::row_count + 3;	// a row per scene
+static constexpr uint16_t clip_set_count = SessionClips::lane_count * (SessionClips::row_count * 2 + 1) + scene_set_count;
+static constexpr uint16_t clip_piece_count = clip_set_count + 8;
+
+#if defined(ARDUINO_TEENSY41)
+	EXTMEM static unsigned char clip_memory[SESSION_CLIP_POOL_BYTES] __attribute__((aligned(8)));
+#else
+	static unsigned char clip_memory[SESSION_CLIP_POOL_BYTES] __attribute__((aligned(8)));
+#endif
+static ClipPool<clip_piece_count> clip_pool(clip_memory, sizeof(clip_memory));
+
+// Counted, so a load can say how many pieces it took.
+static uint32_t clip_allocations = 0;
+static uint32_t clip_frees = 0;
+static bool clip_pool_full_warned = false;
+
 static void* clip_alloc(size_t size) {
-	#if defined(ARDUINO_TEENSY41)
-		return extmem_malloc(size);
-	#else
-		return malloc(size);
-	#endif
+	++clip_allocations;
+	void* piece = clip_pool.allocate(size);
+	if (
+		piece == nullptr
+		&& !clip_pool_full_warned
+	) {
+		clip_pool_full_warned = true;
+		Warn_printf(
+			F("Clips: the clip memory is full (%u of %u bytes in %u pieces; wanted %u)\n"),
+			static_cast<unsigned>(clip_pool.bytes_used()),
+			static_cast<unsigned>(clip_pool.size()),
+			static_cast<unsigned>(clip_pool.pieces_used()),
+			static_cast<unsigned>(size)
+		);
+	}
+	return piece;
 }
 
 static void clip_free(void* memory) {
-	#if defined(ARDUINO_TEENSY41)
-		extmem_free(memory);
+	if (memory == nullptr)
+		return;
+	++clip_frees;
+	if (!clip_pool.release(memory))
+		Warn_printf(F("Clips: freeing memory that isn't the clips' (%p)\n"), memory);
+	clip_pool_full_warned = false;
+}
+
+// The clip objects: a fixed set, made in place.
+alignas(SL_SnapshotSet) static unsigned char clip_set_storage[clip_set_count][sizeof(SL_SnapshotSet)];
+static bool clip_set_used[clip_set_count] = {};
+
+static SL_SnapshotSet* make_clip_set() {
+	for (uint16_t index = 0; index < clip_set_count; ++index) {
+		if (clip_set_used[index])
+			continue;
+		clip_set_used[index] = true;
+		return new (clip_set_storage[index]) SL_SnapshotSet(clip_alloc, clip_free);
+	}
+	Warn_printf(F("Clips: all %u clip objects are in use\n"), static_cast<unsigned>(clip_set_count));
+	return nullptr;
+}
+
+static void release_clip_set(SL_SnapshotSet* set) {
+	if (set == nullptr)
+		return;
+	const unsigned char* byte = reinterpret_cast<const unsigned char*>(set);
+	const unsigned char* first = clip_set_storage[0];
+	size_t index = clip_set_count;
+	if (byte >= first)
+		index = static_cast<size_t>(byte - first) / sizeof(SL_SnapshotSet);
+	if (
+		index >= clip_set_count
+		|| clip_set_storage[index] != byte
+	) {
+		Warn_printf(F("Clips: releasing a clip object that isn't one of ours (%p)\n"), static_cast<void*>(set));
+		return;
+	}
+	set->~SL_SnapshotSet();
+	clip_set_used[index] = false;
+}
+
+SL_SnapshotSet* session_snapshot_make() {
+	return make_clip_set();
+}
+
+void session_snapshot_release(SL_SnapshotSet* set) {
+	release_clip_set(set);
+}
+
+bool session_read_lines(const char* path, SessionLinesFunction on_lines, void* context, uint32_t* reading_us) {
+	#ifdef ENABLE_SD
+		const uint32_t reading_started = micros();
+		FsFile file = SD.sdfs.open(path, O_RDONLY);
+		if (!file)
+			return false;
+		const size_t size = static_cast<size_t>(file.fileSize());
+		char* text = static_cast<char*>(clip_alloc(size + 1));
+		if (text == nullptr) {
+			file.close();
+			return false;
+		}
+		const int got = file.read(text, size);
+		file.close();
+		if (got < 0) {
+			clip_free(text);
+			return false;
+		}
+		const size_t read = static_cast<size_t>(got);
+		text[read] = '\0';
+
+		size_t line_count = 1;
+		for (size_t index = 0; index < read; ++index) {
+			if (text[index] == '\n')
+				++line_count;
+		}
+		const char** lines = static_cast<const char**>(clip_alloc(line_count * sizeof(const char*)));
+		if (lines == nullptr) {
+			clip_free(text);
+			return false;
+		}
+		size_t found = 0;
+		char* line = text;
+		for (size_t index = 0; index <= read; ++index) {
+			if (
+				text[index] != '\n'
+				&& text[index] != '\0'
+			)
+				continue;
+			const bool end = text[index] == '\0';
+			text[index] = '\0';
+			if (
+				index > 0
+				&& text[index - 1] == '\r'
+			)
+				text[index - 1] = '\0';
+			lines[found++] = line;
+			line = text + index + 1;
+			if (end)
+				break;
+		}
+		if (reading_us != nullptr)
+			*reading_us += micros() - reading_started;
+
+		const bool ok = on_lines(lines, found, context);
+		clip_free(lines);
+		clip_free(text);
+		return ok;
 	#else
-		free(memory);
+		(void)path;
+		(void)on_lines;
+		(void)context;
+		(void)reading_us;
+		return false;
 	#endif
+}
+
+size_t session_clip_pool_used() {
+	return clip_pool.bytes_used();
+}
+
+size_t session_clip_pool_size() {
+	return clip_pool.size();
+}
+
+size_t session_clip_pool_largest_free() {
+	return clip_pool.largest_free();
 }
 
 static size_t snapshot_bytes(const SL_SnapshotSet* snapshot) {
@@ -138,7 +320,7 @@ void SessionClips::clear(uint8_t lane, int8_t row) {
 		return;
 	const bool was_playing = lanes[lane].launched_row() == row;
 	lanes[lane].cleared(row);
-	delete clips[lane][row];
+	release_clip_set(clips[lane][row]);
 	clips[lane][row] = nullptr;
 	if (was_playing) {
 		drop_home(lane);
@@ -217,7 +399,7 @@ size_t SessionClips::setting_count(uint8_t lane, int8_t row) const {
 
 void SessionClips::forget_lane(uint8_t lane) {
 	for (uint8_t row = 0; row < row_count; ++row) {
-		delete clips[lane][row];
+		release_clip_set(clips[lane][row]);
 		clips[lane][row] = nullptr;
 	}
 	drop_home(lane);
@@ -244,13 +426,16 @@ bool SessionClips::capture_into(uint8_t lane, int8_t row) {
 	DeviceBehaviourUltimateBase* behaviour = session_lanes.behaviour(lane);
 	if (behaviour == nullptr)
 		return false;
-	SL_SnapshotSet* clip = new SL_SnapshotSet(clip_alloc, clip_free);
-	if (!clip->capture_host(behaviour, clip_scope)) {
-		delete clip;
+	SL_SnapshotSet* clip = make_clip_set();
+	if (
+		clip == nullptr
+		|| !clip->capture_host(behaviour, clip_scope)
+	) {
+		release_clip_set(clip);
 		Warn_printf(F("Clips: couldn't store %s clip %i (out of memory?)\n"), SessionLanes::lane_name(lane), row + 1);
 		return false;
 	}
-	delete clips[lane][row];
+	release_clip_set(clips[lane][row]);
 	clips[lane][row] = clip;
 	owners[lane] = behaviour;
 	return true;
@@ -273,14 +458,36 @@ unsigned SessionClips::keep_starting_state() {
 	return kept;
 }
 
+// After a project load, as if row 1 had been launched: clips are the source of truth for a lane's
+// sound, the project's settings are the fallback. Each lane with a clip in row 1 takes it now, with
+// the project's settings as home, so Clip Stop goes back to those.
+unsigned SessionClips::launch_first_row() {
+	unsigned launched = 0;
+	for (uint8_t lane = 0; lane < lane_count; ++lane) {
+		if (clips[lane][0] == nullptr)
+			continue;
+		const uint32_t home_started = micros();
+		keep_home(lane);
+		load_times.keeping_home += micros() - home_started;
+		apply(lane, clips[lane][0]);
+		lanes[lane].playing_already(0);
+		lane_changed[lane] = false;
+		++launched;
+	}
+	return launched;
+}
+
 bool SessionClips::keep_home(uint8_t lane) {
 	drop_home(lane);
 	DeviceBehaviourUltimateBase* behaviour = session_lanes.behaviour(lane);
 	if (behaviour == nullptr)
 		return false;
-	SL_SnapshotSet* home = new SL_SnapshotSet(clip_alloc, clip_free);
-	if (!home->capture_host(behaviour, clip_scope)) {
-		delete home;
+	SL_SnapshotSet* home = make_clip_set();
+	if (
+		home == nullptr
+		|| !home->capture_host(behaviour, clip_scope)
+	) {
+		release_clip_set(home);
 		Warn_printf(F("Clips: couldn't keep %s's settings for Clip Stop (out of memory?)\n"), SessionLanes::lane_name(lane));
 		return false;
 	}
@@ -295,14 +502,20 @@ void SessionClips::apply(uint8_t lane, SL_SnapshotSet* clip) {
 	DeviceBehaviourUltimateBase* behaviour = session_lanes.behaviour(lane);
 	if (behaviour == nullptr)
 		return;
+	uint32_t started = micros();
 	behaviour->begin_clip_launch();
+	load_times.beginning += micros() - started;
+	started = micros();
 	if (!clip->apply_strict())
 		Warn_printf(F("Clips: couldn't apply all of %s's clip\n"), SessionLanes::lane_name(lane));
+	load_times.applying += micros() - started;
+	started = micros();
 	behaviour->end_clip_launch();
+	load_times.ending += micros() - started;
 }
 
 void SessionClips::drop_home(uint8_t lane) {
-	delete homes[lane];
+	release_clip_set(homes[lane]);
 	homes[lane] = nullptr;
 }
 
@@ -348,6 +561,37 @@ void SessionClips::check_changed() {
 		return;
 	}
 	lane_changed[lane] = !clips[lane][row]->matches_live(SL_SCOPE_SCENE);
+}
+
+// As check_changed(), for one lane, now.
+bool SessionClips::unstored(uint8_t lane) const {
+	const int8_t row = lanes[lane].launched_row();
+	if (
+		row == ClipLane::none
+		|| clips[lane][row] == nullptr
+	)
+		return false;
+	return !clips[lane][row]->matches_live(SL_SCOPE_SCENE);
+}
+
+uint8_t SessionClips::unstored_lane_count() const {
+	uint8_t count = 0;
+	for (uint8_t lane = 0; lane < lane_count; ++lane) {
+		if (unstored(lane))
+			++count;
+	}
+	return count;
+}
+
+uint8_t SessionClips::store_unstored() {
+	uint8_t stored = 0;
+	for (uint8_t lane = 0; lane < lane_count; ++lane) {
+		if (!unstored(lane))
+			continue;
+		store(lane, lanes[lane].launched_row());
+		++stored;
+	}
+	return stored;
 }
 
 // Scene Launch's clips launch on the bar the arranger starts the section. If the main loop missed the
@@ -450,32 +694,69 @@ void SessionClips::loop() {
 		);
 	}
 
+	// SdFat's files live on the stack: SD.open() would `new` one each time.
 	static void write_clip_line(const char* line, void* context) {
-		File* file = static_cast<File*>(context);
+		FsFile* file = static_cast<FsFile*>(context);
 		file->print(line);
 		file->print('\n');
+	}
+
+	using ClipFilesFound = bool[SessionClips::lane_count][SessionClips::row_count];
+
+	static bool note_clip_file(const char* name, bool is_directory, void* context) {
+		if (is_directory)
+			return true;
+		char lane_part[SD_LISTING_NAME_SIZE];
+		strncpy(lane_part, name, sizeof(lane_part) - 1);
+		lane_part[sizeof(lane_part) - 1] = '\0';
+		char* dash = strchr(lane_part, '-');
+		if (dash == nullptr)
+			return true;
+		*dash = '\0';
+		const int lane = parse_numbered_name(lane_part, "lane", "");
+		const int row = parse_numbered_name(dash + 1, "clip", ".txt");
+		if (
+			lane < 1
+			|| lane > SessionClips::lane_count
+			|| row < 1
+			|| row > SessionClips::row_count
+		)
+			return true;
+		(*static_cast<ClipFilesFound*>(context))[lane - 1][row - 1] = true;
+		return true;
+	}
+
+	// Marks which "lane<L>-clip<C>.txt" files the project has. Lists the folder once, which is much
+	// quicker than asking SD.exists() about all 80 names.
+	static void find_clip_files(int project_number, ClipFilesFound& found) {
+		char folder[MAX_FILEPATH];
+		snprintf(folder, sizeof(folder), FILEPATH_CLIPS_FOLDER_FORMAT, project_number);
+		sd_list_folder(folder, note_clip_file, &found);
 	}
 #endif
 
 bool SessionClips::save(int project_number) {
 	#ifdef ENABLE_SD
 		storage::make_project_folders(project_number);
+		ClipFilesFound found = {};
+		find_clip_files(project_number, found);
 		bool ok = true;
 		unsigned saved = 0;
 		for (uint8_t lane = 0; lane < lane_count; ++lane) {
 			for (int8_t row = 0; row < row_count; ++row) {
 				char path[MAX_FILEPATH];
 				clip_path(path, sizeof(path), project_number, lane, row);
-				if (SD.exists(path))
-					SD.remove(path);
 				const SL_SnapshotSet* clip = clips[lane][row];
 				DeviceBehaviourUltimateBase* behaviour = owners[lane];
 				if (
 					clip == nullptr
 					|| behaviour == nullptr
-				)
+				) {
+					if (found[lane][row])
+						SD.sdfs.remove(path);
 					continue;
-				File file = SD.open(path, FILE_WRITE);
+				}
+				FsFile file = SD.sdfs.open(path, O_WRONLY | O_CREAT | O_TRUNC);
 				if (!file) {
 					Warn_printf(F("Clips: couldn't write %s\n"), path);
 					ok = false;
@@ -501,121 +782,231 @@ bool SessionClips::save(int project_number) {
 	#endif
 }
 
+// ---- loading: the clips are prepared first (staged) without touching what's playing, then
+// switched in. load() does both at once; a switch at the phrase prepares during the phrase before.
+
 void SessionClips::load(int project_number) {
+	stage_begin(project_number);
+	while (stage_step()) {
+	}
+	stage_commit();
+}
+
+void SessionClips::stage_begin(int project_number) {
+	stage_cancel();
+	load_times = ClipLoadTimes();
+	load_times.allocations_before = clip_allocations;
+	load_times.frees_before = clip_frees;
+	staging = true;
+	stage_project = project_number;
+	stage_lane = 0;
+	stage_row = 0;
+	stage_loaded = 0;
+	memset(stage_found, 0, sizeof(stage_found));
+	#ifdef ENABLE_SD
+		const uint32_t finding_started = micros();
+		find_clip_files(project_number, stage_found);
+		load_times.finding = micros() - finding_started;
+	#endif
+}
+
+bool SessionClips::stage_step() {
+	if (!staging)
+		return false;
+	while (stage_lane < lane_count) {
+		const uint8_t lane = stage_lane;
+		const int8_t row = stage_row;
+		++stage_row;
+		if (stage_row >= row_count) {
+			stage_row = 0;
+			++stage_lane;
+		}
+		if (!stage_found[lane][row])
+			continue;
+		#ifdef ENABLE_SD
+			char path[MAX_FILEPATH];
+			clip_path(path, sizeof(path), stage_project, lane, row);
+			if (stage_clip(lane, row, path))
+				++stage_loaded;
+		#endif
+		return true;
+	}
+	return false;
+}
+
+// The switch: quick, as it can run on the last tick of a phrase. Call it straight after the new
+// project's settings are applied, in the same pass of the main loop, so the lanes have their new
+// behaviours (loop() would otherwise see them change and clear the clips).
+void SessionClips::stage_commit() {
+	if (!staging)
+		return;
+	while (stage_step()) {
+	}
+	staging = false;
 	for (uint8_t lane = 0; lane < lane_count; ++lane) {
 		forget_lane(lane);
 		owners[lane] = nullptr;
 	}
 	scene_row = ClipLane::none;
-	#ifdef ENABLE_SD
-		unsigned loaded = 0;
-		for (uint8_t lane = 0; lane < lane_count; ++lane) {
-			if (session_lanes.behaviour(lane) == nullptr)
+
+	// a lane's clips only go onto the behaviour they were stored from
+	unsigned loaded = 0;
+	for (uint8_t lane = 0; lane < lane_count; ++lane) {
+		DeviceBehaviourUltimateBase* staged_owner = staged_owners[lane];
+		staged_owners[lane] = nullptr;
+		const bool fits = staged_owner != nullptr
+			&& staged_owner == session_lanes.behaviour(lane);
+		if (
+			staged_owner != nullptr
+			&& !fits
+		)
+			Warn_printf(
+				F("Clips: %s's clips are for %s, which isn't on that lane, so not loaded\n"),
+				SessionLanes::lane_name(lane),
+				staged_owner->get_label()
+			);
+		for (uint8_t row = 0; row < row_count; ++row) {
+			SL_SnapshotSet* clip = staged[lane][row];
+			staged[lane][row] = nullptr;
+			if (clip == nullptr)
 				continue;
-			for (int8_t row = 0; row < row_count; ++row) {
-				char path[MAX_FILEPATH];
-				clip_path(path, sizeof(path), project_number, lane, row);
-				if (!SD.exists(path))
-					continue;
-				if (load_clip(lane, row, path))
-					++loaded;
+			if (!fits) {
+				release_clip_set(clip);
+				continue;
 			}
+			clips[lane][row] = clip;
+			++loaded;
 		}
-		Serial_printf(F("Clips: loaded %u with project %i\n"), loaded, project_number);
-		if (loaded > 0)
-			return;
-	#else
-		(void)project_number;
-	#endif
-	const unsigned kept = keep_starting_state();
-	Serial_printf(F("Clips: none saved, so row 1 has the starting state of %u lanes\n"), kept);
+		if (fits)
+			owners[lane] = staged_owner;
+	}
+
+	Serial_printf(F("Clips: loaded %u with project %i\n"), loaded, stage_project);
+	const uint32_t launching_started = micros();
+	if (loaded > 0) {
+		const unsigned launched = launch_first_row();
+		load_times.launching = micros() - launching_started;
+		Serial_printf(F("Clips: row 1 launched on %u lanes\n"), launched);
+	} else {
+		const unsigned kept = keep_starting_state();
+		load_times.launching = micros() - launching_started;
+		Serial_printf(F("Clips: none saved, so row 1 has the starting state of %u lanes\n"), kept);
+	}
+	print_load_times();
 }
 
-// Reads the whole file, splits it into lines in place, and builds the clip from them without
-// touching the lane's live settings.
-bool SessionClips::load_clip(uint8_t lane, int8_t row, const char* path) {
-	#ifdef ENABLE_SD
-		DeviceBehaviourUltimateBase* behaviour = session_lanes.behaviour(lane);
-		if (behaviour == nullptr)
-			return false;
-		File file = SD.open(path, FILE_READ);
-		if (!file)
-			return false;
-		const size_t size = file.size();
-		char* text = static_cast<char*>(clip_alloc(size + 1));
-		if (text == nullptr) {
-			file.close();
-			return false;
+void SessionClips::stage_cancel() {
+	for (uint8_t lane = 0; lane < lane_count; ++lane) {
+		for (uint8_t row = 0; row < row_count; ++row) {
+			release_clip_set(staged[lane][row]);
+			staged[lane][row] = nullptr;
 		}
-		const size_t read = file.read(text, size);
-		file.close();
-		text[read] = '\0';
+		staged_owners[lane] = nullptr;
+	}
+	staging = false;
+}
 
-		size_t line_count = 1;
-		for (size_t index = 0; index < read; ++index) {
-			if (text[index] == '\n')
-				++line_count;
-		}
-		const char** lines = static_cast<const char**>(clip_alloc(line_count * sizeof(const char*)));
-		if (lines == nullptr) {
-			clip_free(text);
-			return false;
-		}
-		size_t found = 0;
-		char* line = text;
-		for (size_t index = 0; index <= read; ++index) {
-			if (
-				text[index] != '\n'
-				&& text[index] != '\0'
-			)
-				continue;
-			const bool end = text[index] == '\0';
-			text[index] = '\0';
-			if (
-				index > 0
-				&& text[index - 1] == '\r'
-			)
-				text[index - 1] = '\0';
-			lines[found++] = line;
-			line = text + index + 1;
-			if (end)
-				break;
-		}
+void SessionClips::print_load_times() {
+	Serial_printf(
+		F("Clips load times (us): finding %lu, reading %lu, building %lu, launching %lu\n"),
+		static_cast<unsigned long>(load_times.finding),
+		static_cast<unsigned long>(load_times.reading),
+		static_cast<unsigned long>(load_times.building),
+		static_cast<unsigned long>(load_times.launching)
+	);
+	Serial_printf(
+		F("  launching: home %lu, begin %lu, apply %lu, end %lu\n"),
+		static_cast<unsigned long>(load_times.keeping_home),
+		static_cast<unsigned long>(load_times.beginning),
+		static_cast<unsigned long>(load_times.applying),
+		static_cast<unsigned long>(load_times.ending)
+	);
+	Serial_printf(
+		F("  clip pool: %lu pieces taken, %lu given back (no heap)\n"),
+		static_cast<unsigned long>(clip_allocations - load_times.allocations_before),
+		static_cast<unsigned long>(clip_frees - load_times.frees_before)
+	);
+}
 
-		bool ok = false;
-		const size_t header_length = strlen(behaviour_header);
-		if (
-			found == 0
-			|| strncmp(lines[0], behaviour_header, header_length) != 0
-			|| strcmp(lines[0] + header_length, behaviour->get_label()) != 0
-		) {
-			Warn_printf(F("Clips: %s is for another behaviour, not loaded\n"), path);
-		} else {
-			SL_SnapshotSet* clip = new SL_SnapshotSet(clip_alloc, clip_free);
-			size_t skipped = 0;
-			if (
-				clip->capture_text(behaviour, lines, found, clip_scope, &skipped)
-				&& clip->count > 0
-			) {
-				if (skipped > 0)
-					Warn_printf(F("Clips: %s: %u settings not found, skipped\n"), path, static_cast<unsigned>(skipped));
-				delete clips[lane][row];
-				clips[lane][row] = clip;
-				owners[lane] = behaviour;
-				ok = true;
-			} else {
-				Warn_printf(F("Clips: couldn't read %s\n"), path);
-				delete clip;
-			}
-		}
-		clip_free(lines);
-		clip_free(text);
-		return ok;
-	#else
+// Reads a clip file, splits it into lines in place, and builds the clip from them into the staged
+// clips, without touching anything live. The behaviour comes from the file's header line, as the
+// lane's behaviour may only change at the switch.
+struct StageClipContext {
+	SessionClips* clips;
+	uint8_t lane;
+	int8_t row;
+	const char* path;
+};
+
+bool SessionClips::stage_clip(uint8_t lane, int8_t row, const char* path) {
+	StageClipContext context = {this, lane, row, path};
+	return session_read_lines(
+		path,
+		[](const char** lines, size_t line_count, void* pointer) -> bool {
+			StageClipContext* context = static_cast<StageClipContext*>(pointer);
+			return context->clips->stage_lines(context->lane, context->row, context->path, lines, line_count);
+		},
+		&context,
+		&load_times.reading
+	);
+}
+
+bool SessionClips::stage_lines(uint8_t lane, int8_t row, const char* path, const char** lines, size_t line_count) {
+	#ifndef ENABLE_SD
 		(void)lane;
 		(void)row;
 		(void)path;
+		(void)lines;
+		(void)line_count;
 		return false;
+	#else
+	const size_t header_length = strlen(behaviour_header);
+	if (
+		line_count == 0
+		|| strncmp(lines[0], behaviour_header, header_length) != 0
+	) {
+		Warn_printf(F("Clips: %s has no behaviour line, not loaded\n"), path);
+		return false;
+	}
+	const char* label = lines[0] + header_length;
+	const int8_t candidate_index = session_lanes.find_candidate(label);
+	const LaneCandidate* candidate = nullptr;
+	if (candidate_index != SessionLanes::no_candidate)
+		candidate = session_lanes.candidate(static_cast<uint8_t>(candidate_index));
+	if (candidate == nullptr) {
+		Warn_printf(F("Clips: %s is for %s, which can't go on a lane, not loaded\n"), path, label);
+		return false;
+	}
+	DeviceBehaviourUltimateBase* behaviour = candidate->behaviour;
+	if (
+		staged_owners[lane] != nullptr
+		&& staged_owners[lane] != behaviour
+	) {
+		Warn_printf(F("Clips: %s is for %s, not this lane's other clips' behaviour, not loaded\n"), path, label);
+		return false;
+	}
+
+	SL_SnapshotSet* clip = make_clip_set();
+	size_t skipped = 0;
+	const uint32_t building_started = micros();
+	bool built = false;
+	if (clip != nullptr)
+		built = clip->capture_text(behaviour, lines, line_count, clip_scope, &skipped);
+	load_times.building += micros() - building_started;
+	if (
+		!built
+		|| clip->count == 0
+	) {
+		Warn_printf(F("Clips: couldn't read %s\n"), path);
+		release_clip_set(clip);
+		return false;
+	}
+	if (skipped > 0)
+		Warn_printf(F("Clips: %s: %u settings not found, skipped\n"), path, static_cast<unsigned>(skipped));
+	release_clip_set(staged[lane][row]);
+	staged[lane][row] = clip;
+	staged_owners[lane] = behaviour;
+	return true;
 	#endif
 }
 
@@ -625,6 +1016,34 @@ bool session_clips_save(int project_number) {
 
 void session_clips_load(int project_number) {
 	session_clips.load(project_number);
+}
+
+void session_clips_stage_begin(int project_number) {
+	session_clips.stage_begin(project_number);
+}
+
+bool session_clips_stage_step() {
+	return session_clips.stage_step();
+}
+
+void session_clips_stage_commit() {
+	session_clips.stage_commit();
+}
+
+void session_clips_stage_cancel() {
+	session_clips.stage_cancel();
+}
+
+bool session_clips_staging() {
+	return session_clips.staging_now();
+}
+
+uint8_t session_clips_unstored_lane_count() {
+	return session_clips.unstored_lane_count();
+}
+
+uint8_t session_clips_store_unstored() {
+	return session_clips.store_unstored();
 }
 
 #endif

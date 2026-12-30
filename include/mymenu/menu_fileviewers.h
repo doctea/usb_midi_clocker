@@ -11,6 +11,6 @@ extern PageFileViewerMenuItem *sequence_fileviewer;
 extern PageFileViewerMenuItem *project_fileviewer;
 extern PageFileViewerMenuItem *system_settings_fileviewer;
 
-void update_scene_filename(String filename);
-void update_project_filename(String filename);
-void update_system_settings_filename(String filename);
+void update_scene_filename(const char *filename);
+void update_project_filename(const char *filename);
+void update_system_settings_filename(const char *filename);
