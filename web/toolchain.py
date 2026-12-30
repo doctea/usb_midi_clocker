@@ -32,7 +32,8 @@ env.Append(LINKFLAGS=[
     "-sALLOW_MEMORY_GROWTH=1",
     "-sINITIAL_MEMORY=64MB",
     "-sSTACK_SIZE=2MB",                    # Emscripten's default is 64 KB; Penfield's menus go deeper
-    "-sEXPORTED_RUNTIME_METHODS=HEAPU16,UTF8ToString,FS",
+    "-sEXPORTED_RUNTIME_METHODS=HEAPU16,UTF8ToString,FS,lengthBytesUTF8,stringToUTF8",
+    "-sEXPORTED_FUNCTIONS=_main,_malloc,_free",   # the page's console passes it strings
     "-sDEFAULT_LIBRARY_FUNCS_TO_INCLUDE=$stringToNewUTF8",   # web_main.cpp: the SD card's folder
     "-sENVIRONMENT=web",
     "-lidbfs.js",                          # the SD card is kept in the browser's storage

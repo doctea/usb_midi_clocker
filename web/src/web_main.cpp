@@ -14,6 +14,7 @@
 #include "ILI9341_t3n.h"
 #include "desktop_host.h"
 #include "desktop_sd.h"
+#include "desktop_serial.h"
 
 void web_after_setup();	// web_penfield.cpp: knobs, buttons, a starting state
 
@@ -64,6 +65,12 @@ EMSCRIPTEN_KEEPALIVE void kipple_button(int which, int down) {
 	if (down)
 		level = LOW;
 	desktop_set_pin(pin, level);
+}
+
+// A line typed into the page's console, for the serial console (include/debug_console.h)
+EMSCRIPTEN_KEEPALIVE void kipple_serial_input(const char *line) {
+	desktop_serial_feed(line, strlen(line));
+	desktop_serial_feed("\n", 1);
 }
 
 // Penfield has no pot or single patch file (its projects are saved on the card): the page asks,
