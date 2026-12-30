@@ -29,22 +29,30 @@ struct RestartTiming {
   uint32_t release_gates_us = 0;
   uint32_t clock_reset_us = 0;
   uint32_t behaviours_us = 0;
-  static const uint8_t SLOWEST = 3;
-  // the slowest few of something, with their names
+  uint16_t matrix_notes = 0;
+  static const uint8_t SLOWEST = 6;
+  // the slowest few of something, with their names, and for matrix targets how many notes they had sounding
   struct Slowest {
-    const char *label[SLOWEST] = { nullptr, nullptr, nullptr };
-    uint32_t us[SLOWEST] = { 0, 0, 0 };
+    const char *label[SLOWEST] = {};
+    uint32_t us[SLOWEST] = {};
+    int16_t notes[SLOWEST] = { -1, -1, -1, -1, -1, -1 };
 
-    void note(const char *name, uint32_t time_us) {
+    void note(
+      const char *name,
+      uint32_t time_us,
+      int16_t notes_sounding = -1
+    ) {
       for (uint8_t i = 0; i < SLOWEST; i++) {
         if (time_us <= us[i])
           continue;
         for (uint8_t j = SLOWEST - 1; j > i; j--) {
           us[j] = us[j - 1];
           label[j] = label[j - 1];
+          notes[j] = notes[j - 1];
         }
         us[i] = time_us;
         label[i] = name;
+        notes[i] = notes_sounding;
         return;
       }
     }
@@ -53,7 +61,17 @@ struct RestartTiming {
       for (uint8_t i = 0; i < SLOWEST; i++) {
         if (label[i] == nullptr)
           continue;
-        Serial_printf("    %s %s: %lu us\n", heading, label[i], (unsigned long)us[i]);
+        if (notes[i] < 0) {
+          Serial_printf("    %s %s: %lu us\n", heading, label[i], (unsigned long)us[i]);
+          continue;
+        }
+        Serial_printf(
+          "    %s %s: %lu us, %i notes sounding\n",
+          heading,
+          label[i],
+          (unsigned long)us[i],
+          notes[i]
+        );
       }
     }
   };
@@ -61,6 +79,17 @@ struct RestartTiming {
   Slowest behaviours;
 };
 static RestartTiming restart_timing;
+
+// How many notes the matrix has sounding on one target: the notes a restart has to release there
+static int16_t count_matrix_notes_for_target(target_id_t target) {
+  int16_t count = 0;
+  for (uint16_t index = 0; index < MIDI_CONNECTION_NOTE_CAPACITY; index++) {
+    const MIDIConnectionNoteState::entry_t &entry = midi_matrix_manager->active_connection_notes.entries[index];
+    if (entry.occupied && entry.target_id == target)
+      count++;
+  }
+  return count;
+}
 
 // call this when global clock should be reset
 // todo: should probably move this elsewhere..?
@@ -75,9 +104,15 @@ void global_on_restart() {
   // the MIDI matrix's stop_all_notes(), a target at a time
   if (midi_matrix_manager != nullptr) {
     for (target_id_t target = 0; target < midi_matrix_manager->targets_count; target++) {
+      const int16_t notes_sounding = count_matrix_notes_for_target(target);
+      restart_timing.matrix_notes += notes_sounding;
       const uint32_t target_started = micros();
       midi_matrix_manager->stop_all_notes_for_target(target, false);
-      restart_timing.targets.note(midi_matrix_manager->targets[target].wrapper->label, micros() - target_started);
+      restart_timing.targets.note(
+        midi_matrix_manager->targets[target].wrapper->label,
+        micros() - target_started,
+        notes_sounding
+      );
     }
   }
   restart_timing.release_matrix_us = micros() - step_started;
@@ -131,9 +166,10 @@ void report_restart_timing() {
     bpm_current
   );
   Serial_printf(
-    "  releasing notes: behaviours %lu us, MIDI matrix %lu us, gates %lu us; clock reset %lu us; behaviours' on_restart %lu us\n",
+    "  releasing notes: behaviours %lu us, MIDI matrix %lu us (%u notes), gates %lu us; clock reset %lu us; behaviours' on_restart %lu us\n",
     (unsigned long)restart_timing.release_behaviours_us,
     (unsigned long)restart_timing.release_matrix_us,
+    (unsigned)restart_timing.matrix_notes,
     (unsigned long)restart_timing.release_gates_us,
     (unsigned long)restart_timing.clock_reset_us,
     (unsigned long)restart_timing.behaviours_us
