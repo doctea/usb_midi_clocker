@@ -592,6 +592,12 @@ class MIDIMatrixManager : public SHDynamic<0, 8> {
             return false;
         return connections.find(source_id, target_id) != nullptr;
     }
+    // does any source feed this target
+    bool target_has_connections(target_id_t target_id) const {
+        bool connected = false;
+        connections.for_each_to(target_id, [&](const connection_t &) { connected = true; });
+        return connected;
+    }
 
     // toggle a connection - return false if connection is now broken, true if it is now made
     bool toggle_connect(source_id_t source_id, target_id_t target_id) {

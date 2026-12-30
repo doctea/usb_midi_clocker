@@ -30,6 +30,8 @@ struct RestartTiming {
   uint32_t clock_reset_us = 0;
   uint32_t behaviours_us = 0;
   uint16_t matrix_notes = 0;
+  uint8_t matrix_targets_stopped = 0;
+  uint8_t matrix_targets = 0;
   static const uint8_t SLOWEST = 6;
   // the slowest few of something, with their names, and for matrix targets how many notes they had sounding
   struct Slowest {
@@ -101,12 +103,19 @@ void global_on_restart() {
   behaviour_manager->release_outputs();
   uint32_t step_started = micros();
   restart_timing.release_behaviours_us = step_started - started;
-  // the MIDI matrix's stop_all_notes(), a target at a time
+  // the MIDI matrix, a target at a time. Only targets that something feeds get the blanket stop:
+  // an unconnected one can't have notes from the matrix, and stopping it can take milliseconds
   if (midi_matrix_manager != nullptr) {
+    restart_timing.matrix_targets = midi_matrix_manager->targets_count;
     for (target_id_t target = 0; target < midi_matrix_manager->targets_count; target++) {
       const int16_t notes_sounding = count_matrix_notes_for_target(target);
       restart_timing.matrix_notes += notes_sounding;
       const uint32_t target_started = micros();
+      if (!midi_matrix_manager->target_has_connections(target)) {
+        midi_matrix_manager->release_connection_notes(-1, target);
+        continue;
+      }
+      restart_timing.matrix_targets_stopped++;
       midi_matrix_manager->stop_all_notes_for_target(target, false);
       restart_timing.targets.note(
         midi_matrix_manager->targets[target].wrapper->label,
@@ -166,10 +175,12 @@ void report_restart_timing() {
     bpm_current
   );
   Serial_printf(
-    "  releasing notes: behaviours %lu us, MIDI matrix %lu us (%u notes), gates %lu us; clock reset %lu us; behaviours' on_restart %lu us\n",
+    "  releasing notes: behaviours %lu us, MIDI matrix %lu us (%u notes; stopped %u connected targets of %u), gates %lu us; clock reset %lu us; behaviours' on_restart %lu us\n",
     (unsigned long)restart_timing.release_behaviours_us,
     (unsigned long)restart_timing.release_matrix_us,
     (unsigned)restart_timing.matrix_notes,
+    (unsigned)restart_timing.matrix_targets_stopped,
+    (unsigned)restart_timing.matrix_targets,
     (unsigned long)restart_timing.release_gates_us,
     (unsigned long)restart_timing.clock_reset_us,
     (unsigned long)restart_timing.behaviours_us
