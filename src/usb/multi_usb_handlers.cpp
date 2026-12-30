@@ -22,22 +22,70 @@ static void release_generated_outputs() {
 static volatile uint32_t last_restart_micros = 0;
 static volatile bool restart_timing_pending = false;
 
+// Where the time went, for the same report: each step, and the slowest behaviours' on_restart()
+struct RestartTiming {
+  uint32_t release_behaviours_us = 0;
+  uint32_t release_matrix_us = 0;
+  uint32_t clock_reset_us = 0;
+  uint32_t behaviours_us = 0;
+  static const uint8_t SLOWEST = 3;
+  const char *slowest_label[SLOWEST] = { nullptr, nullptr, nullptr };
+  uint32_t slowest_us[SLOWEST] = { 0, 0, 0 };
+
+  void note_behaviour(const char *label, uint32_t us) {
+    for (uint8_t i = 0; i < SLOWEST; i++) {
+      if (us <= slowest_us[i])
+        continue;
+      for (uint8_t j = SLOWEST - 1; j > i; j--) {
+        slowest_us[j] = slowest_us[j - 1];
+        slowest_label[j] = slowest_label[j - 1];
+      }
+      slowest_us[i] = us;
+      slowest_label[i] = label;
+      return;
+    }
+  }
+};
+static RestartTiming restart_timing;
+
 // call this when global clock should be reset
 // todo: should probably move this elsewhere..?
 void global_on_restart() {
   const uint32_t started = micros();
-  release_generated_outputs();
+  restart_timing = RestartTiming();
+
+  // release_generated_outputs(), timed in its two parts
+  behaviour_manager->release_outputs();
+  uint32_t step_started = micros();
+  restart_timing.release_behaviours_us = step_started - started;
+  if (midi_matrix_manager != nullptr)
+    midi_matrix_manager->stop_all_notes();
+  if (gate_manager != nullptr)
+    gate_manager->stop_all_gates();
+  restart_timing.release_matrix_us = micros() - step_started;
+
   set_restart_on_next_bar(false);
 
   Serial_println(F("on_restart()==>"));
 
+  step_started = micros();
   clock_reset();
   //interrupts();
   last_processed_tick = -1;
+  restart_timing.clock_reset_us = micros() - step_started;
   
   //send_midi_serial_stop_start();
 
-  behaviour_manager->on_restart();
+  // behaviour_manager->on_restart(), timing each behaviour
+  step_started = micros();
+  for (auto* behaviour : *behaviour_manager->behaviours) {
+    if (behaviour == nullptr)
+      continue;
+    const uint32_t behaviour_started = micros();
+    behaviour->on_restart();
+    restart_timing.note_behaviour(behaviour->get_label(), micros() - behaviour_started);
+  }
+  restart_timing.behaviours_us = micros() - step_started;
 
   Serial_println(F("<==on_restart()"));
 
@@ -60,6 +108,18 @@ void report_restart_timing() {
     (unsigned long)tick_micros,
     bpm_current
   );
+  Serial_printf(
+    "  releasing notes: behaviours %lu us, MIDI matrix and gates %lu us; clock reset %lu us; behaviours' on_restart %lu us\n",
+    (unsigned long)restart_timing.release_behaviours_us,
+    (unsigned long)restart_timing.release_matrix_us,
+    (unsigned long)restart_timing.clock_reset_us,
+    (unsigned long)restart_timing.behaviours_us
+  );
+  for (uint8_t i = 0; i < RestartTiming::SLOWEST; i++) {
+    if (restart_timing.slowest_label[i] == nullptr)
+      continue;
+    Serial_printf("    %s: %lu us\n", restart_timing.slowest_label[i], (unsigned long)restart_timing.slowest_us[i]);
+  }
 }
 
 void global_on_stop() {
