@@ -106,6 +106,7 @@ void do_tick(uint32_t ticks);
 #ifdef ENABLE_USB
   #include "usb/multi_usb_handlers.h"
 #endif
+void report_restart_timing();   // usb/multi_usb_handlers.cpp, in every build
 #if defined(ENABLE_USB) && USBHOST_T36_ENABLE_DIAGNOSTICS
   #define RECORD_USB_PHASE(phase) USBHost::setDiagnosticPhase(USBHost::DiagnosticPhase::phase)
 #else
@@ -656,6 +657,7 @@ static void drain_uclock_trace() {
 // 
 // -----------------------------------------------------------------------------
 void loop() {
+  report_restart_timing();    // usb/multi_usb_handlers.h: how long the last restart held up the clock
   RECORD_USB_PHASE(SerialIO);
   #ifdef ENABLE_SERIAL_OUTPUT_QUEUE
     foundling::serial_output().drain();

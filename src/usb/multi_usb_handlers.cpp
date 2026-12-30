@@ -16,9 +16,16 @@ static void release_generated_outputs() {
     gate_manager->stop_all_gates();
 }
 
+// How long the last restart took, for report_restart_timing() to print from the main loop. A
+// restart runs inside the clock interrupt: if it takes longer than two of uClock's ticks, the
+// interrupts in between are lost, and Penfield falls behind.
+static volatile uint32_t last_restart_micros = 0;
+static volatile bool restart_timing_pending = false;
+
 // call this when global clock should be reset
 // todo: should probably move this elsewhere..?
 void global_on_restart() {
+  const uint32_t started = micros();
   release_generated_outputs();
   set_restart_on_next_bar(false);
 
@@ -33,6 +40,26 @@ void global_on_restart() {
   behaviour_manager->on_restart();
 
   Serial_println(F("<==on_restart()"));
+
+  last_restart_micros = micros() - started;
+  restart_timing_pending = true;
+}
+
+// From the main loop: how long the last restart held up the clock, against a clock tick's length.
+// Longer than two ticks, and the clock interrupt loses ticks: Penfield falls behind.
+void report_restart_timing() {
+  if (!restart_timing_pending)
+    return;
+  restart_timing_pending = false;
+  const uint32_t tick_micros = (uint32_t)(60000000.0f / bpm_current / 96.0f);   // uClock's output ticks
+  Serial_printf(
+    "Restart took %lu us: %lu.%02lu of a clock tick (%lu us at %.1f BPM)\n",
+    (unsigned long)last_restart_micros,
+    (unsigned long)(last_restart_micros / tick_micros),
+    (unsigned long)((last_restart_micros % tick_micros) * 100 / tick_micros),
+    (unsigned long)tick_micros,
+    bpm_current
+  );
 }
 
 void global_on_stop() {
