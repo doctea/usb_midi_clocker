@@ -133,6 +133,7 @@ void do_tick(uint32_t ticks);
 #include "input_ali_controller.h"
 
 #include "profiler.h"
+#include "desktop_hooks.h"
 
 #include "__version.h"
 
@@ -205,6 +206,9 @@ FLASHMEM __attribute__((noinline)) static void setup_parameter_inputs_phase() {
   #ifdef ENABLE_PARAMETERS
     tft_print((char*)"..setup parameter inputs..\n");
     setup_parameter_inputs();
+    #ifdef DESKTOP_SIM
+      desktop_setup_parameter_inputs();	// the browser's knobs (include/desktop_hooks.h)
+    #endif
     setup_parameters();
     Debug_printf(F("after setup_parameters(), free RAM is %u\n"), freeRam());
   #endif

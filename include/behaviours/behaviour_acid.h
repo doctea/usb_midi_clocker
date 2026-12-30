@@ -63,6 +63,12 @@ public:
 		return "Acid";
 	}
 
+	// A new line in each pattern, as each pattern's Generate does
+	void generate_all_patterns() {
+		for (unsigned int i = 0; i < sequencer->get_number_patterns(); ++i)
+			static_cast<AcidPattern*>(sequencer->get_pattern(i))->generate();
+	}
+
 	virtual int getType() override {
 		return BehaviourType::virt;
 	}

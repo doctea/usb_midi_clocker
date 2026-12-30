@@ -23,6 +23,12 @@ static const uint16_t default_port = 7777;
 void desktop_install_crash_handler();	// kipple-replicant
 void desktop_midi_add_menu_page();	// desktop_midi_menu.cpp
 
+#include "desktop_hooks.h"
+
+// The desktop sim has no knobs of its own yet (the browser's are in web/src/web_penfield.cpp)
+void desktop_setup_parameter_inputs() {
+}
+
 int main(int argc, char **argv) {
 	uint16_t port = default_port;
 	const char *sd_folder = "sd_card_files";
