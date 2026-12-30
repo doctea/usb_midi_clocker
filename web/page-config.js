@@ -28,7 +28,7 @@ window.KIPPLE_PAGE = {
 				5: ['pluck', 'FlexiArp'],
 			},
 			source_link: 'https://github.com/doctea/usb_midi_clocker',
-			description: 'Penfield as it runs on the Teensy, minus the hardware: no USB or DIN MIDI devices, CV or gates. The page plays what Penfield sends to "PC : Host" in the MIDI matrix. A fresh start routes the Euclidian drums and channel 1, Acid A, Turing A and D, and FlexiArp there, each on its own channel with its own Mix knob. Route more in the matrix to hear them. The knobs are modulation sources: Rhythm, Arps, Turing, Acid and Harmony each drive a parameter, and the User knobs are free to assign in any parameter\'s slots. Use a MIDI device… lets each part go to its own MIDI output, and plugs in USB controllers Penfield knows (an APC40 mkII, say) as on the hardware. The Serial console takes Penfield's console commands. Projects you save stay in this browser; Start afresh forgets them.',
+			description: 'Penfield as it runs on the Teensy, minus the hardware: no USB or DIN MIDI devices, CV or gates. The page plays what Penfield sends to "PC : Host" in the MIDI matrix. A fresh start routes the Euclidian drums and channel 1, Acid A, Turing A and D, and FlexiArp there, each on its own channel with its own Mix knob. Route more in the matrix to hear them. The knobs are modulation sources: Rhythm, Arps, Turing, Acid and Harmony each drive a parameter, and the User knobs are free to assign in any parameter\'s slots. Use a MIDI device… lets each part go to its own MIDI output, and plugs in USB controllers Penfield knows (an APC40 mkII, say) as on the hardware. The Serial console takes Penfield\'s console commands. Projects you save stay in this browser; Start afresh forgets them.',
 		},
 	},
 };
