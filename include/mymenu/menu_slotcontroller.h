@@ -109,12 +109,12 @@ class SlotController : public MenuItem {
             uint8_t max_length = tft->get_c_max();
             if (success) {
                 //loaded_scene_number = ui_selected_number;
-                char msg[tft->get_c_max()] = "";
+                char msg[max_length];	// snprintf fills it (clang can't initialise a variable-length array)
                 snprintf(msg, max_length, "Loaded %i", this->get_loaded_slot()); //this->target->*getter_callback());
                 menu->set_message_colour(GREEN);
                 menu->set_last_message(msg);
             } else {
-                char msg[tft->get_c_max()] = "";
+                char msg[max_length];	// snprintf fills it (clang can't initialise a variable-length array)
                 snprintf(msg, max_length, "Error loading %i", ui_selected_number);
                 menu->set_message_colour(RED);
                 menu->set_last_message(msg);
@@ -133,12 +133,12 @@ class SlotController : public MenuItem {
             uint8_t max_length = tft->get_c_max();
             if (success) {
                 //loaded_scene_number = ui_selected_number;
-                char msg[tft->get_c_max()] = "";
+                char msg[max_length];	// snprintf fills it (clang can't initialise a variable-length array)
                 snprintf(msg, max_length, "Saved %i", this->get_loaded_slot()); //->target->*getter_callback()); //project.loaded_scene_number);
                 menu->set_message_colour(GREEN);
                 menu->set_last_message(msg);
             } else {
-                char msg[tft->get_c_max()] = "";
+                char msg[max_length];	// snprintf fills it (clang can't initialise a variable-length array)
                 snprintf(msg, max_length, "Error saving %i", ui_selected_number);
                 menu->set_message_colour(RED);
                 menu->set_last_message(msg);
