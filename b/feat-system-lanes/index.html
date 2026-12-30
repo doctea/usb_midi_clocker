@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kipple examples in the browser</title>
+<style>
+	:root {
+		--bg: #15171a;
+		--panel: #23262b;
+		--edge: #3a3e45;
+		--text: #e8e6e1;
+		--dim: #9a9890;
+		--accent: #e8a33d;
+	}
+	* { box-sizing: border-box; }
+	[hidden] { display: none !important; }     /* or display: grid etc. below would override it */
+	body {
+		margin: 0;
+		background: var(--bg);
+		color: var(--text);
+		font: 15px/1.45 system-ui, sans-serif;
+	}
+	header, main, footer { max-width: 980px; margin: 0 auto; padding: 16px 20px; }
+	header h1 { margin: 0 0 4px; font-size: 22px; letter-spacing: 0.02em; }
+	header p { margin: 0; color: var(--dim); }
+	nav { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 14px; }
+	nav a {
+		color: var(--text); text-decoration: none; padding: 6px 12px;
+		border: 1px solid var(--edge); border-radius: 999px; font-size: 14px;
+	}
+	nav a.current { background: var(--accent); border-color: var(--accent); color: #1a1a1a; }
+	main { display: grid; grid-template-columns: minmax(0, 440px) 1fr; gap: 24px; align-items: start; }
+	.module {
+		background: var(--panel); border: 1px solid var(--edge); border-radius: 10px;
+		padding: 14px; display: flex; flex-direction: column; align-items: center; gap: 12px;
+		width: 100%;
+	}
+	/* the screen scales up to the width available, keeping its pixels square and crisp */
+	canvas {
+		display: block; width: 100%; max-width: 420px; height: auto; aspect-ratio: 240 / 320;
+		image-rendering: pixelated; image-rendering: crisp-edges;
+		background: #000; border: 4px solid #0b0c0d; border-radius: 4px; outline: none;
+	}
+	canvas:focus { border-color: #2c2f34; }
+	.no-screen {
+		width: 100%; height: 120px; display: grid; place-items: center; text-align: center;
+		color: var(--dim); border: 1px dashed var(--edge); border-radius: 4px; padding: 12px;
+	}
+	.controls { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; width: 100%; }
+	.controls button { min-height: 56px; font-size: 17px; }
+	.transport { display: flex; flex-wrap: wrap; gap: 6px; width: 100%; }
+	.transport button { flex: 1 1 30%; min-height: 44px; font-size: 14px; }
+	.patch { width: 100%; }
+	.patch .transport button { flex: 1 1 20%; }
+	.patch select {
+		flex: 1 1 20%; min-height: 44px; font: inherit; font-size: 14px; color: var(--text);
+		background: #2f3339; border: 1px solid var(--edge); border-radius: 8px; padding: 0 6px;
+	}
+	.patch-title { font-size: 13px; color: var(--dim); margin: 4px 0; }
+	#patch-status { margin-left: 8px; }
+	button {
+		font: inherit; color: var(--text); background: #2f3339; border: 1px solid var(--edge);
+		border-radius: 8px; padding: 9px 0; cursor: pointer; user-select: none; touch-action: none;
+		-webkit-user-select: none;
+	}
+	/* knob banks: one tab per bank, one bank showing; tap the open tab again to fold it away */
+	#knob-section { position: sticky; top: 8px; z-index: 1; background: var(--bg); padding-bottom: 6px; }
+	.tabs { display: flex; gap: 6px; margin-bottom: 10px; }
+	.tabs button { flex: 1; padding: 8px 0; font-size: 14px; text-transform: uppercase; letter-spacing: 0.06em; }
+	.tabs button.open { background: var(--accent); border-color: var(--accent); color: #1a1a1a; }
+	.knobs { display: grid; grid-template-columns: repeat(auto-fill, minmax(78px, 1fr)); gap: 10px; }
+	#knob-help { font-size: 13px; margin: 8px 0 0; }
+	.hint { font-size: 13px; color: var(--muted, #9aa0a6); margin: 10px 0 6px; }
+	#parts { display: grid; gap: 6px; }
+	.console { margin: 16px 0; }
+	.console summary { cursor: pointer; font-weight: 600; }
+	#console { height: 260px; overflow: auto; font: 12px/1.35 ui-monospace, monospace; background: #0d0f12; border: 1px solid var(--edge); border-radius: 8px; padding: 8px; margin: 8px 0; white-space: pre-wrap; }
+	#console-form { display: flex; gap: 8px; }
+	#console-input { flex: 1; min-width: 0; font: 13px ui-monospace, monospace; background: #2f3339; color: var(--text); border: 1px solid var(--edge); border-radius: 6px; padding: 8px; }
+	#parts .part { display: flex; align-items: center; gap: 10px; }
+	#parts .part span { flex: 0 0 90px; }
+	#parts .part select { flex: 1; min-width: 0; }
+	.knob { display: flex; flex-direction: column; align-items: center; gap: 4px; touch-action: none; user-select: none; cursor: ns-resize; }
+	.knob svg { width: 64px; height: 64px; }
+	.knob .name { font-size: 13px; text-align: center; line-height: 1.2; }
+	.knob .value { font: 12px ui-monospace, monospace; color: var(--dim); }
+	button:active, button.down { background: var(--accent); color: #1a1a1a; }
+	.pot { width: 100%; }
+	.pot label { display: flex; justify-content: space-between; color: var(--dim); font-size: 13px; }
+	.pot input { width: 100%; accent-color: var(--accent); }
+	.side h2 { font-size: 15px; margin: 0 0 6px; }
+	.side p { margin: 0 0 14px; color: var(--dim); }
+	.side section { margin-bottom: 22px; }
+	select { font: inherit; background: #2f3339; color: var(--text); border: 1px solid var(--edge); border-radius: 6px; padding: 6px; }
+	#log {
+		font: 13px/1.5 ui-monospace, monospace; background: #0e0f11; border: 1px solid var(--edge);
+		border-radius: 6px; padding: 10px; height: 220px; overflow: hidden; white-space: pre; color: #b9c4b0;
+	}
+	kbd { background: #2f3339; border: 1px solid var(--edge); border-radius: 4px; padding: 0 5px; font-size: 13px; }
+	#start {
+		position: fixed; inset: 0; background: rgba(10, 11, 12, 0.82); display: grid; place-items: center;
+		cursor: pointer; font-size: 18px; z-index: 2;
+	}
+	#start div { background: var(--panel); border: 1px solid var(--edge); border-radius: 10px; padding: 24px 32px; text-align: center; }
+	#start small { display: block; color: var(--dim); margin-top: 6px; font-size: 14px; }
+	footer { color: var(--dim); font-size: 13px; }
+	.source a { color: var(--accent); }
+	.source summary { cursor: pointer; color: var(--accent); margin-top: 8px; }
+	.source pre {
+		font: 12px/1.45 ui-monospace, monospace; background: #0e0f11; border: 1px solid var(--edge);
+		border-radius: 6px; padding: 10px; overflow: auto; max-height: 70vh; white-space: pre; tab-size: 4;
+	}
+	/* phones: one column, the screen as big as it'll go, less padding everywhere */
+	@media (max-width: 860px) {
+		main { grid-template-columns: 1fr; gap: 16px; }
+		header, main, footer { padding: 10px 12px; }
+		header h1 { font-size: 19px; }
+		.module { padding: 8px; border-radius: 8px; }
+		canvas { max-width: none; border-width: 3px; }
+		nav a { padding: 8px 12px; }
+		/* the knobs sit in a drawer along the bottom, so they can be turned with the screen in view */
+		#knob-section {
+			position: fixed; left: 0; right: 0; bottom: 0; top: auto; z-index: 3; margin: 0;
+			background: var(--panel); border-top: 1px solid var(--edge); padding: 6px 10px 8px;
+			box-shadow: 0 -6px 16px rgba(0, 0, 0, 0.4);
+		}
+		.tabs { margin-bottom: 6px; }
+		.tabs button { padding: 6px 0; }
+		.knobs { grid-template-columns: repeat(auto-fill, minmax(58px, 1fr)); gap: 4px 6px; }
+		.knob svg { width: 44px; height: 44px; }
+		.knob .name { font-size: 11px; }
+		.knob .value { font-size: 10px; }
+		#knob-help { display: none; }
+		body.has-drawer { padding-bottom: var(--drawer-height, 60px); }
+	}
+	footer a { color: var(--dim); }
+</style>
+</head>
+<body>
+<div id="start"><div>Click to start the sound<small>Browsers only allow audio after you click</small></div></div>
+
+<header>
+	<h1 id="page-title">Kipple</h1>
+	<p id="page-subtitle"></p>
+	<nav id="examples"></nav>
+</header>
+
+<main>
+	<div class="module">
+		<canvas id="screen" width="240" height="320" tabindex="0" hidden></canvas>
+		<div class="no-screen" id="no-screen" hidden>This example has no screen.<br>Listen, and watch the notes.</div>
+		<div class="controls" id="controls" hidden>
+			<button id="left" title="Turn left (← or d, or scroll)">◀</button>
+			<button id="right" title="Turn right (→ or f, or scroll)">▶</button>
+			<button id="push" title="Push the encoder (Enter or b)">Push</button>
+			<button id="back" title="Back (Backspace, Esc or a; hold for QuickJump)">Back</button>
+			<button id="select" title="Select, the extra button (n)">Select</button>
+		</div>
+		<div class="transport" id="transport" hidden></div>
+		<div class="patch" id="patch-box" hidden>
+			<div class="patch-title">Patch <span id="patch-status"></span></div>
+			<div class="transport" id="patch-buttons"></div>
+			<input type="file" id="patch-upload" accept=".txt,text/plain" hidden>
+		</div>
+		<div class="pot" id="pot-box" hidden>
+			<label for="pot"><span>Pot / CV</span><span id="pot-value">0</span></label>
+			<input type="range" id="pot" min="0" max="1023" value="0">
+		</div>
+	</div>
+
+	<div class="side">
+		<section id="knob-section" hidden>
+			<div class="tabs" id="bank-tabs"></div>
+			<div id="banks"></div>
+			<p id="knob-help">Drag a knob up and down, or scroll. Double-click resets it. Each knob is a modulation source in the menus too.</p>
+		</section>
+		<section>
+			<h2 id="title"></h2>
+			<p id="description"></p>
+			<p id="keys" hidden>Keys, as in the remote viewer: <kbd>←</kbd> <kbd>→</kbd> (or <kbd>d</kbd> <kbd>f</kbd>) turn,
+				<kbd>Enter</kbd> (<kbd>b</kbd>) push, <kbd>Backspace</kbd> (<kbd>a</kbd>) back (hold for QuickJump), <kbd>n</kbd> select, <kbd>t</kbd> tap tempo (where there is one).
+				Or scroll on the screen. The bar along the bottom of the screen says what each one does.</p>
+			<div class="source">
+				<a id="source-link" target="_blank" rel="noopener">The source on GitHub</a>
+				<details id="source-box">
+					<summary>Show the code</summary>
+					<pre id="source">Loading…</pre>
+				</details>
+			</div>
+		</section>
+		<section>
+			<h2>Sound</h2>
+			<select id="output"><option value="synth">Built-in synth</option></select>
+			<button id="midi" style="padding: 6px 10px">Use a MIDI device…</button>
+			<p class="hint">Each part can go somewhere else. A synth in another tab can be one, through a
+			virtual MIDI cable (loopMIDI on Windows, the IAC driver on a Mac).</p>
+			<div id="parts"></div>
+			<div id="devices-box" hidden>
+				<p class="hint">MIDI devices, plugged in as if into the USB host port. A controller that
+				isn't sending anywhere else (close other programs using it) works as on the hardware.</p>
+				<div id="devices"></div>
+			</div>
+		</section>
+		<details id="console-box" class="console" hidden>
+			<summary>Serial console</summary>
+			<pre id="console"></pre>
+			<form id="console-form" hidden>
+				<input id="console-input" autocomplete="off" spellcheck="false" placeholder="A command, as in the serial monitor (help lists them)">
+				<button type="submit">Send</button>
+			</form>
+		</details>
+		<section>
+			<h2>Notes</h2>
+			<div id="log"></div>
+		</section>
+	</div>
+</main>
+
+<footer id="page-footer"></footer>
+
+<script src="page-config.js"></script>
+<script src="kipple.js"></script>
+</body>
+</html>
