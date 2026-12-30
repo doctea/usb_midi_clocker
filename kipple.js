@@ -5,6 +5,8 @@
 
 // What the page shows comes from page-config.js, loaded first, which sets window.KIPPLE_PAGE:
 //   title, subtitle, footer_html   the page's header and footer
+//   usb_devices   [{ name, match (a RegExp for the Web MIDI port's name), vendor, product }]: the
+//                 USB MIDI devices a program with kipple_usb_plug can have plugged in
 //   examples      { key: { title, description, screen, pot, pot_start, voices, source, source_link } }
 //                 voices: { channel (from 1): [role, name, start level] } for the built-in synth
 //                 source: a file next to the page to show in "Show the code"; source_link: a URL
@@ -22,7 +24,7 @@ if (!EXAMPLES[name])
 const example = EXAMPLES[name];
 
 let kipple = null;           // the Emscripten module, once loaded
-let output = null;           // a Web MIDI output, or null for the built-in synth
+let output = null;           // the main choice: a Web MIDI output, or null for the built-in synth
 
 // ─── page setup ──────────────────────────────────────────────────────────────
 
@@ -587,8 +589,19 @@ function on_midi(status, data1, data2, due_in_ms) {
 	if (is_note_on)
 		log_note(channel, data1, data2);
 
-	if (output) {
-		output.send(midi_bytes(status, data1, data2), performance.now() + delay_ms);
+	// clock, start, stop: to every MIDI output in use, so what's playing parts stays in time
+	if (status >= 0xF0) {
+		const bytes = midi_bytes(status, data1, data2);
+		for (const port of ports_in_use())
+			port.send(bytes, performance.now() + delay_ms);
+		return;
+	}
+
+	const destination = part_destination(channel);
+	if (destination === 'off')
+		return;
+	if (destination !== 'synth') {
+		destination.send(midi_bytes(status, data1, data2), performance.now() + delay_ms);
 		return;
 	}
 	if (!audio || audio.state !== 'running')
@@ -611,6 +624,125 @@ function synth_channel_off(channel, when) {
 }
 
 // ─── Web MIDI outputs ────────────────────────────────────────────────────────
+// The main choice (#output) is where everything goes, unless a part has its own (#parts): each
+// part, ie each channel the example names, can go to the built-in synth, a MIDI output, or
+// nowhere. A synth in another browser tab can be one: give it a virtual MIDI cable (loopMIDI on
+// Windows, the IAC driver on a Mac) as its input, and pick that cable here.
+
+const ROUTES_KEY = 'kipple-routes-' + name;
+let part_routes = {};       // channel (from 0) -> 'synth', 'off', or a MIDI output's name
+try {
+	part_routes = JSON.parse(localStorage.getItem(ROUTES_KEY) || '{}');
+} catch (error) {
+	// no storage: every part follows the main choice
+}
+let midi_access = null;
+
+function midi_port_named(port_name) {
+	if (!midi_access)
+		return null;
+	for (const port of midi_access.outputs.values()) {
+		if (port.name === port_name)
+			return port;
+	}
+	return null;
+}
+
+// 'synth', 'off', or a MIDI output
+function part_destination(channel) {
+	const route = part_routes[channel];
+	if (route === 'synth' || route === 'off')
+		return route;
+	if (route) {
+		const port = midi_port_named(route);
+		if (port)
+			return port;
+	}
+	return output || 'synth';      // no choice of its own, or its output isn't there: the main one
+}
+
+function ports_in_use() {
+	const ports = new Set();
+	if (output)
+		ports.add(output);
+	for (let channel = 0; channel < 16; channel++) {
+		const destination = part_destination(channel);
+		if (destination !== 'synth' && destination !== 'off')
+			ports.add(destination);
+	}
+	return ports;
+}
+
+// Each part the example names, as [channel from 0, name], drums first
+function named_parts() {
+	const parts = [[DRUM_CHANNEL, 'Drums']];
+	for (const [channel, voice] of Object.entries(example.voices || {}))
+		parts.push([Number(channel) - 1, voice[1]]);
+	return parts;
+}
+
+function add_option(select, value, label) {
+	const option = document.createElement('option');
+	option.value = value;
+	option.textContent = label;
+	select.append(option);
+}
+
+// The list of parts and their outputs, rebuilt when the MIDI outputs change
+function build_parts() {
+	const list = $('parts');
+	list.textContent = '';
+	for (const [channel, part_name] of named_parts()) {
+		const row = document.createElement('label');
+		row.className = 'part';
+		const title = document.createElement('span');
+		title.textContent = part_name;
+		const select = document.createElement('select');
+		add_option(select, '', 'As above');
+		add_option(select, 'synth', 'Built-in synth');
+		add_option(select, 'off', 'Off');
+		if (midi_access) {
+			for (const port of midi_access.outputs.values())
+				add_option(select, port.name, port.name);
+		}
+		const route = part_routes[channel];
+		select.value = route || '';
+		if (select.value !== (route || '')) {
+			// its output isn't connected now: keep the choice, and say so
+			add_option(select, route, route + ' (not connected)');
+			select.value = route;
+		}
+		select.addEventListener('change', () => {
+			part_off(channel);
+			if (select.value === '')
+				delete part_routes[channel];
+			else
+				part_routes[channel] = select.value;
+			try {
+				localStorage.setItem(ROUTES_KEY, JSON.stringify(part_routes));
+			} catch (error) {
+				// it just won't be remembered
+			}
+		});
+		row.append(title, select);
+		list.append(row);
+	}
+}
+
+function fill_main_choice() {
+	const select = $('output');
+	const chosen = output ? output.name : 'synth';
+	select.textContent = '';
+	add_option(select, 'synth', 'Built-in synth');
+	for (const port of midi_access.outputs.values())
+		add_option(select, port.name, port.name);
+	select.value = chosen;
+	if (select.value !== chosen) {
+		// the chosen output has gone
+		select.value = 'synth';
+		output = null;
+	}
+}
 
 $('midi').addEventListener('click', async () => {
 	if (!navigator.requestMIDIAccess) {
@@ -618,17 +750,20 @@ $('midi').addEventListener('click', async () => {
 		return;
 	}
 	try {
-		const access = await navigator.requestMIDIAccess();
-		const select = $('output');
-		for (const port of access.outputs.values()) {
-			const option = document.createElement('option');
-			option.value = port.id;
-			option.textContent = port.name;
-			option.port = port;
-			select.append(option);
-		}
-		if (access.outputs.size === 0)
-			alert('No MIDI outputs found.');
+		midi_access = await request_midi_access();
+		if (
+			midi_access.outputs.size === 0
+			&& midi_access.inputs.size === 0
+		)
+			alert('No MIDI devices found.');
+		fill_main_choice();
+		build_parts();
+		build_devices();
+		midi_access.addEventListener('statechange', () => {
+			fill_main_choice();
+			build_parts();
+			build_devices();
+		});
 		$('midi').hidden = true;
 	}
 	catch (error) {
@@ -636,21 +771,273 @@ $('midi').addEventListener('click', async () => {
 	}
 });
 
+// With SysEx where the program has USB devices to plug in: controllers like the APC40 need it.
+async function request_midi_access() {
+	if (!has_usb_slots())
+		return navigator.requestMIDIAccess();
+	try {
+		return await navigator.requestMIDIAccess({ sysex: true });
+	}
+	catch (error) {
+		console.warn('No SysEx (' + error.message + '): asking without');
+		return navigator.requestMIDIAccess();
+	}
+}
+
+// ─── USB MIDI devices ─────────────────────────────────────────────────────────
+// A program with kipple_usb_plug has USB MIDI slots, as the Teensy has a USB host port. A Web
+// MIDI input can be plugged into one as a device it knows (KIPPLE_PAGE.usb_devices): it gets
+// that device's vendor and product ID, so the program treats it as that device, and what the
+// program sends back goes to the Web MIDI output of the same name. Known names plug themselves in.
+
+const USB_DEVICES = PAGE.usb_devices || [];
+const DEVICES_KEY = 'kipple-devices-' + name;
+let device_choices = {};    // input port name -> a USB_DEVICES name, or '' to leave it unplugged
+try {
+	device_choices = JSON.parse(localStorage.getItem(DEVICES_KEY) || '{}');
+} catch (error) {
+	// no storage: known devices plug themselves in
+}
+const plugged = new Map();  // input port name -> { slot, input, output }
+
+function has_usb_slots() {
+	return Boolean(
+		kipple
+		&& kipple._kipple_usb_plug
+		&& kipple._kipple_usb_slot_count() > 0
+	);
+}
+
+function known_device_for(port_name) {
+	return USB_DEVICES.find((device) => device.match.test(port_name));
+}
+
+function chosen_device_for(port_name) {
+	if (port_name in device_choices)
+		return USB_DEVICES.find((device) => device.name === device_choices[port_name]);
+	return known_device_for(port_name);
+}
+
+function output_named(port_name) {
+	for (const port of midi_access.outputs.values()) {
+		if (port.name === port_name)
+			return port;
+	}
+	return null;
+}
+
+function free_usb_slot() {
+	for (let slot = 0; slot < kipple._kipple_usb_slot_count(); slot++) {
+		if (!kipple._kipple_usb_slot_used(slot))
+			return slot;
+	}
+	return -1;
+}
+
+function plug_device(input, device) {
+	const slot = free_usb_slot();
+	if (slot < 0) {
+		console.warn('No free USB slot for ' + input.name);
+		return;
+	}
+	const label = kipple.lengthBytesUTF8(device.name) + 1;
+	const pointer = kipple._malloc(label);
+	kipple.stringToUTF8(device.name, pointer, label);
+	const ok = kipple._kipple_usb_plug(slot, device.vendor, device.product, pointer);
+	kipple._free(pointer);
+	if (!ok)
+		return;
+	const buffer = kipple._kipple_usb_buffer();
+	const buffer_size = kipple._kipple_usb_buffer_size();
+	input.onmidimessage = (event) => {
+		if (event.data.length > buffer_size)
+			return;
+		kipple.HEAPU8.set(event.data, buffer);
+		kipple._kipple_usb_feed(slot, event.data.length);
+	};
+	plugged.set(input.name, { slot, input, output: output_named(input.name), device });
+	console_line('[page] ' + input.name + ' plugged into USB slot ' + (slot + 1) + ' as ' + device.name);
+}
+
+function unplug_device(port_name) {
+	const entry = plugged.get(port_name);
+	if (!entry)
+		return;
+	entry.input.onmidimessage = null;
+	kipple._kipple_usb_unplug(entry.slot);
+	plugged.delete(port_name);
+	console_line('[page] ' + port_name + ' unplugged from USB slot ' + (entry.slot + 1));
+}
+
+// What the program sends to a device: to its Web MIDI output, straight away
+function on_usb_midi(slot, bytes) {
+	for (const entry of plugged.values()) {
+		if (entry.slot !== slot)
+			continue;
+		if (!entry.output)
+			entry.output = output_named(entry.input.name);
+		if (entry.output)
+			entry.output.send(bytes);
+		return;
+	}
+}
+
+// Plugs in what should be, unplugs what's gone, and lists the inputs with their choices
+function build_devices() {
+	if (
+		!has_usb_slots()
+		|| !midi_access
+	)
+		return;
+	const inputs = new Map();
+	for (const input of midi_access.inputs.values())
+		inputs.set(input.name, input);
+	for (const port_name of [...plugged.keys()]) {
+		const wanted = chosen_device_for(port_name);
+		if (
+			!inputs.has(port_name)
+			|| !wanted
+			|| wanted !== plugged.get(port_name).device
+		)
+			unplug_device(port_name);
+	}
+	for (const [port_name, input] of inputs) {
+		const device = chosen_device_for(port_name);
+		if (
+			device
+			&& !plugged.has(port_name)
+		)
+			plug_device(input, device);
+	}
+
+	const list = $('devices');
+	list.textContent = '';
+	for (const [port_name] of inputs) {
+		const row = document.createElement('label');
+		row.className = 'part';
+		const title = document.createElement('span');
+		title.textContent = port_name;
+		const select = document.createElement('select');
+		add_option(select, '', 'Not plugged in');
+		for (const device of USB_DEVICES)
+			add_option(select, device.name, 'As ' + device.name);
+		const device = chosen_device_for(port_name);
+		select.value = device ? device.name : '';
+		select.addEventListener('change', () => {
+			device_choices[port_name] = select.value;
+			try {
+				localStorage.setItem(DEVICES_KEY, JSON.stringify(device_choices));
+			} catch (error) {
+				// it just won't be remembered
+			}
+			build_devices();
+		});
+		row.append(title, select);
+		list.append(row);
+	}
+	$('devices-box').hidden = inputs.size === 0;
+}
+
 $('output').addEventListener('change', (event) => {
-	const option = event.target.selectedOptions[0];
 	all_notes_off();
-	output = option.port || null;
+	output = midi_port_named(event.target.value);
 });
+
+// Stops what a part has playing, wherever it goes
+function part_off(channel) {
+	if (audio)
+		synth_channel_off(channel, audio.currentTime);
+	const destination = part_destination(channel);
+	if (destination !== 'synth' && destination !== 'off')
+		destination.send([0xB0 | channel, 123, 0]);
+}
 
 function all_notes_off() {
 	if (audio) {
 		for (let channel = 0; channel < 16; channel++)
 			synth_channel_off(channel, audio.currentTime);
 	}
-	if (output) {
+	for (const port of ports_in_use()) {
 		for (let channel = 0; channel < 16; channel++)
-			output.send([0xB0 | channel, 123, 0]);
+			port.send([0xB0 | channel, 123, 0]);
 	}
+}
+
+build_parts();
+
+// ─── the serial console ──────────────────────────────────────────────────────
+// What the program prints to Serial, and (if it has kipple_serial_input) a line to type into
+// it, as with the Teensy's serial monitor.
+
+const CONSOLE_LINES = 400;
+const console_lines = [];
+let console_queued = false;
+
+function console_line(text, is_error = false) {
+	if (is_error)
+		console.warn(text);
+	console_lines.push(text);
+	if (console_lines.length > CONSOLE_LINES)
+		console_lines.splice(0, console_lines.length - CONSOLE_LINES);
+	if (console_queued)
+		return;
+	console_queued = true;
+	requestAnimationFrame(show_console);    // a lot can be printed at once: draw it once a frame
+}
+
+function show_console() {
+	console_queued = false;
+	const box = $('console');
+	if (!box || $('console-box').hidden)
+		return;
+	const at_bottom = box.scrollTop + box.clientHeight >= box.scrollHeight - 4;
+	box.textContent = console_lines.join('\n');
+	if (at_bottom)
+		box.scrollTop = box.scrollHeight;    // follow along, unless scrolled up to read
+}
+
+const console_history = [];
+let history_position = 0;
+
+function send_console_line() {
+	const line = $('console-input').value;
+	$('console-input').value = '';
+	if (line !== '') {
+		console_history.push(line);
+		history_position = console_history.length;
+	}
+	console_line('> ' + line);
+	const length = kipple.lengthBytesUTF8(line) + 1;
+	const pointer = kipple._malloc(length);
+	kipple.stringToUTF8(line, pointer, length);
+	kipple._kipple_serial_input(pointer);
+	kipple._free(pointer);
+}
+
+function build_console() {
+	$('console-box').hidden = false;
+	$('console-box').addEventListener('toggle', show_console);
+	if (!kipple._kipple_serial_input || !kipple._malloc)
+		return;
+	$('console-form').hidden = false;
+	$('console-form').addEventListener('submit', (event) => {
+		event.preventDefault();
+		send_console_line();
+	});
+	// keys typed here are for the console, not the screen's controls
+	$('console-input').addEventListener('keydown', (event) => {
+		event.stopPropagation();
+		if (event.key === 'ArrowUp' && history_position > 0) {
+			history_position--;
+			$('console-input').value = console_history[history_position];
+			event.preventDefault();
+		}
+		else if (event.key === 'ArrowDown' && history_position < console_history.length) {
+			history_position++;
+			$('console-input').value = console_history[history_position] || '';
+			event.preventDefault();
+		}
+	});
 }
 
 // ─── controls ────────────────────────────────────────────────────────────────
@@ -1247,12 +1634,14 @@ script.src = name + '.js';
 script.onload = async () => {
 	kipple = await createKipple({
 		onMidi: on_midi,
-		print: (text) => console.log(text),
-		printErr: (text) => console.warn(text),
+		onUsbMidi: (slot, bytes) => on_usb_midi(slot, bytes),
+		print: (text) => console_line(text),
+		printErr: (text) => console_line(text, true),
 	});
 	build_knobs();
 	build_transport();
 	build_patch();
+	build_console();
 	if (example.pot) {
 		const start = example.pot_start || 0;
 		$('pot').value = start;
