@@ -28,7 +28,11 @@ uint32_t desktop_lookahead_us() {
 
 // Where web/idbfs.js mounted this page's SD card
 EM_JS(char *, kipple_js_sd_root, (), {
-	return stringToNewUTF8(Module.kipple_sd_root || '/sd_card');
+	const root = Module.kipple_sd_root || '/sd_card';
+	const size = lengthBytesUTF8(root) + 1;
+	const pointer = _malloc(size);
+	stringToUTF8(root, pointer, size);
+	return pointer;
 });
 
 EM_JS(void, kipple_js_midi, (int status, int data1, int data2, double due_in_ms), {
