@@ -5,6 +5,8 @@
 
 // What the page shows comes from page-config.js, loaded first, which sets window.KIPPLE_PAGE:
 //   title, subtitle, footer_html   the page's header and footer
+//   usb_devices   [{ name, match (a RegExp for the Web MIDI port's name), vendor, product }]: the
+//                 USB MIDI devices a program with kipple_usb_plug can have plugged in
 //   examples      { key: { title, description, screen, pot, pot_start, voices, source, source_link } }
 //                 voices: { channel (from 1): [role, name, start level] } for the built-in synth
 //                 source: a file next to the page to show in "Show the code"; source_link: a URL
@@ -748,14 +750,19 @@ $('midi').addEventListener('click', async () => {
 		return;
 	}
 	try {
-		midi_access = await navigator.requestMIDIAccess();
-		if (midi_access.outputs.size === 0)
-			alert('No MIDI outputs found.');
+		midi_access = await request_midi_access();
+		if (
+			midi_access.outputs.size === 0
+			&& midi_access.inputs.size === 0
+		)
+			alert('No MIDI devices found.');
 		fill_main_choice();
 		build_parts();
+		build_devices();
 		midi_access.addEventListener('statechange', () => {
 			fill_main_choice();
 			build_parts();
+			build_devices();
 		});
 		$('midi').hidden = true;
 	}
@@ -763,6 +770,173 @@ $('midi').addEventListener('click', async () => {
 		alert('MIDI access was refused: ' + error.message);
 	}
 });
+
+// With SysEx where the program has USB devices to plug in: controllers like the APC40 need it.
+async function request_midi_access() {
+	if (!has_usb_slots())
+		return navigator.requestMIDIAccess();
+	try {
+		return await navigator.requestMIDIAccess({ sysex: true });
+	}
+	catch (error) {
+		console.warn('No SysEx (' + error.message + '): asking without');
+		return navigator.requestMIDIAccess();
+	}
+}
+
+// ─── USB MIDI devices ─────────────────────────────────────────────────────────
+// A program with kipple_usb_plug has USB MIDI slots, as the Teensy has a USB host port. A Web
+// MIDI input can be plugged into one as a device it knows (KIPPLE_PAGE.usb_devices): it gets
+// that device's vendor and product ID, so the program treats it as that device, and what the
+// program sends back goes to the Web MIDI output of the same name. Known names plug themselves in.
+
+const USB_DEVICES = PAGE.usb_devices || [];
+const DEVICES_KEY = 'kipple-devices-' + name;
+let device_choices = {};    // input port name -> a USB_DEVICES name, or '' to leave it unplugged
+try {
+	device_choices = JSON.parse(localStorage.getItem(DEVICES_KEY) || '{}');
+} catch (error) {
+	// no storage: known devices plug themselves in
+}
+const plugged = new Map();  // input port name -> { slot, input, output }
+
+function has_usb_slots() {
+	return Boolean(
+		kipple
+		&& kipple._kipple_usb_plug
+		&& kipple._kipple_usb_slot_count() > 0
+	);
+}
+
+function known_device_for(port_name) {
+	return USB_DEVICES.find((device) => device.match.test(port_name));
+}
+
+function chosen_device_for(port_name) {
+	if (port_name in device_choices)
+		return USB_DEVICES.find((device) => device.name === device_choices[port_name]);
+	return known_device_for(port_name);
+}
+
+function output_named(port_name) {
+	for (const port of midi_access.outputs.values()) {
+		if (port.name === port_name)
+			return port;
+	}
+	return null;
+}
+
+function free_usb_slot() {
+	for (let slot = 0; slot < kipple._kipple_usb_slot_count(); slot++) {
+		if (!kipple._kipple_usb_slot_used(slot))
+			return slot;
+	}
+	return -1;
+}
+
+function plug_device(input, device) {
+	const slot = free_usb_slot();
+	if (slot < 0) {
+		console.warn('No free USB slot for ' + input.name);
+		return;
+	}
+	const label = kipple.lengthBytesUTF8(device.name) + 1;
+	const pointer = kipple._malloc(label);
+	kipple.stringToUTF8(device.name, pointer, label);
+	const ok = kipple._kipple_usb_plug(slot, device.vendor, device.product, pointer);
+	kipple._free(pointer);
+	if (!ok)
+		return;
+	const buffer = kipple._kipple_usb_buffer();
+	const buffer_size = kipple._kipple_usb_buffer_size();
+	input.onmidimessage = (event) => {
+		if (event.data.length > buffer_size)
+			return;
+		kipple.HEAPU8.set(event.data, buffer);
+		kipple._kipple_usb_feed(slot, event.data.length);
+	};
+	plugged.set(input.name, { slot, input, output: output_named(input.name), device });
+	console_line('[page] ' + input.name + ' plugged into USB slot ' + (slot + 1) + ' as ' + device.name);
+}
+
+function unplug_device(port_name) {
+	const entry = plugged.get(port_name);
+	if (!entry)
+		return;
+	entry.input.onmidimessage = null;
+	kipple._kipple_usb_unplug(entry.slot);
+	plugged.delete(port_name);
+	console_line('[page] ' + port_name + ' unplugged from USB slot ' + (entry.slot + 1));
+}
+
+// What the program sends to a device: to its Web MIDI output, straight away
+function on_usb_midi(slot, bytes) {
+	for (const entry of plugged.values()) {
+		if (entry.slot !== slot)
+			continue;
+		if (!entry.output)
+			entry.output = output_named(entry.input.name);
+		if (entry.output)
+			entry.output.send(bytes);
+		return;
+	}
+}
+
+// Plugs in what should be, unplugs what's gone, and lists the inputs with their choices
+function build_devices() {
+	if (
+		!has_usb_slots()
+		|| !midi_access
+	)
+		return;
+	const inputs = new Map();
+	for (const input of midi_access.inputs.values())
+		inputs.set(input.name, input);
+	for (const port_name of [...plugged.keys()]) {
+		const wanted = chosen_device_for(port_name);
+		if (
+			!inputs.has(port_name)
+			|| !wanted
+			|| wanted !== plugged.get(port_name).device
+		)
+			unplug_device(port_name);
+	}
+	for (const [port_name, input] of inputs) {
+		const device = chosen_device_for(port_name);
+		if (
+			device
+			&& !plugged.has(port_name)
+		)
+			plug_device(input, device);
+	}
+
+	const list = $('devices');
+	list.textContent = '';
+	for (const [port_name] of inputs) {
+		const row = document.createElement('label');
+		row.className = 'part';
+		const title = document.createElement('span');
+		title.textContent = port_name;
+		const select = document.createElement('select');
+		add_option(select, '', 'Not plugged in');
+		for (const device of USB_DEVICES)
+			add_option(select, device.name, 'As ' + device.name);
+		const device = chosen_device_for(port_name);
+		select.value = device ? device.name : '';
+		select.addEventListener('change', () => {
+			device_choices[port_name] = select.value;
+			try {
+				localStorage.setItem(DEVICES_KEY, JSON.stringify(device_choices));
+			} catch (error) {
+				// it just won't be remembered
+			}
+			build_devices();
+		});
+		row.append(title, select);
+		list.append(row);
+	}
+	$('devices-box').hidden = inputs.size === 0;
+}
 
 $('output').addEventListener('change', (event) => {
 	all_notes_off();
@@ -1460,6 +1634,7 @@ script.src = name + '.js';
 script.onload = async () => {
 	kipple = await createKipple({
 		onMidi: on_midi,
+		onUsbMidi: (slot, bytes) => on_usb_midi(slot, bytes),
 		print: (text) => console_line(text),
 		printErr: (text) => console_line(text, true),
 	});
