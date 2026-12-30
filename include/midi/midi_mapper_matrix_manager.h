@@ -562,6 +562,12 @@ class MIDIMatrixManager : public SHDynamic<0, 8> {
         return released;
     }
 
+    // Note Off for each note the ledger has sounding, and nothing more: no blanket All Notes Off.
+    // For a restart on the bar, where extra messages would hold up the downbeat. Returns how many.
+    int release_sounding_notes() {
+        return release_connection_notes();
+    }
+
     // Apply fixed-channel remap for non-note events (CC, pitchbend).
     uint8_t apply_connection_policy_channel(source_id_t source_id, target_id_t target_id, uint8_t channel) {
         const connection_policy_t *policy = get_connection_policy(source_id, target_id);
@@ -591,12 +597,6 @@ class MIDIMatrixManager : public SHDynamic<0, 8> {
         if (source_id < 0 || target_id < 0 || source_id >= NUM_REGISTERED_SOURCES || target_id >= NUM_REGISTERED_TARGETS)
             return false;
         return connections.find(source_id, target_id) != nullptr;
-    }
-    // does any source feed this target
-    bool target_has_connections(target_id_t target_id) const {
-        bool connected = false;
-        connections.for_each_to(target_id, [&](const connection_t &) { connected = true; });
-        return connected;
     }
 
     // toggle a connection - return false if connection is now broken, true if it is now made

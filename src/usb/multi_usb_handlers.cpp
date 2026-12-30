@@ -16,6 +16,20 @@ static void release_generated_outputs() {
     gate_manager->stop_all_gates();
 }
 
+// Release only what's known to be sounding: each behaviour's own outputs, the notes the MIDI
+// matrix has on record, and the gates. Unlike release_generated_outputs(), no blanket All Notes
+// Off goes to every target, so a restart on the bar doesn't hold up the downbeat.
+// Returns how many matrix notes were released.
+static int release_held_outputs() {
+  behaviour_manager->release_outputs();
+  int released = 0;
+  if (midi_matrix_manager != nullptr)
+    released = midi_matrix_manager->release_sounding_notes();
+  if (gate_manager != nullptr)
+    gate_manager->stop_all_gates();
+  return released;
+}
+
 // How long the last restart took, for report_restart_timing() to print from the main loop. A
 // restart runs inside the clock interrupt: if it takes longer than two of uClock's ticks, the
 // interrupts in between are lost, and Penfield falls behind.
@@ -24,14 +38,10 @@ static volatile bool restart_timing_pending = false;
 
 // Where the time went, for the same report: each step, and the slowest behaviours' on_restart()
 struct RestartTiming {
-  uint32_t release_behaviours_us = 0;
-  uint32_t release_matrix_us = 0;
-  uint32_t release_gates_us = 0;
+  uint32_t release_us = 0;
   uint32_t clock_reset_us = 0;
   uint32_t behaviours_us = 0;
   uint16_t matrix_notes = 0;
-  uint8_t matrix_targets_stopped = 0;
-  uint8_t matrix_targets = 0;
   static const uint8_t SLOWEST = 6;
   // the slowest few of something, with their names, and for matrix targets how many notes they had sounding
   struct Slowest {
@@ -77,21 +87,10 @@ struct RestartTiming {
       }
     }
   };
-  Slowest targets;
   Slowest behaviours;
 };
 static RestartTiming restart_timing;
 
-// How many notes the matrix has sounding on one target: the notes a restart has to release there
-static int16_t count_matrix_notes_for_target(target_id_t target) {
-  int16_t count = 0;
-  for (uint16_t index = 0; index < MIDI_CONNECTION_NOTE_CAPACITY; index++) {
-    const MIDIConnectionNoteState::entry_t &entry = midi_matrix_manager->active_connection_notes.entries[index];
-    if (entry.occupied && entry.target_id == target)
-      count++;
-  }
-  return count;
-}
 
 // call this when global clock should be reset
 // todo: should probably move this elsewhere..?
@@ -99,36 +98,9 @@ void global_on_restart() {
   const uint32_t started = micros();
   restart_timing = RestartTiming();
 
-  // release_generated_outputs(), timed in its two parts
-  behaviour_manager->release_outputs();
+  restart_timing.matrix_notes = release_held_outputs();
   uint32_t step_started = micros();
-  restart_timing.release_behaviours_us = step_started - started;
-  // the MIDI matrix, a target at a time. Only targets that something feeds get the blanket stop:
-  // an unconnected one can't have notes from the matrix, and stopping it can take milliseconds
-  if (midi_matrix_manager != nullptr) {
-    restart_timing.matrix_targets = midi_matrix_manager->targets_count;
-    for (target_id_t target = 0; target < midi_matrix_manager->targets_count; target++) {
-      const int16_t notes_sounding = count_matrix_notes_for_target(target);
-      restart_timing.matrix_notes += notes_sounding;
-      const uint32_t target_started = micros();
-      if (!midi_matrix_manager->target_has_connections(target)) {
-        midi_matrix_manager->release_connection_notes(-1, target);
-        continue;
-      }
-      restart_timing.matrix_targets_stopped++;
-      midi_matrix_manager->stop_all_notes_for_target(target, false);
-      restart_timing.targets.note(
-        midi_matrix_manager->targets[target].wrapper->label,
-        micros() - target_started,
-        notes_sounding
-      );
-    }
-  }
-  restart_timing.release_matrix_us = micros() - step_started;
-  step_started = micros();
-  if (gate_manager != nullptr)
-    gate_manager->stop_all_gates();
-  restart_timing.release_gates_us = micros() - step_started;
+  restart_timing.release_us = step_started - started;
 
   set_restart_on_next_bar(false);
 
@@ -175,17 +147,12 @@ void report_restart_timing() {
     bpm_current
   );
   Serial_printf(
-    "  releasing notes: behaviours %lu us, MIDI matrix %lu us (%u notes; stopped %u connected targets of %u), gates %lu us; clock reset %lu us; behaviours' on_restart %lu us\n",
-    (unsigned long)restart_timing.release_behaviours_us,
-    (unsigned long)restart_timing.release_matrix_us,
+    "  releasing held notes %lu us (%u from the MIDI matrix); clock reset %lu us; behaviours' on_restart %lu us\n",
+    (unsigned long)restart_timing.release_us,
     (unsigned)restart_timing.matrix_notes,
-    (unsigned)restart_timing.matrix_targets_stopped,
-    (unsigned)restart_timing.matrix_targets,
-    (unsigned long)restart_timing.release_gates_us,
     (unsigned long)restart_timing.clock_reset_us,
     (unsigned long)restart_timing.behaviours_us
   );
-  restart_timing.targets.print("matrix target");
   restart_timing.behaviours.print("on_restart");
 }
 
