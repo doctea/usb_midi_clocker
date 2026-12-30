@@ -17,7 +17,7 @@
 #include "midi/midi_mapper_matrix_manager.h"
 
 #ifdef USE_UCLOCK
-    #include "uclock.h"
+    #include "uClock.h"
 #endif
 
 /*

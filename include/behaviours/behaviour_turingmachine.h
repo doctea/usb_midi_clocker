@@ -22,7 +22,7 @@
 #include "session/note_limit_knobs.h"
 
 #ifdef USE_UCLOCK
-	#include "uclock.h"
+	#include "uClock.h"
 #endif
 
 const int NUM_TURINGMACHINE_PATTERNS = 4;

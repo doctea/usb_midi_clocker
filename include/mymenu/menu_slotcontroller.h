@@ -18,13 +18,13 @@ class SlotController : public MenuItem {
     public:
         SlotController(const char *label) : MenuItem(label) {};
 
-        virtual int get_max_slots();
-        virtual int get_loaded_slot();
-        virtual int get_selected_slot();
-        virtual bool is_slot_empty(int);
-        virtual bool move_to_slot_number(int);
-        virtual bool load_slot_number(int);
-        virtual bool save_to_slot_number(int);
+        virtual int get_max_slots() = 0;
+        virtual int get_loaded_slot() = 0;
+        virtual int get_selected_slot() = 0;
+        virtual bool is_slot_empty(int) = 0;
+        virtual bool move_to_slot_number(int) = 0;
+        virtual bool load_slot_number(int) = 0;
+        virtual bool save_to_slot_number(int) = 0;
 
         virtual int display(Coord pos, bool selected, bool opened) override {
             tft->setCursor(pos.x,pos.y);

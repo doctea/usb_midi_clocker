@@ -18,7 +18,7 @@
 #endif
 
 #ifdef USE_UCLOCK
-    #include "uclock.h"
+    #include "uClock.h"
 #endif
 
 // Euclidean drums: 20 patterns playing a drum kit plus bass and two spare drum outputs.
