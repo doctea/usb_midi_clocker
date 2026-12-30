@@ -71,6 +71,16 @@
 	.tabs button.open { background: var(--accent); border-color: var(--accent); color: #1a1a1a; }
 	.knobs { display: grid; grid-template-columns: repeat(auto-fill, minmax(78px, 1fr)); gap: 10px; }
 	#knob-help { font-size: 13px; margin: 8px 0 0; }
+	.hint { font-size: 13px; color: var(--muted, #9aa0a6); margin: 10px 0 6px; }
+	#parts { display: grid; gap: 6px; }
+	.console { margin: 16px 0; }
+	.console summary { cursor: pointer; font-weight: 600; }
+	#console { height: 260px; overflow: auto; font: 12px/1.35 ui-monospace, monospace; background: #0d0f12; border: 1px solid var(--edge); border-radius: 8px; padding: 8px; margin: 8px 0; white-space: pre-wrap; }
+	#console-form { display: flex; gap: 8px; }
+	#console-input { flex: 1; min-width: 0; font: 13px ui-monospace, monospace; background: #2f3339; color: var(--text); border: 1px solid var(--edge); border-radius: 6px; padding: 8px; }
+	#parts .part { display: flex; align-items: center; gap: 10px; }
+	#parts .part span { flex: 0 0 90px; }
+	#parts .part select { flex: 1; min-width: 0; }
 	.knob { display: flex; flex-direction: column; align-items: center; gap: 4px; touch-action: none; user-select: none; cursor: ns-resize; }
 	.knob svg { width: 64px; height: 64px; }
 	.knob .name { font-size: 13px; text-align: center; line-height: 1.2; }
@@ -183,7 +193,18 @@
 			<h2>Sound</h2>
 			<select id="output"><option value="synth">Built-in synth</option></select>
 			<button id="midi" style="padding: 6px 10px">Use a MIDI device…</button>
+			<p class="hint">Each part can go somewhere else. A synth in another tab can be one, through a
+			virtual MIDI cable (loopMIDI on Windows, the IAC driver on a Mac).</p>
+			<div id="parts"></div>
 		</section>
+		<details id="console-box" class="console" hidden>
+			<summary>Serial console</summary>
+			<pre id="console"></pre>
+			<form id="console-form" hidden>
+				<input id="console-input" autocomplete="off" spellcheck="false" placeholder="A command, as in the serial monitor (help lists them)">
+				<button type="submit">Send</button>
+			</form>
+		</details>
 		<section>
 			<h2>Notes</h2>
 			<div id="log"></div>
