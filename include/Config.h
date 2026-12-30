@@ -109,8 +109,10 @@
     #endif
 #endif
 
-#ifndef DESKTOP_SIM
-	#define ENABLE_USB          // USB host behaviours (the desktop sim has no USB host)
+#if !defined(DESKTOP_SIM) || defined(ENABLE_WEB_USB)
+	// USB host behaviours. The desktop sim has no USB host; the browser build (ENABLE_WEB_USB)
+	// plugs Web MIDI ports into its USB slots, so the devices' behaviours work there too.
+	#define ENABLE_USB
 #endif
 #if defined(ENABLE_USB) || defined(DESKTOP_SIM)
 	#define ENABLE_PC_USB_MIDI          // MIDI to/from the computer (usbMIDI; the sim maps it to Windows MIDI ports)
@@ -124,9 +126,11 @@
 
     // enable a USB AliExpress keyboard eg https://www.aliexpress.com/item/1005006353228764.html
     // todo: automatic detection of appropriate device
-    #define ENABLE_CONTROLLER_KEYBOARD
+    #ifndef DESKTOP_SIM     // the browser build's USB is MIDI devices only
+        #define ENABLE_CONTROLLER_KEYBOARD
+    #endif
 
-    #if defined(PCB_STUDIO)
+    #if defined(PCB_STUDIO) && !defined(DESKTOP_SIM)
         // enable USB devices that present as serial interfaces but support MIDI
         #define ENABLE_USBSERIAL
         #ifdef ENABLE_USBSERIAL
