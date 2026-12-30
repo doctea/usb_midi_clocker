@@ -22,11 +22,6 @@ TOOLS = dict(
 for build_env in [env, projenv] + [builder.env for builder in env.GetLibBuilders()]:
     build_env.Replace(**TOOLS)
 
-env.Replace(
-    PROGNAME="penfield",
-    PROGSUFFIX=".js",
-)
-
 # The desktop sim's Windows libraries aren't wanted here.
 env.Replace(LIBS=[lib for lib in env.get("LIBS", []) if str(lib) not in ("ws2_32", "winmm")])
 
