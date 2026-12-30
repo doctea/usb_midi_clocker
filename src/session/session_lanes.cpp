@@ -275,6 +275,9 @@ bool SessionLanes::lock_button_released(uint8_t lane, bool was_held) {
 }
 
 // Assignments are saved by behaviour label, e.g. "lane_1=Euclidian Rhythms", so they survive code changes.
+// They're system settings, the same for every song: a new song keeps them, and loading a song doesn't
+// change them (its clips only load onto lanes with the behaviour they were stored from). Mute and solo
+// stay with each song.
 void SessionLanes::setup_saveable_settings() {
 	for (uint8_t lane = 0; lane < lane_count; ++lane) {
 		snprintf(setting_labels[lane], sizeof(setting_labels[lane]), "lane_%u", static_cast<unsigned>(lane + 1));
@@ -286,7 +289,7 @@ void SessionLanes::setup_saveable_settings() {
 				[this, lane](const char* label) { this->assign(lane, this->find_candidate(label)); },
 				[this, lane]() -> const char* { return this->lane_label(lane); }
 			),
-			SL_SCOPE_PROJECT
+			SL_SCOPE_SYSTEM
 		);
 	}
 	// mute and solo, as lanes in bits (bit 0 = lane 1); the rules are in session/session_mutes.h
