@@ -14,7 +14,8 @@
 #include "ILI9341_t3n.h"
 #include "desktop_host.h"
 #include "desktop_sd.h"
-#include "midi/midi_mapper_matrix_manager.h"
+
+void web_after_setup();	// web_penfield.cpp: knobs, buttons, a starting state
 
 // uClock runs this far ahead of the real time, so each note can be scheduled for exactly when
 // it's due, even though loop() only runs between the browser's animation frames.
@@ -60,7 +61,8 @@ EMSCRIPTEN_KEEPALIVE void kipple_button(int which, int down) {
 	desktop_set_pin(pin, level);
 }
 
-// Penfield has no pot, knobs, actions or patch file on the page yet: the page asks, and hides them.
+// Penfield has no pot or single patch file (its projects are saved on the card): the page asks,
+// and hides them.
 EMSCRIPTEN_KEEPALIVE void kipple_pot(int value) {
 }
 EMSCRIPTEN_KEEPALIVE int kipple_knob_count() {
@@ -146,18 +148,11 @@ static void frame() {
 	} while (millis() - start < 4);
 }
 
-// The page only hears what goes to the PC, and on the hardware nothing does by default. So the
-// browser starts with the Euclidian drums (channel 10) and bass (channel 1) going there; the
-// matrix can change that. (A project loaded later brings its own connections.)
-static void connect_to_page() {
-	midi_matrix_manager->connect("EucRhythms ch10", "PC : Host : 1");
-	midi_matrix_manager->connect("EucRhythms ch1", "PC : Host : 1");
-}
-
 int main() {
-	desktop_sd_set_root("/sd_card");	// in the browser's memory: lost when the page reloads
+	// web/idbfs.js has put the saved card at /sd_card before main runs, and keeps it saved
+	desktop_sd_set_root("/sd_card");
 	setup();
-	connect_to_page();
+	web_after_setup();
 	frame();	// straight away, so the clock gets ahead before the first animation frame
 	emscripten_set_main_loop(frame, 0, false);
 	return 0;

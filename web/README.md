@@ -8,15 +8,23 @@ with a built-in synth. The plan for the rest is `docs/web-version.md` (on the do
 - **Works:** the screen, the encoder and buttons (on the page, or keys and the mouse wheel), the
   sequencers, the clock, and the MIDI matrix.
 - **Sound:** the page plays what Penfield sends to the PC, the matrix's **PC : Host** outputs.
-  The browser starts with the Euclidian drums and its channel 1 bass routed there. Route more in
-  the matrix to hear them, or pick a Web MIDI device to send them to real gear.
-- **Not yet:** USB and DIN MIDI devices, CV and gates, the serial console, and saving (a reload
-  starts afresh).
+  A fresh start routes a few parts there, each on its own channel (so its own voice and Mix
+  knob): the Euclidian drums and channel 1, Acid A (with new patterns), and Turing A and D, kept
+  in key. Route more in the matrix to hear them, or pick a Web MIDI device to send them to gear.
+- **Knobs:** each is a modulation source (its group is "Knobs"). The Rhythm, Arps, Turing, Acid
+  and Harmony knobs each drive one parameter, in the last of its three slots. The User knobs are
+  free: pick them in any parameter's slots, or open a slot's L and turn one.
+- **Buttons:** Play/Stop, Restart (at the next bar), Tap tempo, Panic, and Start afresh.
+- **Saving:** the SD card is kept in the browser's storage, so saved projects are still there
+  after a reload. Start afresh forgets them.
+- **Not yet:** USB and DIN MIDI devices, CV and gates, and the serial console.
 
 ## How it's built
 
 - `pio run -e web` builds it, with Emscripten's `em++` on PATH. `env:web` is the desktop sim's
   settings, built by Emscripten (`web/toolchain.py`) with `web/src/web_main.cpp` as the main.
+- `web/src/web_penfield.cpp` has the knobs, the buttons and the fresh start. `web/idbfs.js` keeps
+  the SD card in the browser's storage.
 - The page itself is kipple-replicant's (`desktop/kipple-replicant/web/`). `web/page-config.js`
   says what it shows for Penfield.
 - `.github/workflows/web.yml` builds it on GitHub and puts the page on the `gh-pages` branch.

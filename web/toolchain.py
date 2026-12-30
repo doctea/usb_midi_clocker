@@ -34,4 +34,6 @@ env.Append(LINKFLAGS=[
     "-sSTACK_SIZE=2MB",                    # Emscripten's default is 64 KB; Penfield's menus go deeper
     "-sEXPORTED_RUNTIME_METHODS=HEAPU16,UTF8ToString,FS",
     "-sENVIRONMENT=web",
+    "-lidbfs.js",                          # the SD card is kept in the browser's storage
+    "--pre-js", env.subst("$PROJECT_DIR/web/idbfs.js"),
 ])
