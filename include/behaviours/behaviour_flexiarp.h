@@ -39,6 +39,23 @@ const int NUM_FLEXIARP_PATTERNS = 4;
 
 // FlexiArp: 4 Euclidean patterns, each triggering one of 4 arpeggiator outputs.
 // The sequencer, lane lock, knob pages and menus are shared with EucDrums, in behaviour_euclidian_base.h.
+// A chord spread, for set_up_chord_spread(): where each output and its pattern start
+// (FlexiArpOutput's degree is from 1)
+struct FlexiArpSpread {
+    int8_t degree;
+    int8_t next_mode;
+    int8_t change_every;    // notes between moves; 0 never moves
+    int8_t octave;
+    int8_t pulses;          // in 16 steps
+    int8_t duration;        // in steps
+};
+static const FlexiArpSpread FLEXIARP_CHORD_SPREAD[NUM_FLEXIARP_PATTERNS] = {
+    { 1, NEVER,     0, 3, 2, 6 },   // A: the root, low, in half notes
+    { 2, NEVER,     0, 4, 2, 6 },   // B: the chord's second note, with A
+    { 3, BOUNCE_UP, 2, 4, 4, 3 },   // C: quarter notes, from the third note, bouncing through the chord
+    { 1, UP,        1, 5, 8, 1 },   // D: eighths up the chord, higher
+};
+
 class VirtualBehaviour_FlexiArp : public VirtualBehaviour_EuclidianBase {
   public:
     // for storing the next 3 source_ids (first is regular source_id variable in DeviceBehaviourUltimateBase) for the 4 FlexiArp patterns
@@ -68,6 +85,26 @@ class VirtualBehaviour_FlexiArp : public VirtualBehaviour_EuclidianBase {
                 | Euclidian::CombinePageOption::COMBINE_PATTERN_MODULATION_WITH_PATTERN;
         #endif
         this->setup_sequencer("FlexiPat ", NUM_FLEXIARP_PATTERNS);
+    }
+
+    // The four outputs spread the current chord (FLEXIARP_CHORD_SPREAD): A and B hold its root and
+    // second note; C bounces through it; D walks up it, higher. Each pattern gets a rhythm for its
+    // part. (Starter defaults, src/starter_defaults.cpp; the patterns otherwise start empty.)
+    void set_up_chord_spread() {
+        for (int i = 0 ; i < NUM_FLEXIARP_PATTERNS ; i++) {
+            const FlexiArpSpread &spread = FLEXIARP_CHORD_SPREAD[i];
+            FlexiArpOutput* output = this->arp_outputs[i];
+            output->set_arp(spread.degree, spread.next_mode, spread.change_every);
+            output->set_quantise_mode(QUANTISE_MODE_CHORD);
+            output->set_octave(spread.octave);
+            EuclidianPattern* pattern = static_cast<EuclidianPattern*>(this->sequencer->get_pattern(i));
+            pattern->set_default_arguments(
+                16,
+                spread.pulses,
+                1,
+                spread.duration
+            );
+        }
     }
 
     virtual const char *get_label() override {

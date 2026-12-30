@@ -19,3 +19,6 @@ MenuItem *make_save_new_song_menu_item();
 
 // a new song at the lowest unused number, from the startup settings, with no clips
 MenuItem *make_new_empty_song_menu_item();
+
+// the same, with a randomised chord progression in every section
+MenuItem *make_new_randomised_song_menu_item();

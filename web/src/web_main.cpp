@@ -14,6 +14,8 @@
 #include "ILI9341_t3n.h"
 #include "desktop_host.h"
 #include "desktop_sd.h"
+#include "desktop_serial.h"
+#include "USBHost_t36.h"
 
 void web_after_setup();	// web_penfield.cpp: knobs, buttons, a starting state
 
@@ -23,6 +25,15 @@ static const uint32_t LOOKAHEAD_US = 30000;
 uint32_t desktop_lookahead_us() {
 	return LOOKAHEAD_US;
 }
+
+// Where web/idbfs.js mounted this page's SD card
+EM_JS(char *, kipple_js_sd_root, (), {
+	const root = Module.kipple_sd_root || '/sd_card';
+	const size = lengthBytesUTF8(root) + 1;
+	const pointer = _malloc(size);
+	stringToUTF8(root, pointer, size);
+	return pointer;
+});
 
 EM_JS(void, kipple_js_midi, (int status, int data1, int data2, double due_in_ms), {
 	if (Module.onMidi)
@@ -59,6 +70,54 @@ EMSCRIPTEN_KEEPALIVE void kipple_button(int which, int down) {
 	if (down)
 		level = LOW;
 	desktop_set_pin(pin, level);
+}
+
+// ─── USB MIDI devices: the page plugs Web MIDI ports into Penfield's USB slots
+
+// What Penfield sends to a plugged-in device, for the page to send to its Web MIDI output
+EM_JS(void, kipple_js_usb_send, (int slot, const uint8_t *bytes, int length), {
+	if (Module.onUsbMidi)
+		Module.onUsbMidi(slot, HEAPU8.slice(bytes, bytes + length));
+});
+
+static void usb_send(int slot, const uint8_t *bytes, size_t length) {
+	kipple_js_usb_send(slot, bytes, (int)length);
+}
+
+// The page writes each message from a device here, then calls kipple_usb_feed()
+static uint8_t usb_message[1024];
+
+EMSCRIPTEN_KEEPALIVE int kipple_usb_slot_count() {
+	return desktop_usb_slot_count();
+}
+EMSCRIPTEN_KEEPALIVE int kipple_usb_slot_used(int slot) {
+	return desktop_usb_slot_used(slot);
+}
+EMSCRIPTEN_KEEPALIVE int kipple_usb_plug(int slot, int vendor, int product, const char *name) {
+	return desktop_usb_plug(slot, vendor, product, name);
+}
+EMSCRIPTEN_KEEPALIVE void kipple_usb_unplug(int slot) {
+	desktop_usb_unplug(slot);
+}
+EMSCRIPTEN_KEEPALIVE uint8_t *kipple_usb_buffer() {
+	return usb_message;
+}
+EMSCRIPTEN_KEEPALIVE int kipple_usb_buffer_size() {
+	return sizeof(usb_message);
+}
+EMSCRIPTEN_KEEPALIVE void kipple_usb_feed(int slot, int length) {
+	if (
+		length <= 0
+		|| length > (int)sizeof(usb_message)
+	)
+		return;
+	desktop_usb_feed(slot, usb_message, length);
+}
+
+// A line typed into the page's console, for the serial console (include/debug_console.h)
+EMSCRIPTEN_KEEPALIVE void kipple_serial_input(const char *line) {
+	desktop_serial_feed(line, strlen(line));
+	desktop_serial_feed("\n", 1);
 }
 
 // Penfield has no pot or single patch file (its projects are saved on the card): the page asks,
@@ -149,8 +208,11 @@ static void frame() {
 }
 
 int main() {
-	// web/idbfs.js has put the saved card at /sd_card before main runs, and keeps it saved
-	desktop_sd_set_root("/sd_card");
+	// web/idbfs.js has put the saved card in place before main runs, and keeps it saved
+	char *sd_root = kipple_js_sd_root();
+	desktop_sd_set_root(sd_root);
+	free(sd_root);
+	desktop_usb_set_send_callback(usb_send);
 	setup();
 	web_after_setup();
 	frame();	// straight away, so the clock gets ahead before the first animation frame

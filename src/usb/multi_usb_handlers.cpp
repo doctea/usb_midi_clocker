@@ -252,6 +252,8 @@ void dump_usb_diagnostics() {
                   (unsigned long)devices, (unsigned long)pipes,
                   (unsigned long)transfers, (unsigned long)strings);
   }
+  // the USBHost_t36 fork's diagnostics: the browser build's stand-in has none
+  #ifndef DESKTOP_SIM
   const auto controller = USBHost::getControllerDiagnosticInfo();
   Serial_printf("USB controller command=%08lX status=%08lX intr=%08lX frame=%lu async_hw=%08lX async_sw=%08lX port=%08lX enumeration_busy=%u\n",
                 (unsigned long)controller.command, (unsigned long)controller.status,
@@ -317,10 +319,10 @@ void dump_usb_diagnostics() {
                     (unsigned int)port.address, (unsigned int)port.enumeration_state);
     }
   }
+  #endif
   for (unsigned int port = 0; port < NUM_USB_MIDI_DEVICES; ++port) {
     auto *device = usb_midi_slots[port].device;
     if (device == nullptr) continue;
-    const auto tx = device->getTransmitDiagnosticInfo();
     Serial_printf("USB MIDI port=%u id=%04X:%04X ready=%u pending=%u realtime=%u dropped=%lu realtime_dropped=%lu\n",
                   port, device->idVendor(), device->idProduct(),
                   (unsigned int)device->hasTransmitQueueStorage(),
@@ -328,11 +330,14 @@ void dump_usb_diagnostics() {
                   (unsigned int)device->getRealtimeTransmitPendingCount(),
                   (unsigned long)device->getTransmitDropCount(),
                   (unsigned long)device->getRealtimeTransmitDropCount());
-    Serial_printf("USB MIDI tx port=%u buffers=%u/%u capacity=%u timer=%lu submitted=%lu completed=%lu errors=%lu\n",
-                  port, (unsigned int)tx.buffer1_count, (unsigned int)tx.buffer2_count,
-                  (unsigned int)tx.packet_capacity, (unsigned long)tx.timer_callbacks,
-                  (unsigned long)tx.submissions, (unsigned long)tx.completions,
-                  (unsigned long)tx.errors);
+    #ifndef DESKTOP_SIM
+      const auto tx = device->getTransmitDiagnosticInfo();
+      Serial_printf("USB MIDI tx port=%u buffers=%u/%u capacity=%u timer=%lu submitted=%lu completed=%lu errors=%lu\n",
+                    port, (unsigned int)tx.buffer1_count, (unsigned int)tx.buffer2_count,
+                    (unsigned int)tx.packet_capacity, (unsigned long)tx.timer_callbacks,
+                    (unsigned long)tx.submissions, (unsigned long)tx.completions,
+                    (unsigned long)tx.errors);
+    #endif
   }
 }
 

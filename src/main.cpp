@@ -135,6 +135,7 @@ void report_restart_timing();   // usb/multi_usb_handlers.cpp, in every build
 
 #include "profiler.h"
 #include "desktop_hooks.h"
+#include "starter_defaults.h"
 
 #include "__version.h"
 
@@ -574,6 +575,10 @@ void setup() {
 
   #ifdef PARAMETERS_UPDATED_IN_ISR
     parameter_timer.begin(parameter_repeating_callback, 250); //TIME_BETWEEN_CV_INPUT_UPDATES/1000.0);
+  #endif
+
+  #ifdef ENABLE_STARTER_DEFAULTS
+    apply_starter_defaults_if_fresh();	// include/starter_defaults.h
   #endif
 
   #if defined(ENABLE_USB_WATCHDOG)

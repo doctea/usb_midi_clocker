@@ -9,6 +9,7 @@
 
 	#include "project.h"
 	#include "project_index.h"
+	#include "starter_defaults.h"
 
 	// the longest name that fits beside the number in a row, on a 240px wide screen
 	static const uint8_t ROW_NAME_LENGTH = 15;
@@ -446,6 +447,7 @@
 		EVERYTHING,     // the loaded project, to its own number
 		NEW_SONG,       // to the lowest unused number, with a new name
 		NEW_EMPTY,      // a new song from the startup settings, with no clips
+		NEW_RANDOMISED, // the same, with a randomised chord progression
 	};
 
 	// Closed: where it would save to. Opened: the choices (with the tweak question if needed).
@@ -453,13 +455,18 @@
 		public:
 			SaveSource(SaveKind kind) : kind(kind) {}
 
+			// a new song rather than a save: just Start / Cancel
+			bool starts_new_song() const {
+				return kind == SaveKind::NEW_EMPTY || kind == SaveKind::NEW_RANDOMISED;
+			}
+
 			virtual void on_enter() override {
 				choices.refresh();
 			}
 
 			// where it saves to, then the choices (a new empty song doesn't save tweaks: just Start / Cancel)
 			virtual uint8_t count() override {
-				if (kind == SaveKind::NEW_EMPTY)
+				if (starts_new_song())
 					return 3;
 				return 1 + choices.count();
 			}
@@ -467,7 +474,7 @@
 			virtual void row_text(uint8_t index, char *out, size_t size) override {
 				if (
 					index > 0
-					&& kind == SaveKind::NEW_EMPTY
+					&& starts_new_song()
 				) {
 					if (index == 1)
 						snprintf(out, size, "Start it");
@@ -482,7 +489,7 @@
 
 				if (
 					kind == SaveKind::NEW_SONG
-					|| kind == SaveKind::NEW_EMPTY
+					|| starts_new_song()
 				) {
 					snprintf(out, size, "To %i", project_index.lowest_free());
 					return;
@@ -503,6 +510,10 @@
 					snprintf(out, size, "Startup settings, no clips. Save first?");
 					return;
 				}
+				if (kind == SaveKind::NEW_RANDOMISED) {
+					snprintf(out, size, "Startup settings, random chords. Save first?");
+					return;
+				}
 				if (choices.detail_text(out, size)) return;
 
 				if (kind == SaveKind::NEW_SONG)
@@ -514,14 +525,17 @@
 			virtual ActionListResult on_select(uint8_t index, ActionListNavigator &) override {
 				if (index == 0) return ActionListResult::STAY;
 
-				if (kind == SaveKind::NEW_EMPTY) {
+				if (starts_new_song()) {
 					if (index != 1) return ActionListResult::CLOSE;
 
 					const int started = project->start_new_project();
-					if (started >= 0)
-						messages_log_add_fmt("New song %i %s", started, project_index.name_of(started));
-					else
+					if (started < 0) {
 						messages_log_add_fmt("Couldn't start a new song");
+						return ActionListResult::CLOSE;
+					}
+					if (kind == SaveKind::NEW_RANDOMISED)
+						randomise_song_progression();	// include/starter_defaults.h
+					messages_log_add_fmt("New song %i %s", started, project_index.name_of(started));
 					return ActionListResult::CLOSE;
 				}
 
@@ -555,6 +569,7 @@
 	static SaveSource save_everything_source(SaveKind::EVERYTHING);
 	static SaveSource save_new_song_source(SaveKind::NEW_SONG);
 	static SaveSource new_empty_song_source(SaveKind::NEW_EMPTY);
+	static SaveSource new_randomised_song_source(SaveKind::NEW_RANDOMISED);
 
 	class SaveMenuItem : public ActionListMenuItem {
 		public:
@@ -590,6 +605,10 @@
 
 	MenuItem *make_new_empty_song_menu_item() {
 		return new SaveMenuItem("New empty song", &new_empty_song_source);
+	}
+
+	MenuItem *make_new_randomised_song_menu_item() {
+		return new SaveMenuItem("New song (randomise)", &new_randomised_song_source);
 	}
 
 #endif
