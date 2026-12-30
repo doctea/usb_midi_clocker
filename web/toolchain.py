@@ -2,19 +2,27 @@
 # Needs Emscripten's em++ on PATH (run emsdk_env first).
 import shutil
 
-Import("env")
+Import("env", "projenv")
 
 if shutil.which("em++", path=env["ENV"]["PATH"]) is None:
     print("web build: em++ isn't on PATH. Install Emscripten and run its emsdk_env script first (see web/README.md).")
     env.Exit(1)
 
-env.Replace(
+# The native platform picks gcc itself, and by the time this runs it has already copied its
+# settings for the project's sources (projenv) and for each library. So swap the tools in all of
+# them.
+TOOLS = dict(
     CC="emcc",
     CXX="em++",
     AS="emcc",
     AR="emar",
     RANLIB="emranlib",
     LINK="em++",
+)
+for build_env in [env, projenv] + [builder.env for builder in env.GetLibBuilders()]:
+    build_env.Replace(**TOOLS)
+
+env.Replace(
     PROGNAME="penfield",
     PROGSUFFIX=".js",
 )
