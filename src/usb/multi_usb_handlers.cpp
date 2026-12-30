@@ -26,25 +26,39 @@ static volatile bool restart_timing_pending = false;
 struct RestartTiming {
   uint32_t release_behaviours_us = 0;
   uint32_t release_matrix_us = 0;
+  uint32_t release_gates_us = 0;
   uint32_t clock_reset_us = 0;
   uint32_t behaviours_us = 0;
   static const uint8_t SLOWEST = 3;
-  const char *slowest_label[SLOWEST] = { nullptr, nullptr, nullptr };
-  uint32_t slowest_us[SLOWEST] = { 0, 0, 0 };
+  // the slowest few of something, with their names
+  struct Slowest {
+    const char *label[SLOWEST] = { nullptr, nullptr, nullptr };
+    uint32_t us[SLOWEST] = { 0, 0, 0 };
 
-  void note_behaviour(const char *label, uint32_t us) {
-    for (uint8_t i = 0; i < SLOWEST; i++) {
-      if (us <= slowest_us[i])
-        continue;
-      for (uint8_t j = SLOWEST - 1; j > i; j--) {
-        slowest_us[j] = slowest_us[j - 1];
-        slowest_label[j] = slowest_label[j - 1];
+    void note(const char *name, uint32_t time_us) {
+      for (uint8_t i = 0; i < SLOWEST; i++) {
+        if (time_us <= us[i])
+          continue;
+        for (uint8_t j = SLOWEST - 1; j > i; j--) {
+          us[j] = us[j - 1];
+          label[j] = label[j - 1];
+        }
+        us[i] = time_us;
+        label[i] = name;
+        return;
       }
-      slowest_us[i] = us;
-      slowest_label[i] = label;
-      return;
     }
-  }
+
+    void print(const char *heading) {
+      for (uint8_t i = 0; i < SLOWEST; i++) {
+        if (label[i] == nullptr)
+          continue;
+        Serial_printf("    %s %s: %lu us\n", heading, label[i], (unsigned long)us[i]);
+      }
+    }
+  };
+  Slowest targets;
+  Slowest behaviours;
 };
 static RestartTiming restart_timing;
 
@@ -58,11 +72,19 @@ void global_on_restart() {
   behaviour_manager->release_outputs();
   uint32_t step_started = micros();
   restart_timing.release_behaviours_us = step_started - started;
-  if (midi_matrix_manager != nullptr)
-    midi_matrix_manager->stop_all_notes();
+  // the MIDI matrix's stop_all_notes(), a target at a time
+  if (midi_matrix_manager != nullptr) {
+    for (target_id_t target = 0; target < midi_matrix_manager->targets_count; target++) {
+      const uint32_t target_started = micros();
+      midi_matrix_manager->stop_all_notes_for_target(target, false);
+      restart_timing.targets.note(midi_matrix_manager->targets[target].wrapper->label, micros() - target_started);
+    }
+  }
+  restart_timing.release_matrix_us = micros() - step_started;
+  step_started = micros();
   if (gate_manager != nullptr)
     gate_manager->stop_all_gates();
-  restart_timing.release_matrix_us = micros() - step_started;
+  restart_timing.release_gates_us = micros() - step_started;
 
   set_restart_on_next_bar(false);
 
@@ -83,7 +105,7 @@ void global_on_restart() {
       continue;
     const uint32_t behaviour_started = micros();
     behaviour->on_restart();
-    restart_timing.note_behaviour(behaviour->get_label(), micros() - behaviour_started);
+    restart_timing.behaviours.note(behaviour->get_label(), micros() - behaviour_started);
   }
   restart_timing.behaviours_us = micros() - step_started;
 
@@ -109,17 +131,15 @@ void report_restart_timing() {
     bpm_current
   );
   Serial_printf(
-    "  releasing notes: behaviours %lu us, MIDI matrix and gates %lu us; clock reset %lu us; behaviours' on_restart %lu us\n",
+    "  releasing notes: behaviours %lu us, MIDI matrix %lu us, gates %lu us; clock reset %lu us; behaviours' on_restart %lu us\n",
     (unsigned long)restart_timing.release_behaviours_us,
     (unsigned long)restart_timing.release_matrix_us,
+    (unsigned long)restart_timing.release_gates_us,
     (unsigned long)restart_timing.clock_reset_us,
     (unsigned long)restart_timing.behaviours_us
   );
-  for (uint8_t i = 0; i < RestartTiming::SLOWEST; i++) {
-    if (restart_timing.slowest_label[i] == nullptr)
-      continue;
-    Serial_printf("    %s: %lu us\n", restart_timing.slowest_label[i], (unsigned long)restart_timing.slowest_us[i]);
-  }
+  restart_timing.targets.print("matrix target");
+  restart_timing.behaviours.print("on_restart");
 }
 
 void global_on_stop() {
