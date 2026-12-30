@@ -16,23 +16,156 @@ static void release_generated_outputs() {
     gate_manager->stop_all_gates();
 }
 
+// Release only what's known to be sounding: each behaviour's own outputs, the notes the MIDI
+// matrix has on record, and the gates. Unlike release_generated_outputs(), no blanket All Notes
+// Off goes to every target, so a restart on the bar doesn't hold up the downbeat.
+// Returns how many matrix notes were released.
+static int release_held_outputs() {
+  behaviour_manager->release_outputs();
+  int released = 0;
+  if (midi_matrix_manager != nullptr)
+    released = midi_matrix_manager->release_sounding_notes();
+  if (gate_manager != nullptr)
+    gate_manager->stop_all_gates();
+  return released;
+}
+
+// How long the last restart took, for report_restart_timing() to print from the main loop. A
+// restart runs inside the clock interrupt: if it takes longer than two of uClock's ticks, the
+// interrupts in between are lost, and Penfield falls behind.
+static volatile uint32_t last_restart_micros = 0;
+static volatile bool restart_timing_pending = false;
+// whether report_restart_timing() prints: off unless asked for, with the console's restarttiming command
+static bool restart_timing_report = false;
+
+void set_restart_timing_report(bool on) {
+  restart_timing_report = on;
+}
+
+bool is_restart_timing_report() {
+  return restart_timing_report;
+}
+
+// Where the time went, for the same report: each step, and the slowest behaviours' on_restart()
+struct RestartTiming {
+  uint32_t release_us = 0;
+  uint32_t clock_reset_us = 0;
+  uint32_t behaviours_us = 0;
+  uint16_t matrix_notes = 0;
+  static const uint8_t SLOWEST = 6;
+  // the slowest few of something, with their names, and for matrix targets how many notes they had sounding
+  struct Slowest {
+    const char *label[SLOWEST] = {};
+    uint32_t us[SLOWEST] = {};
+    int16_t notes[SLOWEST] = { -1, -1, -1, -1, -1, -1 };
+
+    void note(
+      const char *name,
+      uint32_t time_us,
+      int16_t notes_sounding = -1
+    ) {
+      for (uint8_t i = 0; i < SLOWEST; i++) {
+        if (time_us <= us[i])
+          continue;
+        for (uint8_t j = SLOWEST - 1; j > i; j--) {
+          us[j] = us[j - 1];
+          label[j] = label[j - 1];
+          notes[j] = notes[j - 1];
+        }
+        us[i] = time_us;
+        label[i] = name;
+        notes[i] = notes_sounding;
+        return;
+      }
+    }
+
+    void print(const char *heading) {
+      for (uint8_t i = 0; i < SLOWEST; i++) {
+        if (label[i] == nullptr)
+          continue;
+        if (notes[i] < 0) {
+          Serial_printf("    %s %s: %lu us\n", heading, label[i], (unsigned long)us[i]);
+          continue;
+        }
+        Serial_printf(
+          "    %s %s: %lu us, %i notes sounding\n",
+          heading,
+          label[i],
+          (unsigned long)us[i],
+          notes[i]
+        );
+      }
+    }
+  };
+  Slowest behaviours;
+};
+static RestartTiming restart_timing;
+
+
 // call this when global clock should be reset
 // todo: should probably move this elsewhere..?
 void global_on_restart() {
-  release_generated_outputs();
+  const uint32_t started = micros();
+  restart_timing = RestartTiming();
+
+  restart_timing.matrix_notes = release_held_outputs();
+  uint32_t step_started = micros();
+  restart_timing.release_us = step_started - started;
+
   set_restart_on_next_bar(false);
 
   Serial_println(F("on_restart()==>"));
 
+  step_started = micros();
   clock_reset();
   //interrupts();
   last_processed_tick = -1;
+  restart_timing.clock_reset_us = micros() - step_started;
   
   //send_midi_serial_stop_start();
 
-  behaviour_manager->on_restart();
+  // behaviour_manager->on_restart(), timing each behaviour
+  step_started = micros();
+  for (auto* behaviour : *behaviour_manager->behaviours) {
+    if (behaviour == nullptr)
+      continue;
+    const uint32_t behaviour_started = micros();
+    behaviour->on_restart();
+    restart_timing.behaviours.note(behaviour->get_label(), micros() - behaviour_started);
+  }
+  restart_timing.behaviours_us = micros() - step_started;
 
   Serial_println(F("<==on_restart()"));
+
+  last_restart_micros = micros() - started;
+  restart_timing_pending = true;
+}
+
+// From the main loop: how long the last restart held up the clock, against a clock tick's length.
+// Longer than two ticks, and the clock interrupt loses ticks: Penfield falls behind.
+void report_restart_timing() {
+  if (!restart_timing_pending)
+    return;
+  restart_timing_pending = false;
+  if (!restart_timing_report)
+    return;
+  const uint32_t tick_micros = (uint32_t)(60000000.0f / bpm_current / 96.0f);   // uClock's output ticks
+  Serial_printf(
+    "Restart took %lu us: %lu.%02lu of a clock tick (%lu us at %.1f BPM)\n",
+    (unsigned long)last_restart_micros,
+    (unsigned long)(last_restart_micros / tick_micros),
+    (unsigned long)((last_restart_micros % tick_micros) * 100 / tick_micros),
+    (unsigned long)tick_micros,
+    bpm_current
+  );
+  Serial_printf(
+    "  releasing held notes %lu us (%u from the MIDI matrix); clock reset %lu us; behaviours' on_restart %lu us\n",
+    (unsigned long)restart_timing.release_us,
+    (unsigned)restart_timing.matrix_notes,
+    (unsigned long)restart_timing.clock_reset_us,
+    (unsigned long)restart_timing.behaviours_us
+  );
+  restart_timing.behaviours.print("on_restart");
 }
 
 void global_on_stop() {
