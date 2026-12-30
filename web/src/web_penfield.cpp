@@ -48,46 +48,50 @@ class KnobParameterInput : public AnalogParameterInputBase<float> {
 	}
 };
 
-// Each knob is an analog pin read as a modulation source, connected at 100% to its parameter,
-// whose own value goes to its minimum: so the knob covers the parameter's whole range. It starts
-// where the parameter was. Knobs with no parameter are free: assign them in a parameter's slots.
+// Each knob is an analog pin read as a modulation source, connected at 100% to its parameter.
+// Most move their parameter's own value to its minimum, so the knob covers the whole range, and
+// start where the parameter was. The Harmony ones are centred instead: they start in the middle
+// and move the key, scale or chord either way from what's set (a progression's chord, say),
+// because Penfield's harmony parameters keep their own value under modulation. Knobs with no
+// parameter are free: assign them in a parameter's slots.
 struct KnobMapping {
 	const char *label;
 	const char *bank;
 	const char *parameter;
 	int occurrence;		// Euclidian and FlexiArp both have "Global density 0"...: 0 is the first
+	bool centred;
 };
 
 static const KnobMapping KNOBS[] = {
-	{ "Group 1",	"Rhythm",	"Global density 0",	0 },	// the Euclidian sequencer's
-	{ "Group 2",	"Rhythm",	"Global density 1",	0 },
-	{ "Group 3",	"Rhythm",	"Global density 2",	0 },
-	{ "Group 4",	"Rhythm",	"Global density 3",	0 },
-	{ "Density",	"Rhythm",	"Master density",	0 },
-	{ "Mutation",	"Rhythm",	"Mutation amount",	0 },
-	{ "Swing",	"Rhythm",	"Shuffle amount 0",	0 },
-	{ "Density",	"Arps",	"Master density",	1 },	// FlexiArp's
-	{ "Mutation",	"Arps",	"Mutation amount",	1 },
-	{ "TM 1",	"Turing",	"TM 1 probability",	0 },
-	{ "TM 2",	"Turing",	"TM 2 probability",	0 },
-	{ "TM 3",	"Turing",	"TM 3 probability",	0 },
-	{ "TM 4",	"Turing",	"TM 4 probability",	0 },
-	{ "Gate",	"Acid",	"Acid 1 gate",	0 },
-	{ "Transpose",	"Acid",	"Acid 1 transpose",	0 },
-	{ "Key",	"Harmony",	"Root Note",	0 },
-	{ "Scale",	"Harmony",	"Mode",	0 },
-	{ "Walk",	"Harmony",	"Harmony walk",	0 },
-	{ "Degree",	"Harmony",	"Chord Degree",	0 },
-	{ "Type",	"Harmony",	"Chord Type",	0 },
-	{ "Inversion",	"Harmony",	"Chord Inversion",	0 },
-	{ "User 1",	"User",	nullptr,	0 },
-	{ "User 2",	"User",	nullptr,	0 },
-	{ "User 3",	"User",	nullptr,	0 },
-	{ "User 4",	"User",	nullptr,	0 },
-	{ "User 5",	"User",	nullptr,	0 },
-	{ "User 6",	"User",	nullptr,	0 },
-	{ "User 7",	"User",	nullptr,	0 },
-	{ "User 8",	"User",	nullptr,	0 },
+	{ "Group 1",	"Rhythm",	"Global density 0",	0,	false },	// the Euclidian sequencer's
+	{ "Group 2",	"Rhythm",	"Global density 1",	0,	false },
+	{ "Group 3",	"Rhythm",	"Global density 2",	0,	false },
+	{ "Group 4",	"Rhythm",	"Global density 3",	0,	false },
+	{ "Density",	"Rhythm",	"Master density",	0,	false },
+	{ "Mutation",	"Rhythm",	"Mutation amount",	0,	false },
+	{ "Swing",	"Rhythm",	"Shuffle amount 0",	0,	false },
+	{ "Density",	"Arps",	"Master density",	1 ,	false },	// FlexiArp's
+	{ "Mutation",	"Arps",	"Mutation amount",	1 ,	false },
+	{ "TM 1",	"Turing",	"TM 1 probability",	0,	false },
+	{ "TM 2",	"Turing",	"TM 2 probability",	0,	false },
+	{ "TM 3",	"Turing",	"TM 3 probability",	0,	false },
+	{ "TM 4",	"Turing",	"TM 4 probability",	0,	false },
+	{ "Gate",	"Acid",	"Acid 1 gate",	0,	false },
+	{ "Transpose",	"Acid",	"Acid 1 transpose",	0,	false },
+	{ "Key",	"Harmony",	"Root Note",	0,	true },
+	{ "Scale",	"Harmony",	"Mode",	0,	true },
+	{ "Walk",	"Harmony",	"Harmony walk",	0,	true },
+	{ "Degree",	"Harmony",	"Chord Degree",	0,	true },
+	{ "Type",	"Harmony",	"Chord Type",	0,	true },
+	{ "Inversion",	"Harmony",	"Chord Inversion",	0,	true },
+	{ "User 1",	"User",	nullptr,	0,	false },
+	{ "User 2",	"User",	nullptr,	0,	false },
+	{ "User 3",	"User",	nullptr,	0,	false },
+	{ "User 4",	"User",	nullptr,	0,	false },
+	{ "User 5",	"User",	nullptr,	0,	false },
+	{ "User 6",	"User",	nullptr,	0,	false },
+	{ "User 7",	"User",	nullptr,	0,	false },
+	{ "User 8",	"User",	nullptr,	0,	false },
 };
 static const unsigned NUM_KNOBS = sizeof(KNOBS) / sizeof(KNOBS[0]);
 static const uint8_t KNOB_PIN_BASE = 40;	// pins nothing else uses
@@ -174,10 +178,16 @@ static void connect_knobs() {
 			desktop_add_knob(KNOBS[i].label, KNOBS[i].bank, KNOB_PIN_BASE + i, 0.0f);
 			continue;
 		}
-		desktop_add_knob(KNOBS[i].label, KNOBS[i].bank, KNOB_PIN_BASE + i, parameter->getCurrentNormalValue());
-		parameter->updateValueFromNormal(0.0f);
 		parameter->set_slot_input(slot, knob_inputs[i]);
 		parameter->set_slot_amount(slot, 1.0f);
+		if (KNOBS[i].centred) {
+			// the middle is no change; either way moves up to half the range from the parameter's value
+			desktop_add_knob(KNOBS[i].label, KNOBS[i].bank, KNOB_PIN_BASE + i, 0.5f);
+			parameter->set_slot_polarity(slot, MOD_SLOT_UNI_CENTERED);
+			continue;
+		}
+		desktop_add_knob(KNOBS[i].label, KNOBS[i].bank, KNOB_PIN_BASE + i, parameter->getCurrentNormalValue());
+		parameter->updateValueFromNormal(0.0f);
 	}
 	desktop_set_knob_turned_callback(on_knob_turned);
 }
@@ -236,6 +246,7 @@ static const PageRoute PAGE_ROUTES[] = {
 	{ "Acid Out A",	2,	false },
 	{ "TM Out A",	3,	true },
 	{ "TM Out D",	4,	true },
+	{ "Flexi All",	5,	false },	// FlexiArp picks chord notes itself
 };
 
 static void route_to_page(const PageRoute &route) {
@@ -261,6 +272,9 @@ static void set_up_fresh_start() {
 	if (project_index.count() > 0)
 		return;
 	behaviour_acid->generate_all_patterns();
+	// a chord to start on (the Conductor has none until a progression sets one), so FlexiArp
+	// spreads a chord and not the scale; the Harmony Degree knob moves it from here
+	conductor->set_chord_degree(1);
 	for (const PageRoute &route : PAGE_ROUTES)
 		route_to_page(route);
 }

@@ -24,6 +24,11 @@ uint32_t desktop_lookahead_us() {
 	return LOOKAHEAD_US;
 }
 
+// Where web/idbfs.js mounted this page's SD card
+EM_JS(char *, kipple_js_sd_root, (), {
+	return stringToNewUTF8(Module.kipple_sd_root || '/sd_card');
+});
+
 EM_JS(void, kipple_js_midi, (int status, int data1, int data2, double due_in_ms), {
 	if (Module.onMidi)
 		Module.onMidi(status, data1, data2, due_in_ms);
@@ -149,8 +154,10 @@ static void frame() {
 }
 
 int main() {
-	// web/idbfs.js has put the saved card at /sd_card before main runs, and keeps it saved
-	desktop_sd_set_root("/sd_card");
+	// web/idbfs.js has put the saved card in place before main runs, and keeps it saved
+	char *sd_root = kipple_js_sd_root();
+	desktop_sd_set_root(sd_root);
+	free(sd_root);
 	setup();
 	web_after_setup();
 	frame();	// straight away, so the clock gets ahead before the first animation frame

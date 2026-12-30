@@ -1,10 +1,20 @@
 // Browser build (--pre-js): keeps Penfield's SD card in the browser's storage (IndexedDB), so
 // projects survive a reload. The card is loaded before main() runs, and saved every few seconds
 // and when the page is closed.
+//
+// Each page has its own card: the storage is named after the folder it's mounted at, and pages
+// on one site share the storage, so a branch's page (under b/) mounts its card somewhere else.
+Module.kipple_sd_root = (function () {
+	const branch = location.pathname.match(/\/b\/([^/]+)\//);
+	if (!branch)
+		return '/sd_card';
+	return '/sd_card_' + branch[1].replace(/[^A-Za-z0-9_-]/g, '_');
+})();
+
 Module.preRun = Module.preRun || [];
 Module.preRun.push(function () {
-	FS.mkdir('/sd_card');
-	FS.mount(IDBFS, {}, '/sd_card');
+	FS.mkdir(Module.kipple_sd_root);
+	FS.mount(IDBFS, {}, Module.kipple_sd_root);
 	addRunDependency('load-sd-card');
 	FS.syncfs(true, function (error) {
 		if (error)
@@ -47,7 +57,7 @@ Module.kipple_start_afresh = function () {
 			}
 		}
 	};
-	wipe('/sd_card');
+	wipe(Module.kipple_sd_root);
 	FS.syncfs(false, function () {
 		location.reload();
 	});
