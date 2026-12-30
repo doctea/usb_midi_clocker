@@ -64,7 +64,12 @@ not working. None should be merged as they are.
 - Others: add_euclidian_cutdown, global_quantisation (a merge only), looper_save_as_midi,
   beatstep_pattern_rotator, estimate_external_bpm, arduino_version.
 
-**gh-pages:** the published browser page, written by GitHub. Leave it alone.
+**tidy/public-release:** the clean-up for going public. It's all in develop, which has moved
+on 60 commits since, so it doesn't need bringing up to date: the public release is develop
+going to main. It's in the list above, and can go once that's done.
+
+**gh-pages:** the published browser page, written by GitHub. Develop's page is at the top; each
+feature branch's is under `b/<branch>/`, e.g. `b/feat-browser-defaults/`. Leave it alone.
 
 **You:** Shall I delete the fully merged branches, and turn the old experiments into tags
 (`archive/<name>`, so nothing is lost) before deleting those branches too?
@@ -73,6 +78,11 @@ not working. None should be merged as they are.
 
 Each library is the same as Penfield: develop has everything, and main is 11 to 31 commits
 behind it. The other branches are merged, or old experiments, or merge commits only.
+
+The `tidy/public-release` branches are all merged into develop, which is ahead of each:
+seqlib by 10, midihelpers by 8, saveloadlib by 8, parameters by 6, mymenu by 4, foundling by 0.
+They don't need updating. Releasing means merging each library's develop into main and tagging
+it; after that the tidy branches can go.
 
 | Library | main behind develop | Branches | Not merged |
 |---|---|---|---|
