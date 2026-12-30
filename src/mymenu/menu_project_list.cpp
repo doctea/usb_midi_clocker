@@ -528,13 +528,15 @@
 				if (starts_new_song()) {
 					if (index != 1) return ActionListResult::CLOSE;
 
-					const int started = project->start_new_project();
+					int started = -1;
+					if (kind == SaveKind::NEW_RANDOMISED)
+						started = start_new_randomised_song();	// include/starter_defaults.h
+					else
+						started = project->start_new_project();
 					if (started < 0) {
 						messages_log_add_fmt("Couldn't start a new song");
 						return ActionListResult::CLOSE;
 					}
-					if (kind == SaveKind::NEW_RANDOMISED)
-						randomise_song_progression();	// include/starter_defaults.h
 					messages_log_add_fmt("New song %i %s", started, project_index.name_of(started));
 					return ActionListResult::CLOSE;
 				}
