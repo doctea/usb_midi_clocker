@@ -152,6 +152,14 @@
 	}
 
 	static uint32_t keeping_took = 0;		// microseconds, added to a save
+
+	bool copy_sd_file(const char* from, const char* to) {
+		return copy_file(from, to);
+	}
+
+	void previous_version_path(char* path, size_t size, int project_number, const char* name) {
+		project_path(path, size, project_number, previous_folder, name);
+	}
 #endif
 
 // The project's own files stay where they are until the new project.txt is safely written, so a save

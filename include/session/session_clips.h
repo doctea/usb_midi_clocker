@@ -121,6 +121,12 @@ private:
 	uint8_t stage_lane = 0;
 	int8_t stage_row = 0;
 	unsigned stage_loaded = 0;		// a pad on a lane with nothing on it, to say so from loop()
+	// Lanes of project parked_project whose clip files weren't loaded: their behaviour isn't on a
+	// lane (or another lane's clips already took it). A save keeps those files, so the clips come
+	// back once the behaviour is on a lane again. parked_labels: whose they are, for messages.
+	bool parked[lane_count] = {};
+	const char* parked_labels[lane_count] = {};
+	int parked_project = -1;
 
 	static bool valid(uint8_t lane, int8_t row);
 	void forget_lane(uint8_t lane);
@@ -138,6 +144,8 @@ private:
 	bool stage_clip(uint8_t lane, int8_t row, const char* path);
 	bool stage_lines(uint8_t lane, int8_t row, const char* path, const char** lines, size_t line_count);
 	int8_t lane_for_staged_clips(uint8_t saved_lane, DeviceBehaviourUltimateBase* owner);
+	bool lane_has_clips_to_save(uint8_t lane) const;
+	void keep_parked_clips(int project_number, bool (&found)[lane_count][row_count]);
 	void print_load_times();
 };
 

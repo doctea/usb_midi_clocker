@@ -12,6 +12,7 @@
 #include "behaviours/behaviour_base.h"
 #include "session/session_flash.h"
 #include "session/clip_pool.h"
+#include "project_backup.h"		// copy_sd_file()
 #ifdef ENABLE_PROGRESSION
 	#include "session/session_scenes.h"
 #endif
@@ -754,11 +755,134 @@ bool SessionClips::project_value(
 	return false;
 }
 
+bool SessionClips::lane_has_clips_to_save(uint8_t lane) const {
+	if (owners[lane] == nullptr)
+		return false;
+	for (int8_t row = 0; row < row_count; ++row) {
+		if (clips[lane][row] != nullptr)
+			return true;
+	}
+	return false;
+}
+
+#ifdef ENABLE_SD
+	static bool lane_has_files(const ClipFilesFound& found, uint8_t lane) {
+		for (int8_t row = 0; row < SessionClips::row_count; ++row) {
+			if (found[lane][row])
+				return true;
+		}
+		return false;
+	}
+#endif
+
+// Before a save writes the clips: the parked lanes' clips stay in the project. By now the save has
+// moved the project's clips into project<N>/previous (project_backup.h), so they're copied back from
+// there; a project saved for the first time still has them in place. A parked lane that this save
+// writes other clips to gets them on a free lane instead (one with nothing to save and no files).
+// Saving to another number (Save new) copies them there. With no free lane left, they're lost, and
+// it says so.
+void SessionClips::keep_parked_clips(int project_number, bool (&found)[lane_count][row_count]) {
+	#ifdef ENABLE_SD
+		if (parked_project < 0)
+			return;
+		// where the parked project's clip files are now
+		ClipFilesFound in_place = {};
+		ClipFilesFound in_previous = {};
+		find_clip_files(parked_project, in_place);
+		char previous_folder[MAX_FILEPATH];
+		previous_version_path(previous_folder, sizeof(previous_folder), parked_project, "clips");
+		sd_list_folder(previous_folder, note_clip_file, &in_previous);
+		const bool same_project = project_number == parked_project;
+
+		bool kept[lane_count] = {};
+		const char* kept_labels[lane_count] = {};
+		for (uint8_t lane = 0; lane < lane_count; ++lane) {
+			if (!parked[lane])
+				continue;
+			int8_t to = static_cast<int8_t>(lane);
+			if (
+				lane_has_clips_to_save(lane)
+				|| !same_project
+			) {
+				to = -1;
+				for (uint8_t free = 0; free < lane_count; ++free) {
+					if (
+						lane_has_clips_to_save(free)
+						|| lane_has_files(found, free)
+						|| kept[free]
+						|| (same_project && parked[free])
+					)
+						continue;
+					to = static_cast<int8_t>(free);
+					break;
+				}
+			}
+			if (to < 0) {
+				Warn_printf(
+					F("Clips: no free lane to keep %s's clips (from %s), so they're lost\n"),
+					parked_labels[lane],
+					SessionLanes::lane_name(lane)
+				);
+				continue;
+			}
+			kept[to] = true;
+			kept_labels[to] = parked_labels[lane];
+			for (int8_t row = 0; row < row_count; ++row) {
+				char from_path[MAX_FILEPATH];
+				char to_path[MAX_FILEPATH];
+				clip_path(to_path, sizeof(to_path), project_number, static_cast<uint8_t>(to), row);
+				bool done = false;
+				if (in_place[lane][row]) {
+					clip_path(from_path, sizeof(from_path), parked_project, lane, row);
+					if (strcmp(from_path, to_path) == 0)
+						continue;		// already where it's kept
+					if (same_project)
+						done = SD.sdfs.rename(from_path, to_path);
+					else
+						done = copy_sd_file(from_path, to_path);
+				}
+				else if (in_previous[lane][row]) {
+					char name[MAX_FILEPATH];
+					// as FILEPATH_CLIP_FORMAT, inside the previous version
+					snprintf(name, sizeof(name), "clips/lane%u-clip%u.txt", static_cast<unsigned>(lane + 1), static_cast<unsigned>(row + 1));
+					previous_version_path(from_path, sizeof(from_path), parked_project, name);
+					done = copy_sd_file(from_path, to_path);
+				}
+				else {
+					continue;
+				}
+				if (!done) {
+					Warn_printf(F("Clips: couldn't keep %s as %s\n"), from_path, to_path);
+					continue;
+				}
+				found[to][row] = true;
+				if (
+					same_project
+					&& in_place[lane][row]
+				)
+					found[lane][row] = false;
+			}
+			Serial_printf(
+				F("Clips: kept %s's clips (not on a lane) on %s\n"),
+				kept_labels[to],
+				SessionLanes::lane_name(static_cast<uint8_t>(to))
+			);
+		}
+		memcpy(parked, kept, sizeof(parked));
+		memcpy(parked_labels, kept_labels, sizeof(parked_labels));
+		parked_project = project_number;
+	#else
+		(void)project_number;
+		(void)found;
+	#endif
+}
+
 bool SessionClips::save(int project_number) {
 	#ifdef ENABLE_SD
 		storage::make_project_folders(project_number);
 		ClipFilesFound found = {};
 		find_clip_files(project_number, found);
+		keep_parked_clips(project_number, found);
 		bool ok = true;
 		unsigned saved = 0;
 		for (uint8_t lane = 0; lane < lane_count; ++lane) {
@@ -771,7 +895,10 @@ bool SessionClips::save(int project_number) {
 					clip == nullptr
 					|| behaviour == nullptr
 				) {
-					if (found[lane][row])
+					if (
+						found[lane][row]
+						&& !parked[lane]
+					)
 						SD.sdfs.remove(path);
 					continue;
 				}
@@ -908,6 +1035,13 @@ void SessionClips::stage_commit() {
 		DeviceBehaviourUltimateBase* staged_owner = staged_owners[lane];
 		staged_owners[lane] = nullptr;
 		const int8_t target = lane_for_staged_clips(lane, staged_owner);
+		bool had_files = false;
+		for (uint8_t row = 0; row < row_count; ++row)
+			had_files = had_files || stage_found[lane][row];
+		parked[lane] = had_files && target < 0;
+		parked_labels[lane] = "another behaviour";
+		if (staged_owner != nullptr)
+			parked_labels[lane] = staged_owner->get_label();
 		for (uint8_t row = 0; row < row_count; ++row) {
 			SL_SnapshotSet* clip = staged[lane][row];
 			staged[lane][row] = nullptr;
@@ -924,6 +1058,7 @@ void SessionClips::stage_commit() {
 			owners[target] = staged_owner;
 	}
 
+	parked_project = stage_project;
 	Serial_printf(F("Clips: loaded %u with project %i\n"), loaded, stage_project);
 	const uint32_t launching_started = micros();
 	if (loaded > 0) {

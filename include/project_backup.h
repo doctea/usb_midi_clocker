@@ -20,6 +20,12 @@ bool restore_previous_project(int project_number);
 // version's. For checking a save: tweak nothing, save in two different scenes, and nothing should differ.
 void print_project_differences(int project_number);
 
+// Copies one file on the SD card. Fails if `to` already exists.
+bool copy_sd_file(const char* from, const char* to);
+
+// A path in the version that the last save replaced: project<N>/previous/<name>
+void previous_version_path(char* path, size_t size, int project_number, const char* name);
+
 // Copies a saved project's files to an unused project number, named "<name> bak". It's then a project
 // like any other: it's in the list, and loading it brings the old version back.
 // Copies what's on the SD card, not unsaved changes.
