@@ -1,0 +1,107 @@
+# Next steps (2026-12-27)
+
+One step at a time: you try each one on the hardware before the next starts. Questions for you have a **You:** line.
+
+## Where we are
+
+- **Working for you today:** loading, saving, Acid slides.
+- **Found today:** loading a project doesn't clear the previous one's settings, so they leak into it.
+
+## Why settings leak
+
+Loading only changes what the project's files mention. Anything else stays as it was. There are two causes:
+
+1. **The file is missing a setting**, e.g. it was saved before that setting existed.
+2. **Some settings are never saved with a project at all**, only in the old snapshot slots, so they're also lost at power off. The CV outputs' settings were like this (fixed in step 2a). Parameter ranges still are.
+
+The fix is to reset everything before each load. But resetting would also wipe the second kind on every load, so those have to be saved first. That's why step 2 comes before step 3.
+
+---
+
+## The rule for saving (agreed 2026-12-27)
+
+**Saving writes the project underneath, never what a scene or clip is putting on top.** So it doesn't matter which scene is playing when you save.
+
+| Setting | Belongs to | Can be overridden by |
+|---|---|---|
+| A lane's sound | project | the playing clip |
+| Modulation | project | the playing scene |
+| CV outputs, routing, everything else | project | nothing, for now |
+
+---
+
+## Step 1. Try restore, backup and clear (written, not built yet)
+
+**Saving over a project now keeps the version it replaced**, in a `previous` folder inside the project. `restore project` swaps the two, so doing it twice undoes it. Only the last version is kept, so **two saves in a row lose the older one**.
+
+`backup project` copies the project's files, as last saved, to a new number named "… bak". `clear project` puts what's playing back to startup, without touching the SD card.
+
+- [ ] Use a project you don't mind losing. Save, change a few things and a clip, save again, then `restore project`. The first version is back, clips too.
+- [ ] `restore project` again: the second version is back.
+- [ ] Look at the time after "Previous version … kept" when saving: that's what this adds.
+- [ ] `backup project`. The copy is in the project list, and loads with its clips.
+- [ ] Load a project, change plenty of settings, then load another. Note something that leaks.
+- [ ] `clear project`, then `load proj N` for that second project. **The leak should be gone.**
+- [ ] Load the first project again: it's all still there.
+
+**Don't save straight after `clear project`**: that would replace the loaded project with an empty one.
+
+Also new: `scene clear all` makes every scene forget its modulation.
+
+## Step 2. Make saving follow the rule
+
+**2a. Written, not built yet:**
+- **Lanes playing a clip** save the sound from before the clip launched (what Clip Stop goes back to). To make a clip's sound the project's instead, press Shift + Clip Stop (let go), then save.
+- **CV output settings** (Slew, Slew Rate, note limits, gate, which outputs Auto uses) are saved with the project. Save old projects once to add them.
+- **`diff project`** shows what your last save changed.
+
+To try:
+- [ ] Row 1 is usually filled in already. Tweak one lane so it sounds clearly different, and store it in its empty row 3 pad. Leave Record off.
+- [x] Launch scene 1, wait for it to go green, save. Launch scene 3, wait for it to go green, save. `diff project`: no lane settings differed. Only the chord playing at the time did (`chord_degree`, `Global chord degree`, `Held chord degree`), and `project_id`, which loading ignores.
+- [ ] Optional, afterwards: repeat with that lane's row 1 pad deleted (hold Clip Stop + pad).
+- [ ] Load the project again, then press that lane's Clip Stop: at the bar it goes back to the project's own sound, not row 3's.
+- [ ] Set Slew to Leg, save, power cycle: it's still Leg.
+
+**2b. Not written yet:**
+- **Modulation:** save the project's own, never the playing scene's.
+- **The playing chord:** while the Arranger is running and the chord isn't locked, don't save whichever chord happens to be playing.
+- **Unstored tweaks:** saving asks once: keep them in the playing clips and scene, keep them in the project, or drop them.
+- **Parameter ranges**, and any other settings still only in snapshots, are saved with the project. There are a lot, so I'll check how much bigger the files get first.
+
+## Step 3. Reset before every load
+
+Same reset as `clear project`, done by every load, including "At next phrase". System settings aren't touched. **Import** won't reset, because it's meant to add to what you have.
+
+"At next phrase" has to finish before the downbeat, so we'll check the time it prints.
+
+## Step 4. A smaller Project page
+
+Two rows in place of the current, save and new song blocks:
+```
+18 quiet-forest *
+Load | Save | New | Clear
+```
+- `*` means there are unstored tweaks.
+- **Save:** Save / Save as new song / Backup / Restore previous.
+- **Clear:** Modulation / Scenes' modulation / MIDI matrix / Chords and song / Clips / CV outputs / Everything. Each asks first, and puts that part back to its power-on state. The MIDI matrix gets its power-on connections back. Nothing on the card changes until you save.
+
+## Step 5. Record = "my tweaks carry on"
+
+- **Lit:** your own modulation tweaks follow you into the next scene. The old scene's modulation still leaves with it. (Today it stays too.)
+- **Off:** modulation resets, as now.
+- Pressing it says on screen which one you're in.
+
+## Step 6. Finish scenes
+
+Tempo per scene, with "leave as is" as a choice. After that: merging the 16 snapshot slots into scenes. That needs a short design first, because the APC Mini uses them.
+
+---
+
+## Still to try (from 18 December)
+
+- [ ] Shift + Scene Launch stores a scene's modulation; launching another scene and coming back restores it.
+- [ ] Hold Clip Stop + Scene Launch clears it.
+- [ ] The playing scene's button pulses after a modulation change.
+- [ ] The same scene changes with Record lit.
+- [ ] Load, "At next phrase", while playing.
+- [ ] New empty song.

@@ -1,6 +1,6 @@
 # Projects, scenes and clips: who owns what (decided 2026-12-17)
 
-This note covers what a project, a scene row and a clip each save, and how snapshots and modulation fit in. Most of it is design only: not built yet. Open questions have a **You:** line.
+This note covers what a project, a scene row and a clip each save, and how snapshots and modulation fit in. The project and clip parts are built, and so is modulation per scene; the rest is design only. Open questions have a **You:** line.
 
 ---
 
@@ -61,7 +61,7 @@ So unstored tweaks would be lost on reload. Ways to soften that:
 
 **Decided (2026-12-17): warn, then store if you confirm.** "Save all" says how many lanes have unstored tweaks and asks whether to store them into their playing pads before saving.
 
-Written 2026-12-17, not yet built:
+Written 2026-12-17, built:
 - Loading a project launches row 1 (Session side).
 - Console: `clips unstored` lists the tweaked lanes; `clips keep` stores them.
 - The confirmation in "Save all" belongs to the project-management work.

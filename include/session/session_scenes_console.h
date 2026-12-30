@@ -22,7 +22,7 @@ namespace session_scenes_console {
 		#ifdef SESSION_SCENE_CONTEXTS
 			Serial_println("    scene info [1-10] - scenes' modulation: how many settings each changes, or what that one changes");
 			Serial_println("    scene store <1-10> - that scene keeps how modulation differs from the project now (like Shift + Scene Launch)");
-			Serial_println("    scene clear <1-10> - that scene forgets its modulation; the sound doesn't change (like holding Clip Stop + Scene Launch)");
+			Serial_println("    scene clear <1-10|all> - that scene (or every scene) forgets its modulation; the sound doesn't change (like holding Clip Stop + Scene Launch)");
 		#endif
 	}
 
@@ -70,6 +70,14 @@ namespace session_scenes_console {
 			const int8_t section = static_cast<int8_t>(atoi(phrases_text) - 1);
 			if (strcmp(argument, "info") == 0) {
 				session_scene_print_info(section);
+				return true;
+			}
+			if (
+				strcmp(argument, "clear") == 0
+				&& strcmp(phrases_text, "all") == 0
+			) {
+				for (uint8_t index = 0; index < scene_count(); ++index)
+					session_scene_clear(static_cast<int8_t>(index));
 				return true;
 			}
 			if (

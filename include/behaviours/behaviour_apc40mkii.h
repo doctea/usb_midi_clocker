@@ -104,6 +104,13 @@ class DeviceBehaviour_APC40MKII : virtual public DeviceBehaviourUSBBase, virtual
             int8_t scene_led_offset = -1;
             bool scene_led_unstored = false;
 
+            // For `apc scene`: the last button the APC40 sent, and what became of the last Scene Launch press
+            uint8_t last_note_channel = 0;
+            uint8_t last_note_number = 0;
+            uint32_t last_note_count = 0;
+            uint32_t scene_press_count = 0;
+            const char* scene_press_result = "none yet";
+
             // Scene Launch lights (see VERIFIED_BEHAVIOUR.md in the apc40mkii library): the MIDI channel
             // picks the effect, the velocity the palette colour.
             static constexpr uint8_t scene_channel_solid = 0;
@@ -245,6 +252,11 @@ class DeviceBehaviour_APC40MKII : virtual public DeviceBehaviourUSBBase, virtual
             // section only. Shift + Scene Launch stores the scene's modulation; holding a Clip Stop
             // clears it. Bank Select scrolls.
             void handle_scene_button(uint8_t channel, uint8_t note, bool pressed, bool learning) {
+                if (pressed) {
+                    this->last_note_channel = channel;
+                    this->last_note_number = note;
+                    ++this->last_note_count;
+                }
                 if (channel != 1) return;
 
                 if (note == APC40MKII::scene::BUTTON_CLIP_STOP_ALL) {
@@ -274,9 +286,23 @@ class DeviceBehaviour_APC40MKII : virtual public DeviceBehaviourUSBBase, virtual
                     scene_buttons_held &= ~mask;
                     return;
                 }
-                if (scene_buttons_held & mask) return;
+                const bool scene_press = button < bank_up_button;
+                if (scene_press)
+                    ++this->scene_press_count;
+                if (scene_buttons_held & mask) {
+                    if (scene_press)
+                        this->scene_press_result = "ignored: that button's release never arrived";
+                    return;
+                }
                 scene_buttons_held |= mask;
-                if (learning || arranger == nullptr) return;
+                if (learning || arranger == nullptr) {
+                    if (scene_press) {
+                        this->scene_press_result = "ignored: no arranger";
+                        if (learning)
+                            this->scene_press_result = "ignored: MIDI learn is on";
+                    }
+                    return;
+                }
                 // Bank Select scrolls the Scene Launch buttons one section at a time
                 if (button == bank_up_button) {
                     if (scene_offset > 0)
@@ -288,22 +314,27 @@ class DeviceBehaviour_APC40MKII : virtual public DeviceBehaviourUSBBase, virtual
                     // the rules are in session/launch_button.h; the hold and release come from the
                     // library's long presses (see setup_long_presses())
                     const int8_t section = scene_offset + button;
-                    if (!scene_valid(section))
+                    if (!scene_valid(section)) {
+                        this->scene_press_result = "ignored: no such section";
                         return;
+                    }
                     #ifdef SESSION_SCENE_CONTEXTS
                         // these don't launch: the button's hold and release then do nothing
                         #ifdef APC40_SESSION_CLIPS
                             if (this->clip_stops_held != 0) {
                                 this->clip_stop_used = true;     // so releasing the Clip Stop doesn't go home
                                 session_scene_request_clear(section);
+                                this->scene_press_result = "cleared modulation: Clip Stop was held";
                                 return;
                             }
                         #endif
                         if (this->apc40mkii_shift_held) {
                             session_scene_request_store(section);
+                            this->scene_press_result = "stored modulation: Shift was held";
                             return;
                         }
                     #endif
+                    this->scene_press_result = "passed on to launch or cancel";
                     scene_launch_sections[button] = section;
                     scene_launch_with_clips[button] = !this->clip_stop_all_held;
                     scene_apply(
@@ -1051,6 +1082,10 @@ class DeviceBehaviour_APC40MKII : virtual public DeviceBehaviourUSBBase, virtual
         virtual bool receives_midi_notes() { return true; }
 
         bool apc40mkii_shift_held = false;
+
+        #if defined(ENABLE_APC40_PROBE) && defined(ENABLE_PROGRESSION)
+            void print_scene_buttons();     // `apc scene`
+        #endif
 
         std::function<void()> on_session_pressed;
 

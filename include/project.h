@@ -5,6 +5,7 @@
 #include "storage.h"
 #include "legacy_names.h"
 #include "project_index.h"
+#include "project_backup.h"
 #include "alloc_counter.h"
 #include "sd_listing.h"
 #include "bpm.h"
@@ -86,6 +87,9 @@ struct ProjectLoadTimes {
     // Session clips are saved and loaded with the project (src/session/session_clips.cpp)
     bool session_clips_save(int project_number);
     void session_clips_load(int project_number);
+    // True just before project.txt is written, false after: lanes playing a clip then save the
+    // settings from before it launched, not the clip's
+    void session_clips_saving_project(bool saving);
     // Lanes whose playing pad has tweaks that aren't stored in it yet; a reload launches row 1,
     // so those tweaks would be lost. Main loop only.
     uint8_t session_clips_unstored_lane_count();
@@ -573,21 +577,34 @@ class Project : public SHDynamic<0, 8> {
                 char filename[MAX_FILEPATH] = "";
                 snprintf(filename, MAX_FILEPATH, FILEPATH_PROJECT_SETTINGS_FORMAT, save_to_project_number);
                 Serial_printf(F("save_project_settings(%i) writing to `%s`\n"), save_to_project_number, filename);
-                if (SD.exists(filename)) {
-                    Serial_printf(F("%s exists, deleting first!\n"), filename);
-                    SD.remove(filename);
-                }
+                // the version this replaces, so `restore project` can bring it back
+                const bool keeping_previous = begin_keeping_previous(save_to_project_number);
 
+                // The old file isn't deleted first: saveloadlib writes a new one, then swaps it in.
                 // Save entire tree, scoped to SL_SCOPE_PROJECT | SL_SCOPE_ROUTING.
                 // SL_SCOPE_ROUTING is included so midi_matrix connection lines are saved;
                 // scale/project settings use SL_SCOPE_PROJECT.
 
                 uint32_t micros_start = micros();
-                if (!sl_save_to_file(save_tree, filename, (sl_scope_t)(SL_SCOPE_PROJECT | SL_SCOPE_ROUTING))) {
+                #ifdef ENABLE_SESSION
+                    session_clips_saving_project(true);
+                #endif
+                const bool settings_saved = sl_save_to_file(
+                    save_tree,
+                    filename,
+                    (sl_scope_t)(SL_SCOPE_PROJECT | SL_SCOPE_ROUTING)
+                );
+                #ifdef ENABLE_SESSION
+                    session_clips_saving_project(false);
+                #endif
+                if (!settings_saved) {
                     Serial_printf(F("Error saving project settings to %s\n"), filename);
                     return false;
                 }
                 Serial_printf(F("Saved project settings in %lu microseconds.\n"), micros() - micros_start);
+                if (keeping_previous) {
+                    finish_keeping_previous(save_to_project_number);    // before the clips are written
+                }
                 project_index.refresh(save_to_project_number);     // its saved date, for the project list
                 if (save_to_project_number != this->current_project_number) {
                     // the name goes with the project, replacing that of any project saved over
@@ -677,6 +694,26 @@ class Project : public SHDynamic<0, 8> {
             return project_number;
         }
 
+        // What's playing goes back to an empty song: startup settings, no clips, no scene modulation.
+        // The project number, its files and its snapshot slots stay as they are, so loading it again
+        // brings it back, and saving would replace it with the empty song. Main loop only.
+        bool clear_live_project() {
+            #ifdef ENABLE_SD
+                this->cancel_queued_load();
+                if (!project_baseline_captured()) {
+                    Serial_println(F("clear_live_project(): no startup baseline, so nothing cleared"));
+                    return false;
+                }
+                const uint32_t started = micros();
+                this->reset_live_state(no_project_files);
+                this->notify_behaviours_for_project_change(this->current_project_number);
+                Serial_printf(F("Cleared to the startup settings in %u us\n"), (unsigned)(micros() - started));
+                return true;
+            #else
+                return false;
+            #endif
+        }
+
         // A new empty song: the lowest unused number, with every setting but the SYSTEM ones as it
         // was at startup, and no clips (row 1 is each lane's starting state). Saved straight away,
         // with a new name, so it's in the project list. The loaded project isn't saved first.
@@ -701,19 +738,7 @@ class Project : public SHDynamic<0, 8> {
                 this->current_project_number = number;
                 make_project_folders(number);
 
-                sl_scope_t scope = (sl_scope_t)(PROJECT_BASELINE_SCOPE & ~SL_SCOPE_ROUTING);
-                if (this->load_matrix_mappings) {
-                    midi_matrix_manager->reset_matrix();
-                    scope = PROJECT_BASELINE_SCOPE;
-                }
-                apply_project_baseline(scope);
-
-                #ifdef ENABLE_SESSION
-                    session_clips_load(number);     // no clips yet: row 1 is each lane's starting state
-                #endif
-                #ifdef SESSION_SCENE_CONTEXTS
-                    session_scenes_load(number);    // no files yet: the startup modulation becomes the project's
-                #endif
+                this->reset_live_state(number);     // no files for it yet
                 #ifdef ENABLE_LOOPER
                     this->initialise_loop_slots();
                 #endif
@@ -936,6 +961,29 @@ class Project : public SHDynamic<0, 8> {
         }
 
     private:
+        #ifdef ENABLE_SD
+            static constexpr int no_project_files = -1;     // a project number that never has files
+
+            // Every setting but the SYSTEM ones as it was at startup, then the clips and scene
+            // modulation of files_from, which should have none: that empties them, and row 1 becomes
+            // each lane's starting state. Routing is left alone if projects don't load it.
+            void reset_live_state(int files_from) {
+                sl_scope_t scope = (sl_scope_t)(PROJECT_BASELINE_SCOPE & ~SL_SCOPE_ROUTING);
+                if (this->load_matrix_mappings) {
+                    midi_matrix_manager->reset_matrix();
+                    scope = PROJECT_BASELINE_SCOPE;
+                }
+                apply_project_baseline(scope);
+
+                #ifdef ENABLE_SESSION
+                    session_clips_load(files_from);
+                #endif
+                #ifdef SESSION_SCENE_CONTEXTS
+                    session_scenes_load(files_from);
+                #endif
+            }
+        #endif
+
         volatile int queued_project = -1;   // -1: nothing queued (the clock interrupt reads it)
         volatile bool queued_switch_due = false;
         volatile uint32_t queued_switch_flagged_at = 0;

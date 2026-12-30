@@ -3,14 +3,16 @@
 A scene is a song section, plus that row of clips. Scene Launch N queues
 section N, and it starts when the current phrase ends. As it starts, every
 lane with a clip in row N launches it; lanes with an empty slot carry on.
-Shift + Scene Launch changes the section only.
+Holding Stop All Clips + Scene Launch changes the section only.
 
 ## On the APC40
 
 - **Scene Launch 1–5:** queue the section on that button, with its row of
   clips; they start at the end of the phrase. Tap it again while it's queued
   to cancel (the clips too).
-- **Shift + Scene Launch:** queue the section only. Clips carry on.
+- **Hold Stop All Clips + Scene Launch:** queue the section only. Clips carry on.
+- **Shift + Scene Launch:** store the scene's modulation; **hold Clip Stop +
+  Scene Launch** clears it. See the [cheat-sheet](cheat-sheet.md).
 - **Hold Scene Launch** (about half a second): it starts at the end of the
   current 2-phrase cycle instead. This also works on a section that's
   already queued.
@@ -28,7 +30,7 @@ Shift + Scene Launch changes the section only.
 ## Elsewhere
 
 - **Progression menu:** "Queued phrase" queues the section only, like
-  Shift + Scene Launch.
+  Stop All Clips + Scene Launch.
 - **Console:**
   - `scene`: list the sections, with which is playing and which is queued;
   - `scene <1-10>`: like pressing Scene Launch; `scene <1-10> 2` for the

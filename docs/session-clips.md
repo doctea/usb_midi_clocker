@@ -56,7 +56,7 @@ because each step brings back what's already playing.
   nothing, so Clip Stop and Shift + Clip Stop act when you let go.
 - **Scene Launch:** every lane with a clip in that row launches it as the
   section starts (blinks slowly until then). Lanes with an empty slot carry
-  on. **Shift + Scene Launch** changes the section only. See
+  on. **Hold Stop All Clips + Scene Launch** changes the section only. See
   [session-scenes.md](session-scenes.md).
 - With the clock stopped, launches and Clip Stop happen at once.
 

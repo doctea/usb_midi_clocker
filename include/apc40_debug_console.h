@@ -183,6 +183,7 @@ namespace apc40_probe {
 	inline void print_help() {
 		Serial_println("  == apc40 probe commands (see docs/apc40-probe-checklist.md) ==");
 		Serial_println("    apc status - connection, hold and clock state");
+		Serial_println("    apc scene - the last button press received, and what became of the last Scene Launch press");
 		Serial_println("    apc hold <on|off> - stop Nexus6 redrawing APC40 LEDs/rings while probing");
 		Serial_println("    apc clock <on|off> - send MIDI clock (with Start/Stop) to the APC40");
 		Serial_println("    apc mode <0|1|2> - resend the introduction in this mode");
@@ -214,6 +215,12 @@ namespace apc40_probe {
 			);
 			return true;
 		}
+		#ifdef ENABLE_PROGRESSION
+			if (strcmp(subcommand, "scene") == 0) {
+				behaviour_apc40mkii->print_scene_buttons();
+				return true;
+			}
+		#endif
 		if (strcmp(subcommand, "hold") == 0) {
 			bool hold = false;
 			if (!parse_on_off(arguments, hold)) {

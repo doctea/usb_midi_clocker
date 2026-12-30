@@ -5,6 +5,7 @@
 #include <shared_debug.h>
 #include "project.h"
 #include "project_index.h"
+#include "project_backup.h"
 
 inline void print_project_console_help() {
 	Serial_println("    projects - Rescan the SD card and list saved projects with their names and last-saved dates");
@@ -14,6 +15,13 @@ inline void print_project_console_help() {
 	Serial_println("      (if lanes have tweaks not stored in their pads: store = store them first, anyway = save without)");
 	Serial_println("    newsong - Start a new empty song: lowest unused number, startup settings, no clips, saved with a new name");
 	Serial_println("      (the loaded project isn't saved first)");
+	Serial_println("    diff project [number] - What changed in the last save: its settings and modulation against the previous version's");
+	Serial_println("    backup project [number] - Copy a project's files, as last saved, to an unused number, named \"<name> bak\".");
+	Serial_println("      Doesn't switch to it. Load that number to get the old version back");
+	Serial_println("    restore project [number] - Bring back the version the last save replaced, and load it if it's the loaded project.");
+	Serial_println("      Only the last one is kept. Restoring again undoes it. Snapshots and loops aren't changed");
+	Serial_println("    clear project - Put what's playing back to startup settings: no clips, no scene modulation. Files aren't touched:");
+	Serial_println("      `load proj <number>` brings the song back, but saving now would replace it with the empty one");
 	Serial_println("    import proj <number> [clips] - Copy another project's settings into this one, without switching to it;");
 	Serial_println("      add `clips` to replace the clips too. Nothing is saved until you save");
 }
@@ -140,6 +148,81 @@ inline void execute_new_song_console_command() {
 		return;
 	}
 	Serial_printf("Now on new song %i (%s)\n", number, project_index.name_of(number));
+}
+
+// backup project [number]: the loaded project if no number is given
+inline void execute_backup_console_command(const char *what, const char *number_text) {
+	if (
+		strcmp(what, "project") != 0
+		|| (number_text[0] != '\0' && !isdigit((unsigned char)number_text[0]))
+	) {
+		Serial_println("Usage: backup project [number]");
+		return;
+	}
+	int number = project->getProjectNumber();
+	if (number_text[0] != '\0')
+		number = atoi(number_text);
+
+	const int backup_number = backup_project(number);
+	if (backup_number < 0) return;
+
+	Serial_printf(
+		"Project %i, as last saved, is now also project %i (%s). Still on project %i\n",
+		number,
+		backup_number,
+		project_index.name_of(backup_number),
+		project->getProjectNumber()
+	);
+}
+
+// diff project [number]: the loaded project if no number is given
+inline void execute_diff_console_command(const char *what, const char *number_text) {
+	if (
+		strcmp(what, "project") != 0
+		|| (number_text[0] != '\0' && !isdigit((unsigned char)number_text[0]))
+	) {
+		Serial_println("Usage: diff project [number]");
+		return;
+	}
+	int number = project->getProjectNumber();
+	if (number_text[0] != '\0')
+		number = atoi(number_text);
+	print_project_differences(number);
+}
+
+// restore project [number]: the loaded project if no number is given
+inline void execute_restore_console_command(const char *what, const char *number_text) {
+	if (
+		strcmp(what, "project") != 0
+		|| (number_text[0] != '\0' && !isdigit((unsigned char)number_text[0]))
+	) {
+		Serial_println("Usage: restore project [number]");
+		return;
+	}
+	int number = project->getProjectNumber();
+	if (number_text[0] != '\0')
+		number = atoi(number_text);
+
+	if (!restore_previous_project(number)) return;
+
+	Serial_printf("Project %i is back to its previous version. The same command again undoes this\n", number);
+	if (number == project->getProjectNumber())
+		project->loadProjectNumber(number);
+}
+
+// clear project: empties what's playing, without touching the SD card
+inline void execute_clear_console_command(const char *what) {
+	if (strcmp(what, "project") != 0) {
+		Serial_println("Usage: clear project (for scenes' modulation: scene clear <1-10|all>)");
+		return;
+	}
+	if (!project->clear_live_project()) {
+		Serial_println("Couldn't clear the project");
+		return;
+	}
+	const int number = project->getProjectNumber();
+	Serial_printf("Project %i's files are untouched: `load proj %i` brings it back\n", number, number);
+	Serial_printf("Don't save now unless you want project %i to be empty\n", number);
 }
 
 // projects: rescan, then list every saved project

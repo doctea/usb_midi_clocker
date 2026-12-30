@@ -1,6 +1,6 @@
 # Scene context: design (draft, 2026-12-18)
 
-A scene row (Scene Launch N) is a song section plus that row's clips. This note is about giving it a **context** too: settings it changes while it plays. It follows on from [08-projects-scenes-clips.md](08-projects-scenes-clips.md). Not built yet. Open questions have a **You:** line.
+A scene row (Scene Launch N) is a song section plus that row's clips. This note is about giving it a **context** too: settings it changes while it plays. It follows on from [08-projects-scenes-clips.md](08-projects-scenes-clips.md). Only the modulation part is built (see below). Open questions have a **You:** line.
 
 ---
 

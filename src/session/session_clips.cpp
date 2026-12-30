@@ -735,6 +735,25 @@ void SessionClips::loop() {
 	}
 #endif
 
+bool SessionClips::project_value(
+	ISaveableSettingHost* owner,
+	SaveableSettingBase* setting,
+	char* out,
+	size_t out_size
+) const {
+	for (uint8_t lane = 0; lane < lane_count; ++lane) {
+		const SL_SnapshotSet* home = homes[lane];
+		if (home == nullptr)
+			continue;
+		const SL_SnapshotEntry* entry = home->find(owner, setting);
+		if (entry == nullptr)
+			continue;
+		const SL_SnapshotValue value{entry->bytes, entry->size, entry->size};
+		return setting->snapshot_text(value, out, out_size);
+	}
+	return false;
+}
+
 bool SessionClips::save(int project_number) {
 	#ifdef ENABLE_SD
 		storage::make_project_folders(project_number);
@@ -1008,6 +1027,18 @@ bool SessionClips::stage_lines(uint8_t lane, int8_t row, const char* path, const
 	staged_owners[lane] = behaviour;
 	return true;
 	#endif
+}
+
+void session_clips_saving_project(bool saving) {
+	if (!saving) {
+		sl_set_save_value(nullptr);
+		return;
+	}
+	sl_set_save_value(
+		[](ISaveableSettingHost* owner, SaveableSettingBase* setting, char* out, size_t out_size) -> bool {
+			return session_clips.project_value(owner, setting, out, out_size);
+		}
+	);
 }
 
 bool session_clips_save(int project_number) {

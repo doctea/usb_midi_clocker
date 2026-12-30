@@ -77,6 +77,36 @@ bool APC40USBHostTransport::receiveMidiMessage(
 
 DeviceBehaviour_APC40MKII *behaviour_apc40mkii;
 
+#if defined(ENABLE_APC40_PROBE) && defined(ENABLE_PROGRESSION)
+    void DeviceBehaviour_APC40MKII::print_scene_buttons() {
+        Serial_printf(
+            "apc: %lu button presses received, the last on channel %u, note %u\n",
+            static_cast<unsigned long>(this->last_note_count),
+            static_cast<unsigned>(this->last_note_channel),
+            static_cast<unsigned>(this->last_note_number)
+        );
+        Serial_printf(
+            "apc: %lu Scene Launch presses (channel 1, notes 82-86), the last: %s\n",
+            static_cast<unsigned long>(this->scene_press_count),
+            this->scene_press_result
+        );
+        Serial_printf(
+            "apc: top button = section %u, held buttons 0x%02x, Shift %i, Stop All Clips %i\n",
+            static_cast<unsigned>(this->scene_offset + 1),
+            static_cast<unsigned>(this->scene_buttons_held),
+            this->apc40mkii_shift_held ? 1 : 0,
+            this->clip_stop_all_held ? 1 : 0
+        );
+        #ifdef ENABLE_PARAMETERS_MIDI_LEARN
+            Serial_printf(
+                "apc: MIDI learn %i, APC40 taking part %i\n",
+                parameter_manager->is_midi_learn_active() ? 1 : 0,
+                this->apc_controller.midiLearnDeviceState ? 1 : 0
+            );
+        #endif
+    }
+#endif
+
 void apc40mkii_control_change(uint8_t inChannel, uint8_t inNumber, uint8_t inValue) {
     if (behaviour_apc40mkii!=nullptr) behaviour_apc40mkii->receive_control_change(inChannel, inNumber, inValue);
 }

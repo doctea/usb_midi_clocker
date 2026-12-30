@@ -451,12 +451,12 @@ class DeviceBehaviour_CVOutput : virtual public DeviceBehaviourUltimateBase, vir
                     (String("Ch ") + String(static_cast<char>('A' + i)) + " MIDI Enabled").c_str(), "MIDI", nullptr,
                     [=](bool v) { set_channel_midi_mode(i, v ? (allow_voice_for_auto[i] ? 2 : 1) : 0); },
                     [=]() -> bool { return get_channel_midi_mode(i) != 0; }
-                ), SL_SCOPE_SCENE);
+                ), SL_SCOPE_PROJECT | SL_SCOPE_SCENE);
                 register_setting(new LSaveableSetting<bool>(
                     (String("Ch ") + String(static_cast<char>('A' + i)) + " Park").c_str(), "MIDI", nullptr,
                     [=](bool v) { if (outputs[i]) outputs[i]->set_park_enabled(v); },
                     [=]() -> bool { return outputs[i] && outputs[i]->get_park_enabled(); }
-                ), SL_SCOPE_SCENE | SL_SCOPE_CLIP);
+                ), SL_SCOPE_PROJECT | SL_SCOPE_SCENE | SL_SCOPE_CLIP);
             }
             // todo: save velocity output and pitch output? actually, seems like that already didn't exist in main branch
             // todo: so, just investigate whether we actually need it and document how it connects to what we have here
@@ -465,13 +465,13 @@ class DeviceBehaviour_CVOutput : virtual public DeviceBehaviourUltimateBase, vir
                 if (outputs[i] != nullptr)
                     register_setting(new VarSetting<bool>(
                         (String("Ch ") + String('A' + i) + " Slew").c_str(), "Slews",
-                        &outputs[i]->slew_enabled), SL_SCOPE_SCENE | SL_SCOPE_CLIP);
+                        &outputs[i]->slew_enabled), SL_SCOPE_PROJECT | SL_SCOPE_SCENE | SL_SCOPE_CLIP);
             }
             for (int i = 0 ; i < channel_count; i++) {
                 if (outputs[i] != nullptr)
                     register_setting(new VarSetting<bool>(
                         (String("Ch ") + String('A' + i) + " Slew Legato Only").c_str(), "Slews",
-                        &outputs[i]->slew_only_legato), SL_SCOPE_SCENE | SL_SCOPE_CLIP);
+                        &outputs[i]->slew_only_legato), SL_SCOPE_PROJECT | SL_SCOPE_SCENE | SL_SCOPE_CLIP);
             }
             for (int i = 0 ; i < channel_count; i++) {
                 if (outputs[i] != nullptr)
@@ -479,7 +479,7 @@ class DeviceBehaviour_CVOutput : virtual public DeviceBehaviourUltimateBase, vir
                         (String("Ch ") + String('A' + i) + " Slew Rate").c_str(), "Slews", nullptr,
                         [=](float v) { slew_base_normal[i] = v; outputs[i]->effective_slew_rate_normal = v; },
                         [=]() -> float { return slew_base_normal[i]; }
-                    ), SL_SCOPE_SCENE | SL_SCOPE_CLIP);
+                    ), SL_SCOPE_PROJECT | SL_SCOPE_SCENE | SL_SCOPE_CLIP);
             }
             for (int i = 0 ; i < channel_count; i++) {
                 if (outputs[i] != nullptr)
@@ -487,29 +487,29 @@ class DeviceBehaviour_CVOutput : virtual public DeviceBehaviourUltimateBase, vir
                         (String("Ch ") + String('A' + i) + " Gate Output").c_str(), "Gates", nullptr,
                         [=](bool v) { outputs[i]->set_gate_output_enabled(v); },
                         [=]() -> bool { return outputs[i]->get_gate_output_enabled(); }
-                    ), SL_SCOPE_SCENE);
+                    ), SL_SCOPE_PROJECT | SL_SCOPE_SCENE);
             }
             for (int i = 0 ; i < channel_count; i++) {
                 register_setting(new LSaveableSetting<int8_t>(
                     (String("Ch ") + String('A' + i) + " Lowest Note").c_str(), "ChLimits", nullptr,
                     [=](int8_t v) { this->set_per_channel_note_limit(&per_channel_lowest_note[i], &effective_per_channel_lowest_note[i], v); },
                     [=]() -> int8_t { return per_channel_lowest_note[i]; }
-                ), SL_SCOPE_SCENE | SL_SCOPE_CLIP);
+                ), SL_SCOPE_PROJECT | SL_SCOPE_SCENE | SL_SCOPE_CLIP);
                 register_setting(new LSaveableSetting<int8_t>(
                     (String("Ch ") + String('A' + i) + " Highest Note").c_str(), "ChLimits", nullptr,
                     [=](int8_t v) { this->set_per_channel_note_limit(&per_channel_highest_note[i], &effective_per_channel_highest_note[i], v); },
                     [=]() -> int8_t { return per_channel_highest_note[i]; }
-                ), SL_SCOPE_SCENE | SL_SCOPE_CLIP);
+                ), SL_SCOPE_PROJECT | SL_SCOPE_SCENE | SL_SCOPE_CLIP);
                 register_setting(new LSaveableSetting<NOTE_LIMIT_MODE>(
                     (String("Ch ") + String('A' + i) + " Lowest Note Mode").c_str(), "ChLimits", nullptr,
                     [=](NOTE_LIMIT_MODE v) { this->set_per_channel_note_limit_mode(&this->per_channel_lowest_mode[i], v); },
                     [=]() -> NOTE_LIMIT_MODE { return this->per_channel_lowest_mode[i];  }
-                ), SL_SCOPE_SCENE | SL_SCOPE_CLIP);
+                ), SL_SCOPE_PROJECT | SL_SCOPE_SCENE | SL_SCOPE_CLIP);
                 register_setting(new LSaveableSetting<NOTE_LIMIT_MODE>(
                     (String("Ch ") + String('A' + i) + " Highest Note Mode").c_str(), "ChLimits", nullptr,
                     [=](NOTE_LIMIT_MODE v) { this->set_per_channel_note_limit_mode(&this->per_channel_highest_mode[i], v); },
                     [=]() -> NOTE_LIMIT_MODE { return this->per_channel_highest_mode[i]; }
-                ), SL_SCOPE_SCENE | SL_SCOPE_CLIP);
+                ), SL_SCOPE_PROJECT | SL_SCOPE_SCENE | SL_SCOPE_CLIP);
             }
         }
 

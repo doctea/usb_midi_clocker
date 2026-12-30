@@ -1,4 +1,4 @@
-# Nexus6 Session cheat-sheet
+# Penfield Session cheat-sheet
 
 One page for playing. The details are in [session-clips.md](session-clips.md), [session-scenes.md](session-scenes.md), [session-knobs.md](session-knobs.md) and [session-mute.md](session-mute.md).
 
@@ -48,6 +48,8 @@ Patterns have numbers (Acid 1–4), outputs have letters (Acid Out A–D). Patte
 2. On that voice's settings, set **Slew** to **Leg**. (**On** slides between all notes.)
 3. Set **Slew Rate** below 1.00, which means no slide. Lower is slower: try 0.50.
 
+Slew settings are saved with the project. (Projects saved before today's build (27 December 2026) don't have them: set them, then save once.)
+
 Leave Legato off on the Acid output to slide only on the pattern's slide steps. With it on, every note slides.
 
 ## Clips (pads)
@@ -80,7 +82,7 @@ Pad lights, in the lane's colour:
 | Hold Stop All Clips + Scene Launch | section only, clips carry on |
 | Bank Select ▲ / ▼ | scroll the 5 buttons through the 10 sections |
 
-### Scene modulation (new, not tried on the hardware yet)
+### Scene modulation (new, not all tried on the hardware yet)
 
 | Do | Gets you |
 |---|---|
@@ -89,6 +91,7 @@ Pad lights, in the lane's colour:
 | A scene starts | modulation goes back to the project's, then the scene's goes on top |
 | …with **Record** lit | what's playing is kept; only the scene's goes on top |
 
+- **Record** only matters when a new scene starts. It doesn't record notes or change clips. Off = modulation resets; lit = your modulation tweaks are kept.
 - **The playing scene's button pulses** when modulation differs from what's stored. Shift + Scene Launch keeps it.
 - **Unstored modulation is lost when the next scene starts**, unless Record is lit.
 - **Saving makes unstored tweaks part of the project**, except settings the playing scene changes.
@@ -104,6 +107,8 @@ Pad lights, in the lane's colour:
 - **Load**, then **Now** or **At next phrase**. At next phrase, the switch lands on the next phrase while you keep playing. With the clock stopped, it loads at once.
 - **Import:** another project's settings (and clips) into this one, without switching.
 
+**Loading doesn't clear the previous project's settings yet**, so some can leak into the next one. For a clean load: `clear project` in the console, then load.
+
 To make sure everything is kept: **Save everything**, and choose "store" if it asks about tweaks.
 
 ## Console, if something looks wrong
@@ -112,6 +117,11 @@ To make sure everything is kept: **Save everything**, and choose "store" if it a
 - `clips unstored`: which lanes have tweaks not stored in a pad;
 - `scene`: sections, playing and queued;
 - `scene info` / `scene info 3`: how much modulation each scene changes, or what scene 3 changes;
-- `scene store 3` / `scene clear 3`: the same as the buttons;
+- `scene store 3` / `scene clear 3`: the same as the buttons; `scene clear all` clears every scene's modulation;
+- `restore project`: bring back the version your last save replaced. The same command again undoes it;
+- `diff project`: what your last save changed in the project's settings and modulation;
+- `backup project`: copy this project, as last saved, to a new number named "… bak". Load that number to get it back;
+- `clear project`: back to startup settings, with no clips. Files aren't touched, but **don't save straight after** unless you want this project empty;
+- `load proj 3`: load a project;
 - `lanes`: what's on each lane;
 - `save all`: save everything (add `store` to keep tweaks).

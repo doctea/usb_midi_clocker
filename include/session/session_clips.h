@@ -20,6 +20,8 @@
 #include "session/session_lanes.h"
 
 class SL_SnapshotSet;
+struct SaveableSettingBase;
+struct ISaveableSettingHost;
 class DeviceBehaviourUltimateBase;
 
 class SessionClips {
@@ -66,6 +68,11 @@ public:
 	// with each lane's starting state, so there's always a way back to it. Main loop only.
 	bool save(int project_number);
 	void load(int project_number);
+
+	// For saving a project: the text of a lane setting's value from before its clip launched (home), so
+	// the project file is the same whichever clips are playing. False if the lane isn't playing a clip,
+	// or a clip doesn't change this setting: then the live value is the project's.
+	bool project_value(ISaveableSettingHost* owner, SaveableSettingBase* setting, char* out, size_t out_size) const;
 
 	// load() in two halves, so a project can switch at a phrase: stage_begin() and stage_step() (one
 	// clip file per call, from the main loop) prepare the new project's clips without touching what's
