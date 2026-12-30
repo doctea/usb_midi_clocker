@@ -39,9 +39,9 @@ const int NUM_FLEXIARP_PATTERNS = 4;
 
 // FlexiArp: 4 Euclidean patterns, each triggering one of 4 arpeggiator outputs.
 // The sequencer, lane lock, knob pages and menus are shared with EucDrums, in behaviour_euclidian_base.h.
-// Where each FlexiArp output and its pattern start (FlexiArpOutput's degree is from 1). Seqlib's
-// table of default rhythms has nothing for "Flexi Out A".., which left the patterns empty.
-struct FlexiArpDefault {
+// A chord spread, for set_up_chord_spread(): where each output and its pattern start
+// (FlexiArpOutput's degree is from 1)
+struct FlexiArpSpread {
     int8_t degree;
     int8_t next_mode;
     int8_t change_every;    // notes between moves; 0 never moves
@@ -49,7 +49,7 @@ struct FlexiArpDefault {
     int8_t pulses;          // in 16 steps
     int8_t duration;        // in steps
 };
-static const FlexiArpDefault FLEXIARP_DEFAULTS[NUM_FLEXIARP_PATTERNS] = {
+static const FlexiArpSpread FLEXIARP_CHORD_SPREAD[NUM_FLEXIARP_PATTERNS] = {
     { 1, NEVER,     0, 3, 2, 6 },   // A: the root, low, in half notes
     { 2, NEVER,     0, 4, 2, 6 },   // B: the chord's second note, with A
     { 3, BOUNCE_UP, 2, 4, 4, 3 },   // C: quarter notes, from the third note, bouncing through the chord
@@ -66,23 +66,11 @@ class VirtualBehaviour_FlexiArp : public VirtualBehaviour_EuclidianBase {
     VirtualBehaviour_FlexiArp() : DeviceBehaviourUltimateBase () {
         this->output_processor = new MIDIOutputProcessor(this);
 
-        // one FlexiArpOutput per source, each an independent arpeggiator; the patterns trigger them.
-        // By default they spread the current chord (FLEXIARP_DEFAULTS): A and B hold its root and
-        // second note; C bounces through it; D walks up it, higher.
+        // one FlexiArpOutput per source, each an independent arpeggiator; the patterns trigger them
         for (int i = 0 ; i < NUM_FLEXIARP_PATTERNS ; i++) {
             char label[32];
             snprintf(label, 32, "Flexi Out %c", 'A' + i);
-            const FlexiArpDefault &spread = FLEXIARP_DEFAULTS[i];
-            FlexiArpOutput* output = new FlexiArpOutput(
-                label,
-                this,
-                i+1,
-                spread.degree,
-                spread.next_mode,
-                spread.change_every
-            );
-            output->set_quantise_mode(QUANTISE_MODE_CHORD);
-            output->set_octave(spread.octave);
+            FlexiArpOutput* output = new FlexiArpOutput(label, this, i+1);
             this->arp_outputs[i] = output;
             this->output_processor->addNode(output);
         }
@@ -97,13 +85,24 @@ class VirtualBehaviour_FlexiArp : public VirtualBehaviour_EuclidianBase {
                 | Euclidian::CombinePageOption::COMBINE_PATTERN_MODULATION_WITH_PATTERN;
         #endif
         this->setup_sequencer("FlexiPat ", NUM_FLEXIARP_PATTERNS);
+    }
+
+    // The four outputs spread the current chord (FLEXIARP_CHORD_SPREAD): A and B hold its root and
+    // second note; C bounces through it; D walks up it, higher. Each pattern gets a rhythm for its
+    // part. (Starter defaults, src/starter_defaults.cpp; the patterns otherwise start empty.)
+    void set_up_chord_spread() {
         for (int i = 0 ; i < NUM_FLEXIARP_PATTERNS ; i++) {
+            const FlexiArpSpread &spread = FLEXIARP_CHORD_SPREAD[i];
+            FlexiArpOutput* output = this->arp_outputs[i];
+            output->set_arp(spread.degree, spread.next_mode, spread.change_every);
+            output->set_quantise_mode(QUANTISE_MODE_CHORD);
+            output->set_octave(spread.octave);
             EuclidianPattern* pattern = static_cast<EuclidianPattern*>(this->sequencer->get_pattern(i));
             pattern->set_default_arguments(
                 16,
-                FLEXIARP_DEFAULTS[i].pulses,
+                spread.pulses,
                 1,
-                FLEXIARP_DEFAULTS[i].duration
+                spread.duration
             );
         }
     }

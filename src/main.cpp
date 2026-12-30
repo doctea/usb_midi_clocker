@@ -134,6 +134,7 @@ void do_tick(uint32_t ticks);
 
 #include "profiler.h"
 #include "desktop_hooks.h"
+#include "starter_defaults.h"
 
 #include "__version.h"
 
@@ -196,18 +197,6 @@ static MenuItemArena menu_item_arena_obj(menu_item_pool, sizeof(menu_item_pool))
 // (and the constructors they pull in) do not contribute to setup()'s register-pressure
 // analysis. This keeps setup()'s stack frame smaller, avoiding overflow during the
 // deep load_loop() call chain that runs earlier in setup().
-#ifdef ENABLE_SHUFFLE
-  #include "sequencer/shuffle.h"
-  // Each shuffle template starts as a swing, so turning a shuffle amount up swings straight away:
-  // every other 16th is pushed late. (The amounts start at 0, so nothing swings until then.) A
-  // project's own templates replace these when it loads.
-  static void setup_shuffle_defaults() {
-    const int8_t swing[] = { 0, 12, 0, 12, 0, 12, 0, 12, 0, 12, 0, 12, 0, 12, 0, 12 };
-    for (size_t i = 0; i < shuffle_pattern_wrapper.getCount(); i++)
-      shuffle_pattern_wrapper.shuffle_patterns[i]->set_steps(swing, sizeof(swing));
-  }
-#endif
-
 FLASHMEM __attribute__((noinline)) static void setup_parameter_inputs_phase() {
   #if defined(ENABLE_PARAMETERS) && defined(ENABLE_CV_INPUT)
   tft_print((char*)"..setup cv input..\n");
@@ -418,10 +407,6 @@ void setup() {
     (unsigned long)project_index.last_scan_micros
   );
 
-  #ifdef ENABLE_SHUFFLE
-    setup_shuffle_defaults();
-  #endif
-
   tft_print((char*)"..setup project..\n");
   project->setup_project();
   Debug_printf(F("after setup_project(), free RAM is %u\n"), freeRam());
@@ -589,6 +574,10 @@ void setup() {
 
   #ifdef PARAMETERS_UPDATED_IN_ISR
     parameter_timer.begin(parameter_repeating_callback, 250); //TIME_BETWEEN_CV_INPUT_UPDATES/1000.0);
+  #endif
+
+  #ifdef ENABLE_STARTER_DEFAULTS
+    apply_starter_defaults_if_fresh();	// include/starter_defaults.h
   #endif
 
   #if defined(ENABLE_USB_WATCHDOG)

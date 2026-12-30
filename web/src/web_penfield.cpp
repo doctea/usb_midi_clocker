@@ -16,11 +16,7 @@
 #include "parameter_inputs/AnalogParameterInputBase.h"
 
 #include "midi/midi_mapper_matrix_manager.h"
-#include "behaviours/behaviour_acid.h"
 #include "project_index.h"
-#ifdef ENABLE_ARRANGER
-	#include "arranger.h"
-#endif
 
 extern ParameterManager *parameter_manager;
 extern TapTempoTracker *tapper;
@@ -270,18 +266,12 @@ static void route_to_page(const PageRoute &route) {
 	midi_matrix_manager->set_connection_policy(source, target, policy);
 }
 
-// Only when there's no saved project: a project brings its own routing and patterns.
+// Only when there's no saved project: a project brings its own routing. (The rest of a fresh
+// start, the FlexiArp chord spread, new Acid patterns and a chord progression, is Penfield's
+// starter defaults, which env:web turns on: include/starter_defaults.h.)
 static void set_up_fresh_start() {
 	if (project_index.count() > 0)
 		return;
-	behaviour_acid->generate_all_patterns();
-	// a chord to start on (the Conductor has none until a progression sets one), so FlexiArp
-	// spreads a chord and not the scale; the Harmony Degree knob moves it from here
-	conductor->set_chord_degree(1);
-	#ifdef ENABLE_ARRANGER
-		// and a progression: new chords for the section the arranger loops, from the next bar
-		arranger->randomise_section(arranger->current_section);
-	#endif
 	for (const PageRoute &route : PAGE_ROUTES)
 		route_to_page(route);
 }
