@@ -35,6 +35,16 @@ static int release_held_outputs() {
 // interrupts in between are lost, and Penfield falls behind.
 static volatile uint32_t last_restart_micros = 0;
 static volatile bool restart_timing_pending = false;
+// whether report_restart_timing() prints: off unless asked for, with the console's restarttiming command
+static bool restart_timing_report = false;
+
+void set_restart_timing_report(bool on) {
+  restart_timing_report = on;
+}
+
+bool is_restart_timing_report() {
+  return restart_timing_report;
+}
 
 // Where the time went, for the same report: each step, and the slowest behaviours' on_restart()
 struct RestartTiming {
@@ -137,6 +147,8 @@ void report_restart_timing() {
   if (!restart_timing_pending)
     return;
   restart_timing_pending = false;
+  if (!restart_timing_report)
+    return;
   const uint32_t tick_micros = (uint32_t)(60000000.0f / bpm_current / 96.0f);   // uClock's output ticks
   Serial_printf(
     "Restart took %lu us: %lu.%02lu of a clock tick (%lu us at %.1f BPM)\n",

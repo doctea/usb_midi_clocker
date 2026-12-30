@@ -12,6 +12,7 @@
 #include "legacy_names.h"
 #include "storage.h"
 #include "midi/midi_note_debug_console.h"
+#include "restart_timing_console.h"
 #include "behaviours/behaviour_beatstep.h"
 #include "interfaces/interfaces.h"
 #include "apc40_debug_console.h"
@@ -116,6 +117,8 @@ bool execute_command(const char *command_line) {
     if (strcmp(command, "notes") == 0) {
         execute_midi_note_debug_command(midi_matrix_manager, arg1, arg2);
         return true;
+    } else if (strcmp(command, "restarttiming") == 0) {
+        return execute_restart_timing_command(arg1);
 #if defined(ENABLE_BEATSTEP) && defined(ENABLE_BEATSTEP_SYSEX)
     } else if (strcmp(command, "beatstep") == 0) {
         return behaviour_beatstep->execute_console_command(arg1, arg2);
@@ -944,6 +947,7 @@ bool execute_command(const char *command_line) {
         Serial_println("    crashlog - Dump the crash report log (if any)");
         Serial_println("    clearcrashlog - Clear the crash report log (if any)");
         Serial_println("  == clock debugging commands ==");
+        print_restart_timing_help();
         Serial_println("    debug-state <lock|shuffle0|shuffle1|simples1|all> - Set the clock to a particular debug state");
         Serial_println("  == USB debugging commands ==");
         Serial_println("    usb_debug - Show the current USB host diagnostic information");

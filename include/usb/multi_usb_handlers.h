@@ -31,6 +31,9 @@ void dump_usb_diagnostics();
 void global_on_restart();
 // prints how long the last restart took, from the main loop (multi_usb_handlers.cpp)
 void report_restart_timing();
+// turns that report on or off (off at startup)
+void set_restart_timing_report(bool on);
+bool is_restart_timing_report();
 void global_on_stop();
 void global_on_external_clock_stall(bool stalled);
 //FLASHMEM  // // error: void setup_multi_usb() causes a section type conflict with virtual void DeviceBehaviourUltimateBase::setup_callbacks()
