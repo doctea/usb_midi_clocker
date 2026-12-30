@@ -435,7 +435,7 @@ bool execute_command(const char *command_line) {
         execute_name_console_command(arg1, arg2);
         return true;
     } else if (strcmp(command, "newsong") == 0) {
-        execute_new_song_console_command();
+        execute_new_song_console_command(arg1);
         return true;
     } else if (strcmp(command, "backup") == 0) {
         execute_backup_console_command(arg1, arg2);

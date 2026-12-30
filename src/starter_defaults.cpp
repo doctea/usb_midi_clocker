@@ -3,6 +3,7 @@
 #include "starter_defaults.h"
 
 #include "conductor.h"
+#include "project.h"
 #include "project_index.h"
 
 #ifdef ENABLE_ARRANGER
@@ -30,6 +31,16 @@ void randomise_song_progression() {
 		stir_random();
 		arranger->randomise_song();
 	#endif
+}
+
+int start_new_randomised_song() {
+	const int number = project->start_new_project();
+	if (number < 0)
+		return number;
+	randomise_song_progression();
+	// start_new_project() saved the song before it had the progression
+	project->save_everything(false);
+	return number;
 }
 
 // Each shuffle template becomes a swing, so turning a shuffle amount up swings straight away:

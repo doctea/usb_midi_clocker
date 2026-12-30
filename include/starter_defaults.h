@@ -11,6 +11,10 @@
 // A new chord progression in every section of the song (the arranger)
 void randomise_song_progression();
 
+// "New song (randomise)": a new empty song with a new chord progression, saved with it.
+// Returns the new song's number, or -1.
+int start_new_randomised_song();
+
 // All the starter defaults, now
 void apply_starter_defaults();
 
