@@ -54,6 +54,7 @@
         menu->add(make_save_everything_menu_item());
         menu->add(make_save_new_song_menu_item());
         menu->add(make_new_empty_song_menu_item());
+        menu->add(make_new_randomised_song_menu_item());
 
         // ----
 
