@@ -137,4 +137,13 @@ void operator delete[](void * ptr, size_t size)
     }
 }
 
+#else
+
+#include "alloc_counter.h"
+
+// Off the Teensy (desktop sim, browser) operator new isn't replaced, so nothing is counted.
+AllocCounts alloc_counts_now() {
+	return AllocCounts();
+}
+
 #endif // __arm__

@@ -1,0 +1,62 @@
+# Builds Penfield for the browser (env:web) and publishes the page to the gh-pages branch.
+# GitHub Pages can serve that branch: Settings > Pages > Deploy from a branch > gh-pages.
+name: web
+
+# Builds on develop and feature branches, and publishes each: develop at the top of the page's
+# site, a branch under b/<branch name with / as ->/ (b/feat-browser-defaults/, say).
+on:
+  push:
+    branches: [develop, 'feat/**', 'fix/**']
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+      - uses: mymindstorm/setup-emsdk@v14
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install platformio
+      - name: Build
+        run: pio run -e web
+      - name: Put the page together
+        run: |
+          mkdir -p dist
+          cp .pio/build/web/penfield.js .pio/build/web/penfield.wasm dist/
+          cp desktop/kipple-replicant/web/index.html desktop/kipple-replicant/web/kipple.js dist/
+          cp web/page-config.js dist/
+          ls -la dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web
+          path: dist
+
+  publish:
+    needs: build
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: web
+          path: dist
+      - name: Where it goes
+        id: where
+        run: |
+          if [ "$GITHUB_REF_NAME" = "develop" ]; then
+            echo "dir=." >> "$GITHUB_OUTPUT"
+          else
+            echo "dir=b/${GITHUB_REF_NAME//\//-}" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: peaceiris/actions-gh-pages@v4
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_dir: dist
+          destination_dir: ${{ steps.where.outputs.dir }}
+          keep_files: true          # each publish leaves the others' folders alone

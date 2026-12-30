@@ -22,7 +22,7 @@
 #endif
 
 #ifdef USE_UCLOCK
-    #include "uclock.h"
+    #include "uClock.h"
 #endif
 
 /*
