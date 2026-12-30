@@ -3,7 +3,7 @@ name: desktop sim
 
 on:
   push:
-    branches: [feat/kipple-replicant]
+    branches: [main, develop, 'feat/**', 'fix/**']
   workflow_dispatch:
 
 jobs:

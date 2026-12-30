@@ -2,9 +2,10 @@
 # GitHub Pages can serve that branch: Settings > Pages > Deploy from a branch > gh-pages.
 name: web
 
+# Builds on develop and feature branches; only develop publishes the page.
 on:
   push:
-    branches: [feat/web]
+    branches: [develop, 'feat/**', 'fix/**']
   workflow_dispatch:
 
 jobs:
@@ -35,7 +36,7 @@ jobs:
 
   publish:
     needs: build
-    if: github.event_name == 'push'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/develop'
     runs-on: ubuntu-latest
     permissions:
       contents: write
