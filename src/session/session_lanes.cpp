@@ -103,6 +103,16 @@ int8_t SessionLanes::assigned_candidate(uint8_t lane) const {
 	return lanes[lane];
 }
 
+int8_t SessionLanes::lane_of(const DeviceBehaviourUltimateBase* wanted) {
+	if (wanted == nullptr)
+		return -1;
+	for (uint8_t lane = 0; lane < lane_count; ++lane) {
+		if (behaviour(lane) == wanted)
+			return static_cast<int8_t>(lane);
+	}
+	return -1;
+}
+
 DeviceBehaviourUltimateBase* SessionLanes::behaviour(uint8_t lane) {
 	if (lane >= lane_count || lanes[lane] == no_candidate)
 		return nullptr;

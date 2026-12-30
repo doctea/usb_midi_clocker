@@ -137,6 +137,7 @@ private:
 	void check_changed();
 	bool stage_clip(uint8_t lane, int8_t row, const char* path);
 	bool stage_lines(uint8_t lane, int8_t row, const char* path, const char** lines, size_t line_count);
+	int8_t lane_for_staged_clips(uint8_t saved_lane, DeviceBehaviourUltimateBase* owner);
 	void print_load_times();
 };
 

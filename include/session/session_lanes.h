@@ -38,6 +38,7 @@ public:
 	bool assign(uint8_t lane, int8_t candidate_index);
 	int8_t assigned_candidate(uint8_t lane) const;
 	DeviceBehaviourUltimateBase* behaviour(uint8_t lane);
+	int8_t lane_of(const DeviceBehaviourUltimateBase* behaviour);	// the lane it's on, or -1
 	const char* lane_label(uint8_t lane);	// the behaviour's label, or "" when empty
 	const char* lane_title(uint8_t lane);	// the behaviour's label, or "(empty)", for showing
 	static const char* lane_name(uint8_t lane);	// "Lane 1"

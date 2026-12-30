@@ -853,6 +853,39 @@ bool SessionClips::stage_step() {
 	return false;
 }
 
+// Where the clips saved on a lane go when they're switched in: the lane that has their behaviour now,
+// or -1 (not loaded) if no lane has it, or that lane already has clips from this song.
+int8_t SessionClips::lane_for_staged_clips(uint8_t saved_lane, DeviceBehaviourUltimateBase* owner) {
+	if (owner == nullptr)
+		return -1;
+	const int8_t target = session_lanes.lane_of(owner);
+	if (target < 0) {
+		Warn_printf(
+			F("Clips: %s's clips are for %s, which isn't on a lane, so not loaded\n"),
+			SessionLanes::lane_name(saved_lane),
+			owner->get_label()
+		);
+		return -1;
+	}
+	if (owners[target] != nullptr) {
+		Warn_printf(
+			F("Clips: %s's clips are for %s, but %s already has its clips, so not loaded\n"),
+			SessionLanes::lane_name(saved_lane),
+			owner->get_label(),
+			SessionLanes::lane_name(target)
+		);
+		return -1;
+	}
+	if (target != saved_lane)
+		Serial_printf(
+			F("Clips: %s's clips are for %s, which is on %s now, so they go there\n"),
+			SessionLanes::lane_name(saved_lane),
+			owner->get_label(),
+			SessionLanes::lane_name(target)
+		);
+	return target;
+}
+
 // The switch: quick, as it can run on the last tick of a phrase. Call it straight after the new
 // project's settings are applied, in the same pass of the main loop, so the lanes have their new
 // behaviours (loop() would otherwise see them change and clear the clips).
@@ -868,36 +901,27 @@ void SessionClips::stage_commit() {
 	}
 	scene_row = ClipLane::none;
 
-	// a lane's clips only go onto the behaviour they were stored from
+	// a lane's clips only go onto the behaviour they were stored from, on whichever lane it's on now:
+	// the lanes are the same for every song, so a song saved with other lanes has its clips moved
 	unsigned loaded = 0;
 	for (uint8_t lane = 0; lane < lane_count; ++lane) {
 		DeviceBehaviourUltimateBase* staged_owner = staged_owners[lane];
 		staged_owners[lane] = nullptr;
-		const bool fits = staged_owner != nullptr
-			&& staged_owner == session_lanes.behaviour(lane);
-		if (
-			staged_owner != nullptr
-			&& !fits
-		)
-			Warn_printf(
-				F("Clips: %s's clips are for %s, which isn't on that lane, so not loaded\n"),
-				SessionLanes::lane_name(lane),
-				staged_owner->get_label()
-			);
+		const int8_t target = lane_for_staged_clips(lane, staged_owner);
 		for (uint8_t row = 0; row < row_count; ++row) {
 			SL_SnapshotSet* clip = staged[lane][row];
 			staged[lane][row] = nullptr;
 			if (clip == nullptr)
 				continue;
-			if (!fits) {
+			if (target < 0) {
 				release_clip_set(clip);
 				continue;
 			}
-			clips[lane][row] = clip;
+			clips[target][row] = clip;
 			++loaded;
 		}
-		if (fits)
-			owners[lane] = staged_owner;
+		if (target >= 0)
+			owners[target] = staged_owner;
 	}
 
 	Serial_printf(F("Clips: loaded %u with project %i\n"), loaded, stage_project);
