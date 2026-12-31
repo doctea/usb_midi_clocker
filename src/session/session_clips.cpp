@@ -15,6 +15,7 @@
 #include "project_backup.h"		// copy_sd_file()
 #ifdef ENABLE_PROGRESSION
 	#include "session/session_scenes.h"
+	#include "behaviours/behaviour_progression.h"
 #endif
 #include "storage.h"
 #include "project_index_core.h"	// parse_numbered_name
@@ -1195,6 +1196,13 @@ void session_clips_saving_project(bool saving) {
 	}
 	sl_set_save_value(
 		[](ISaveableSettingHost* owner, SaveableSettingBase* setting, char* out, size_t out_size) -> bool {
+			#ifdef ENABLE_PROGRESSION
+				if (
+					behaviour_progression != nullptr
+					&& behaviour_progression->is_playing_chord(owner, setting->label)
+				)
+					return true;		// nothing written: left out of the file
+			#endif
 			return session_clips.project_value(owner, setting, out, out_size);
 		}
 	);

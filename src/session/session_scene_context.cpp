@@ -9,6 +9,7 @@
 #include "transport_state.h"
 #include "session/session_clips.h"		// the pool's snapshot objects and session_read_lines
 #include "session/session_scenes.h"
+#include "session/modulation_merge.h"
 #include "storage.h"
 #ifdef ENABLE_SD
 	#include <SD.h>
@@ -25,6 +26,11 @@ static SL_SnapshotSet* work_moves = nullptr;
 static bool have_project_modulation = false;
 static int8_t applied = -1;
 
+// The scenes whose modulation is on top of the project's now, a bit each: the playing one, and with
+// Record lit the ones before it too. Saving the project leaves out what they changed.
+static uint16_t scenes_on_top = 0;
+static_assert(NUM_SONG_SECTIONS <= 16, "scenes_on_top needs a bit for each scene");
+
 // From the controllers' callbacks
 static volatile int8_t requested_store = -1;
 static volatile int8_t requested_clear = -1;
@@ -36,10 +42,12 @@ static bool check_found_difference = false;
 static bool unstored = false;
 
 static constexpr sl_scope_t modulation_scope = SL_SCOPE_SCENE;
-static const char* const modulation_label = "modslots";
 
+// A parameter's modulation: its slots, and the range they move it within.
 static bool is_modulation(SaveableSettingBase* setting, void*) {
-	return strcmp(setting->label, modulation_label) == 0;
+	return strcmp(setting->label, "modslots") == 0
+		|| strcmp(setting->label, "range_minimum") == 0
+		|| strcmp(setting->label, "range_maximum") == 0;
 }
 
 static bool set_has_setting(const SL_SnapshotSet* set, const SaveableSettingBase* setting) {
@@ -50,10 +58,28 @@ static bool set_has_setting(const SL_SnapshotSet* set, const SaveableSettingBase
 	return false;
 }
 
-// modulation that the set doesn't have
-static bool is_modulation_not_in(SaveableSettingBase* setting, void* context) {
+static uint16_t scene_bit(int8_t section) {
+	if (!scene_valid(section))
+		return 0;
+	return static_cast<uint16_t>(1u << section);
+}
+
+static bool is_modulation_on_top(SaveableSettingBase* setting, void*) {
+	if (!is_modulation(setting, nullptr))
+		return false;
+	for (uint8_t section = 0; section < NUM_SONG_SECTIONS; ++section) {
+		if (
+			(scenes_on_top & scene_bit(section))
+			&& set_has_setting(scene_modulation[section], setting)
+		)
+			return true;
+	}
+	return false;
+}
+
+static bool is_modulation_not_on_top(SaveableSettingBase* setting, void*) {
 	return is_modulation(setting, nullptr)
-		&& !set_has_setting(static_cast<const SL_SnapshotSet*>(context), setting);
+		&& !is_modulation_on_top(setting, nullptr);
 }
 
 static bool objects_ready() {
@@ -129,16 +155,17 @@ static void apply_scene(int8_t next) {
 		}
 	} else {
 		// everything that differs from the project's goes back, and the scene's comes in
-		ok = capture_live(work_live)
-			&& work_changed->replace_with_diff(*project_modulation, *work_live)
+		ok = work_changed->capture_changed(*project_modulation)
 			&& work_moves->replace_with_transition(*project_modulation, work_changed, incoming)
 			&& work_moves->apply_strict();
 		moved = work_moves->count;
-		work_live->clear();
 		work_changed->clear();
 		work_moves->clear();
 	}
 	applied = next;
+	if (!transport_state.record_enabled)
+		scenes_on_top = 0;
+	scenes_on_top |= scene_bit(next);
 	restart_check(!transport_state.record_enabled);
 	Serial_printf(
 		F("Scene modulation: %s, %u settings set%s in %lu us%s\n"),
@@ -198,9 +225,7 @@ bool session_scene_store(int8_t section) {
 		return false;
 	if (!have_project_modulation)
 		take_project_modulation_from_live();
-	const bool ok = capture_live(work_live)
-		&& scene_modulation[section]->replace_with_diff(*project_modulation, *work_live);
-	work_live->clear();
+	const bool ok = scene_modulation[section]->capture_changed(*project_modulation);
 	if (section == applied)
 		restart_check(true);
 	else
@@ -297,6 +322,7 @@ void session_scene_context_loop() {
 		// no project loaded yet: what's playing is the project's
 		take_project_modulation_from_live();
 		applied = scene_current();
+		scenes_on_top = scene_bit(applied);
 		restart_check(true);
 		return;
 	}
@@ -371,22 +397,20 @@ bool session_scenes_save(int project_number) {
 		if (!have_project_modulation)
 			take_project_modulation_from_live();
 
-		// The project's modulation becomes what's playing, except what the playing scene changes:
-		// that keeps the project's value. Nothing you hear changes.
-		const SL_SnapshotSet* scene = scene_set(applied);
-		bool ok = true;
-		if (scene != nullptr) {
-			ok = work_live->capture_host(SL_ROOT, modulation_scope, is_modulation_not_in, const_cast<SL_SnapshotSet*>(scene))
-				&& work_moves->replace_with_transition(*project_modulation, scene, work_live);
-		} else {
-			ok = capture_live(work_moves);
-		}
+		const uint32_t started = micros();
+
+		// The project's modulation becomes what's playing, except what a scene has changed: that
+		// keeps the project's value. Nothing you hear changes.
+		bool ok = work_changed->capture_host(SL_ROOT, modulation_scope, is_modulation_on_top)
+			&& work_live->capture_host(SL_ROOT, modulation_scope, is_modulation_not_on_top)
+			&& merge_project_modulation(*work_moves, *project_modulation, *work_changed, *work_live);
 		if (ok) {
 			SL_SnapshotSet* swap = project_modulation;
 			project_modulation = work_moves;
 			work_moves = swap;
 		}
 		work_live->clear();
+		work_changed->clear();
 		work_moves->clear();
 		restart_check(true);
 
@@ -410,10 +434,11 @@ bool session_scenes_save(int project_number) {
 			++saved;
 		}
 		Serial_printf(
-			F("Scene modulation: saved with project %i: the project's %u settings, %u scenes%s\n"),
+			F("Scene modulation: saved with project %i: the project's %u settings, %u scenes, in %lu us%s\n"),
 			project_number,
 			static_cast<unsigned>(project_modulation->count),
 			saved,
+			static_cast<unsigned long>(micros() - started),
 			ok ? "" : " - SOME FAILED"
 		);
 		return ok;
@@ -455,6 +480,7 @@ bool session_scenes_load(int project_number) {
 
 		// the playing scene's applies now, on top of the project's
 		applied = scene_current();
+		scenes_on_top = scene_bit(applied);
 		const SL_SnapshotSet* scene = scene_set(applied);
 		if (
 			scene != nullptr

@@ -96,6 +96,7 @@ Pad lights, in the lane's colour:
 - **Unstored modulation is lost when the next scene starts**, unless Record is lit.
 - **Saving makes unstored tweaks part of the project**, except settings the playing scene changes.
 - Clips don't hold modulation; scenes and the project do.
+- **Parameter ranges count as modulation**: they're stored, saved and put back with it.
 
 ## Projects (menu: Project)
 

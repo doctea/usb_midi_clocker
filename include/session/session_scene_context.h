@@ -1,6 +1,7 @@
 #pragma once
 
 // Scenes' modulation: each scene (song section) can keep modulation that differs from the project's.
+// Modulation is each parameter's slots (what modulates it, and how much) and its range.
 //
 //   Shift + Scene Launch            store: the scene keeps how modulation differs from the project now
 //   hold Clip Stop + Scene Launch   clear: the scene forgets its modulation (the sound doesn't change)
@@ -8,7 +9,8 @@
 //                                   with Record lit, what's playing is kept and only the scene's applies
 //
 // The playing scene's button pulses while modulation differs from what's stored (the project's, with
-// the scene's on top). Saving the project makes tweaks that aren't stored in a scene the project's own.
+// the scene's on top). Saving the project makes tweaks that aren't stored in a scene the project's own,
+// but never what a scene put there, including earlier scenes' modulation kept by Record.
 // Files: project<N>/modulation/project.txt and scene<M>.txt. Memory comes from the clips' pool.
 //
 // All of it runs in the main loop: the controllers only ask (session_scene_request_*).

@@ -12,7 +12,7 @@ One step at a time: you try each one on the hardware before the next starts. Que
 Loading only changes what the project's files mention. Anything else stays as it was. There are two causes:
 
 1. **The file is missing a setting**, e.g. it was saved before that setting existed.
-2. **Some settings are never saved with a project at all**, only in the old snapshot slots, so they're also lost at power off. The CV outputs' settings were like this (fixed in step 2a). Parameter ranges still are.
+2. **Some settings are never saved with a project at all**, only in the old snapshot slots, so they're also lost at power off. The CV outputs' settings were like this (fixed in step 2a). Parameter ranges were too (fixed in step 2b).
 
 The fix is to reset everything before each load. But resetting would also wipe the second kind on every load, so those have to be saved first. That's why step 2 comes before step 3.
 
@@ -30,18 +30,18 @@ The fix is to reset everything before each load. But resetting would also wipe t
 
 ---
 
-## Step 1. Try restore, backup and clear (written, not built yet)
+## Step 1. Restore, backup and clear (restore and clear work, 2026-12-30)
 
 **Saving over a project now keeps the version it replaced**, in a `previous` folder inside the project. `restore project` swaps the two, so doing it twice undoes it. Only the last version is kept, so **two saves in a row lose the older one**.
 
 `backup project` copies the project's files, as last saved, to a new number named "… bak". `clear project` puts what's playing back to startup, without touching the SD card.
 
-- [ ] Use a project you don't mind losing. Save, change a few things and a clip, save again, then `restore project`. The first version is back, clips too.
+- [x] Use a project you don't mind losing. Save, change a few things and a clip, save again, then `restore project`. The first version is back, clips too.
 - [ ] `restore project` again: the second version is back.
 - [ ] Look at the time after "Previous version … kept" when saving: that's what this adds.
 - [ ] `backup project`. The copy is in the project list, and loads with its clips.
 - [ ] Load a project, change plenty of settings, then load another. Note something that leaks.
-- [ ] `clear project`, then `load proj N` for that second project. **The leak should be gone.**
+- [x] `clear project`, then `load proj N` for that second project. **The leak should be gone.**
 - [ ] Load the first project again: it's all still there.
 
 **Don't save straight after `clear project`**: that would replace the loaded project with an empty one.
@@ -50,23 +50,33 @@ Also new: `scene clear all` makes every scene forget its modulation.
 
 ## Step 2. Make saving follow the rule
 
-**2a. Written, not built yet:**
+**2a. Works (2026-12-30):**
 - **Lanes playing a clip** save the sound from before the clip launched (what Clip Stop goes back to). To make a clip's sound the project's instead, press Shift + Clip Stop (let go), then save.
 - **CV output settings** (Slew, Slew Rate, note limits, gate, which outputs Auto uses) are saved with the project. Save old projects once to add them.
 - **`diff project`** shows what your last save changed.
 
 To try:
-- [ ] Row 1 is usually filled in already. Tweak one lane so it sounds clearly different, and store it in its empty row 3 pad. Leave Record off.
+- [x] Row 1 is usually filled in already. Tweak one lane so it sounds clearly different, and store it in its empty row 3 pad. Leave Record off.
 - [x] Launch scene 1, wait for it to go green, save. Launch scene 3, wait for it to go green, save. `diff project`: no lane settings differed. Only the chord playing at the time did (`chord_degree`, `Global chord degree`, `Held chord degree`), and `project_id`, which loading ignores.
 - [ ] Optional, afterwards: repeat with that lane's row 1 pad deleted (hold Clip Stop + pad).
 - [ ] Load the project again, then press that lane's Clip Stop: at the bar it goes back to the project's own sound, not row 3's.
-- [ ] Set Slew to Leg, save, power cycle: it's still Leg.
+- [x] Set Slew to Leg, save, power cycle: it's still Leg.
 
-**2b. Not written yet:**
-- **Modulation:** save the project's own, never the playing scene's.
-- **The playing chord:** while the Arranger is running and the chord isn't locked, don't save whichever chord happens to be playing.
+**2b. Works (2026-12-31), except one check left below:**
+- **Parameter ranges go wherever modulation goes:** saved with the project, stored in a scene, put back when the scene ends, and they make the scene's button pulse. Save old projects once to add them.
+- **Record lit:** saving no longer puts an earlier scene's modulation into the project.
+- **The playing chord** isn't saved. It still is if you've locked the chord, turned the Arranger off, or the song has no chords in it.
+
+To try:
+- [x] Set a parameter's range, save, change it, load the project: the range you saved is back.
+- [ ] With Record off, launch scene 2 and change a range. The button pulses. Shift + Scene Launch 2, launch scene 1: the old range is back. Launch scene 2: the new one is back.
+- [x] Save in scene 1. Light Record, launch scene 2, then scene 1 again, and save. `diff project` shows no modulation or range from scene 2.
+- [x] Save twice while different chords play. `diff project` shows no chord lines. (The first save after this update shows them going, once.)
+- [x] **Scene change time:** 22-23 ms with 1092 settings, down from 60-66 ms. Not noticeable: notes and clock run from an interrupt, so they carry on meanwhile. Loading took 130 ms for modulation: to look at in step 3.
+
+**2c. Not written yet:**
 - **Unstored tweaks:** saving asks once: keep them in the playing clips and scene, keep them in the project, or drop them.
-- **Parameter ranges**, and any other settings still only in snapshots, are saved with the project. There are a lot, so I'll check how much bigger the files get first.
+- Any other settings still only in snapshots, except parameters' live values.
 
 ## Step 3. Reset before every load
 

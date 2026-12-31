@@ -123,6 +123,45 @@ class VirtualBehaviour_Progression : virtual public VirtualBehaviourBase {
     bool playing_second = false;
     bool second_chord_arriving = false;     // set around the second chord's change_chord()
 
+    // Does the song choose the chord? Not if the chord is held, the arranger is off, or no section has a
+    // chord in it: then it's the user's own choice.
+    bool song_sets_chord() {
+        if (
+            this->chord_lock != LaneLock::Unlocked
+            || !arranger->is_enabled()
+        )
+            return false;
+        for (uint8_t section = 0; section < NUM_SONG_SECTIONS; ++section) {
+            const song_section_t &song_section = arranger->song_sections[section];
+            for (uint8_t bar = 0; bar < song_section.length && bar < CHORDS_PER_SECTION; ++bar) {
+                if (
+                    song_section.grid[bar].degree > 0
+                    || song_section.grid_second[bar].degree > 0
+                )
+                    return true;
+            }
+        }
+        return false;
+    }
+
+    // Is this setting just the chord the song is playing now? Those are left out of a saved project, so
+    // it doesn't depend on when it's saved.
+    bool is_playing_chord(ISaveableSettingHost *owner, const char *label) {
+        const bool chord_setting = (
+                owner == static_cast<ISaveableSettingHost*>(conductor)
+                && (
+                    strncmp(label, "chord_", 6) == 0            // chord_degree, chord_type, chord_inversion
+                    || strncmp(label, "Global chord ", 13) == 0
+                )
+            )
+            || (
+                owner == static_cast<ISaveableSettingHost*>(this)
+                && strncmp(label, "Held chord ", 11) == 0
+            );
+        return chord_setting
+            && this->song_sets_chord();
+    }
+
     virtual bool supports_lane_lock() override { return true; }
     virtual bool supports_lane_lock_without_freeze() override { return true; }
     virtual LaneLock get_lane_lock() override { return this->chord_lock; }

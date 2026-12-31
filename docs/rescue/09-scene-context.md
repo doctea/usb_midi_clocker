@@ -65,6 +65,7 @@ A scene that stores a changed modulation slot overrides that parameter's modulat
 - **Pulse:** the playing scene's button pulses while modulation differs from what's stored.
 - **Saved** in `project<N>/modulation/`: the project's (`project.txt`) and each scene's (`scene<M>.txt`).
   - Modulation was never in `project.txt` before (it's scene-scope), so older projects start with "what's playing" as theirs.
+- **Parameter ranges** are part of modulation (2026-12-30, not tried yet).
 - **Console:** `scene info [N]`, `scene store N`, `scene clear N`.
 
 ## Open questions

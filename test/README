@@ -261,3 +261,13 @@ allowing the APC display to retain/coalesce pending LED state and retry.
 Hardware validation: test high-tempo playback, simultaneous CC/note bursts,
 APC display changes, and hub reconnects; compare usb_tx drop counters before
 and after. Host tests validate logic, not physical USB delivery latency.
+
+The project's modulation when saving, with the real saveloadlib:
+
+    L=../my_libraries/saveloadlib
+    g++ -std=gnu++17 -w -DENABLE_STORAGE -I include -I $L/test/native/stubs -I $L/include test/native/modulation_merge_test.cpp $L/test/native/saveload_test_stubs.cpp $L/src/saveloadlib.cpp $L/src/sl_file_io.cpp -o modulation_merge_test && ./modulation_merge_test
+
+Checks include/session/modulation_merge.h: settings a scene changed keep the
+project's value, the rest take what's playing, and the order stays the
+project's. Also saveloadlib's capture_changed(): it finds what differs from the
+project. It does not check which scenes count, Record, or the files.
