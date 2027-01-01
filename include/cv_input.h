@@ -2,16 +2,15 @@
 
 #include "Config.h"
 
+#include "Wire.h"
+
 #ifdef ENABLE_SCREEN
     #include "menu.h"
 #endif
+
 #include "parameters/Parameter.h"
 #include "parameters/FunctionParameter.h"
-#include <LinkedList.h>
-
 #include "parameters/MIDICCParameter.h"
-
-#include "Wire.h"
 
 #ifdef ENABLE_CV_INPUT
     #include "parameter_inputs/VoltageParameterInput.h"

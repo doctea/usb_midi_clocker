@@ -6,8 +6,6 @@
 #include <MIDI.h>
 #include <USBHost_t36.h>
 
-#include "LinkedList.h"
-
 #include "midi/midi_mapper_matrix_types.h"
 #include "midi/midi_note_diagnostics.h"
 

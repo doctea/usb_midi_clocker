@@ -10,9 +10,11 @@
 
 #include "usb/multi_usb_handlers.h"
 
-#include "mymenu.h"
+#include <GenericList.h>
 
-#include <LinkedList.h>
+#ifdef ENABLE_SCREEN
+    #include "mymenu.h"
+#endif
 
 #ifdef IRQ_PROTECT_USB_CHANGES
     #include <util/atomic.h>
@@ -25,14 +27,14 @@ class DeviceBehaviourManager : public SHDynamic<48, 0> {
         static DeviceBehaviourManager* getInstance();
 
         // all of the registered behaviours
-        LinkedList<DeviceBehaviourUltimateBase *> *behaviours = nullptr;
+        GenericList<DeviceBehaviourUltimateBase *> *behaviours = nullptr;
 
         // registered behaviours separated by type, so that we can treat them differently for connection and listing purposes
-        LinkedList<DeviceBehaviourUSBBase *> *behaviours_usb = nullptr;
-        LinkedList<DeviceBehaviourSerialBase *> *behaviours_serial = nullptr;
-        LinkedList<DeviceBehaviourUltimateBase *> *behaviours_virtual = nullptr;
+        GenericList<DeviceBehaviourUSBBase *> *behaviours_usb = nullptr;
+        GenericList<DeviceBehaviourSerialBase *> *behaviours_serial = nullptr;
+        GenericList<DeviceBehaviourUltimateBase *> *behaviours_virtual = nullptr;
         #ifdef ENABLE_USBSERIAL
-            LinkedList<DeviceBehaviourUSBSerialBase *> *behaviours_usbserial = nullptr;
+            GenericList<DeviceBehaviourUSBSerialBase *> *behaviours_usbserial = nullptr;
         #endif
 
         virtual void setup_saveable_settings() override {
@@ -44,7 +46,7 @@ class DeviceBehaviourManager : public SHDynamic<48, 0> {
 
         int start_sort_at = 0;
         template<typename T>
-        void registerSorted(T *behaviour, LinkedList<T*> *list, bool sort = true) {
+        void registerSorted(T *behaviour, GenericList<T*> *list, bool sort = true) {
             if (behaviour == nullptr) {
                 Debug_println(F("registerSorted passed a nullptr!")); Serial_flush();
                 return;
@@ -366,14 +368,14 @@ class DeviceBehaviourManager : public SHDynamic<48, 0> {
             set_path_segment("behaviours");
 
             #ifdef ENABLE_USB
-                this->behaviours_usb = new LinkedList<DeviceBehaviourUSBBase*>();
+                this->behaviours_usb = new GenericList<DeviceBehaviourUSBBase*>();
             #endif
-            this->behaviours_serial = new LinkedList<DeviceBehaviourSerialBase*>();
-            this->behaviours_virtual = new LinkedList<DeviceBehaviourUltimateBase*>();
+            this->behaviours_serial = new GenericList<DeviceBehaviourSerialBase*>();
+            this->behaviours_virtual = new GenericList<DeviceBehaviourUltimateBase*>();
             #ifdef ENABLE_USBSERIAL
-                this->behaviours_usbserial = new LinkedList<DeviceBehaviourUSBSerialBase*>();
+                this->behaviours_usbserial = new GenericList<DeviceBehaviourUSBSerialBase*>();
             #endif
-            this->behaviours = new LinkedList<DeviceBehaviourUltimateBase*>();
+            this->behaviours = new GenericList<DeviceBehaviourUltimateBase*>();
         }
         DeviceBehaviourManager(const DeviceBehaviourManager&);
         DeviceBehaviourManager& operator=(const DeviceBehaviourManager&);

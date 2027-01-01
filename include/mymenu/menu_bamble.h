@@ -14,13 +14,13 @@ class BambleTriggerOnSelectorControl : public ObjectSelectorControl<BambleTrigge
     public:
         int8_t envelope_number = -1;
         DeviceBehaviour_Bamble *behaviour = nullptr;
-        BambleTriggerOnSelectorControl(const char *label, DeviceBehaviour_Bamble *behaviour, int8_t envelope_number, LinkedList<option> *available_values = nullptr) 
+        BambleTriggerOnSelectorControl(const char *label, DeviceBehaviour_Bamble *behaviour, int8_t envelope_number, OptionList<option> *available_values = nullptr) 
             : ObjectSelectorControl(label, this, &BambleTriggerOnSelectorControl::setEnvelopeTriggerOn, &BambleTriggerOnSelectorControl::getEnvelopeTriggerOn, nullptr)
             , behaviour(behaviour), envelope_number(envelope_number) {
             this->flags.go_back_on_select = true;
         }
 
-        virtual LinkedList<option> *setup_available_values() override {
+        virtual OptionList<option> *setup_available_values() override {
             ObjectSelectorControl::setup_available_values();
 
             const int num_patterns = (int)(sizeof(behaviour->patterns) / sizeof(bamble_pattern));
@@ -44,7 +44,7 @@ class BambleTriggerOnSelectorControl : public ObjectSelectorControl<BambleTrigge
             if (this->available_values==nullptr) {
                 this->setup_available_values();
                 /*Serial.printf("add_available_values(%i, %s) instantiating list\n", value, label);
-                this->available_values = new LinkedList<option>();
+                this->available_values = new OptionList<option>();
                 Serial.printf("add_available_values(%i, %s) instantiated list!\n", value, label);*/
             }
             String *l = new String(label);
@@ -84,7 +84,7 @@ class BambleTriggerOnBar : public SubMenuItemBar {
             this->envelope_number = envelope_number;
             //this->debug = true;
 
-            this->pattern_selector = new BambleTriggerOnSelectorControl("Trigger on", behaviour, envelope_number); //, LinkedList<option> *available_values = nullptr));
+            this->pattern_selector = new BambleTriggerOnSelectorControl("Trigger on", behaviour, envelope_number); //, OptionList<option> *available_values = nullptr));
             //this->pattern_selector->debug = true;
             this->loop_toggler =     new LambdaToggleControl("Loop",    [=](bool v) -> void { this->setLoop(); },   [=]() -> bool { return this->getLoop(); });
             this->invert_toggler =   new LambdaToggleControl("Invert",  [=](bool v) -> void { this->setInvert(); }, [=]() -> bool { return this->getInvert(); });
@@ -114,11 +114,11 @@ class BambleTriggerOnBar : public SubMenuItemBar {
             return behaviour->is_envelope_trigger_invert(this->envelope_number);
         }
 
-        virtual LinkedList<BambleTriggerOnSelectorControl::option> *get_available_values() {
+        virtual OptionList<BambleTriggerOnSelectorControl::option> *get_available_values() {
             //Serial.printf("get_available_values() in %s", this->label);
             return this->pattern_selector->get_available_values();
         }
-        virtual void set_available_values(LinkedList<BambleTriggerOnSelectorControl::option> *available_values) {
+        virtual void set_available_values(OptionList<BambleTriggerOnSelectorControl::option> *available_values) {
             this->pattern_selector->set_available_values(available_values);
         }
 

@@ -462,22 +462,6 @@ class DeviceBehaviour_Bamble : virtual public DeviceBehaviourUSBBase, public Div
             }
         }
 
-        /*virtual void save_pattern_add_lines(LinkedList<String> *lines) override {
-            DeviceBehaviourUltimateBase::save_pattern_add_lines(lines);
-            //DividedClockedBehaviour::save_pattern_add_lines(lines);
-
-            // save out the 'saveable parameters'
-            //this->save_sequence_add_lines_saveable_parameters(lines);
-
-            const int size = NUM_EUCLIDIAN_PATTERNS;
-            for (int i = 0 ; i < size ; i++) {
-                lines->add(
-                    String(F("pattern_enable_")) + String(i) + String('=') + 
-                    String(this->patterns[i].current_state?F("enabled"):F("disabled"))
-                );
-            }
-        }*/
-
         /*virtual bool load_parse_key_value(String key, String value) override {
             if (key.startsWith(F("pattern_enable_"))) {
                 int number = key.replace(F("pattern_enable_"),"").toInt();

@@ -9,8 +9,6 @@
 
 #include <util/atomic.h>
 
-#include <LinkedList.h>
-
 // a hardware MIDI device over HardwareSerial uart (ie on DIN or stereo jack)
 class DeviceBehaviourSerialBase : virtual public DeviceBehaviourUltimateBase {
     public:

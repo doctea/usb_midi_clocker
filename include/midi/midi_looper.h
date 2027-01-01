@@ -4,7 +4,6 @@
 
 #include <util/atomic.h>
 
-#include <LinkedList.h>
 #include "Config.h"
 
 #ifdef ENABLE_LOOPER
@@ -58,7 +57,7 @@ struct tracked_note {
 
 
 class MIDITrack {
-    LinkedList<midi_message> *frames[MAX_LOOP_LENGTH_STEPS];
+    GenericList<midi_message> *frames[MAX_LOOP_LENGTH_STEPS];
 
     tracked_note recorded_hanging_notes[MIDI_NUM_NOTES];
     int loaded_recording_number = -1;
@@ -137,7 +136,7 @@ class MIDITrack {
         MIDITrack() {
             this->wipe_piano_roll_bitmap();
             for(int i = 0 ; i < MAX_LOOP_LENGTH_STEPS ; i++) {
-                this->frames[i] = new LinkedList<midi_message>();
+                this->frames[i] = new GenericList<midi_message>();
                 if (!this->frames[i]) {
                     Serial_printf(F("!!! MIDITrack constructor failed to allocate frames[%i]!\n"), i);
                 }
@@ -253,17 +252,17 @@ class MIDITrack {
             }
         }
 
-        // get the list of events for a specific loop point
-        LinkedList<midi_message> get_frames(unsigned long time) {
-            return *this->frames[ticks_to_sequence_step(time)]; //time%LOOP_LENGTH];
-        }
+        // // get the list of events for a specific loop point
+        // GenericList<midi_message> get_frames(unsigned long time) {
+        //     return *this->frames[ticks_to_sequence_step(time)]; //time%LOOP_LENGTH];
+        // }
 
         // actually play events for a specified loop point
         /*void play_events(unsigned long time) {
             //if (!specified_output)
             //    specified_output = output;
             int position = time%LOOP_LENGTH;
-            //LinkedList<midi_message> frame = get_frames(position);
+            //GenericList<midi_message> frame = get_frames(position);
             #ifdef DEBUG_LOOPER
                 Serial.printf("play_events with time %u becomes position %u\n", time, position); Serial_flush();
             #endif
@@ -608,7 +607,7 @@ class MIDITrack {
                 this->store_event(ticks, midi::NoteOff, pitch, 0);
         }*/
 
-        // convert bitmap to the linkedlist-of-messages save format
+        // convert bitmap to the GenericList-of-messages save format
         void convert_from_bitmap() {
             if (!this->bitmap_enabled) return;
 
@@ -671,7 +670,7 @@ class MIDITrack {
             this->quantization_value = previous_quant;  // restore original quantization setting
         }
 
-        /* save+load stuff to filesystem - linkedlist-of-message format */
+        /* save+load stuff to filesystem - GenericList-of-message format */
         bool save_loop(int project_number, int recording_number) {
             #ifdef ENABLE_SD
             ATOMIC_BLOCK(ATOMIC_RESTORESTATE) {

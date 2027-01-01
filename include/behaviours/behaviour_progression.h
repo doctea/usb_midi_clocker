@@ -925,53 +925,6 @@ class VirtualBehaviour_Progression : virtual public VirtualBehaviourBase {
         arranger->change_section(section_number);
     }
 
-    // virtual bool save_playlist(int project_number = -1) {
-    //     #ifdef ENABLE_SD
-    //     if (project_number<0) project_number = project->current_project_number;
-
-    //     LinkedList<String> section_lines = LinkedList<String>();
-    //     arranger->playlist.save_project_add_lines(&section_lines);
-
-    //     ATOMIC_BLOCK(ATOMIC_RESTORESTATE) {
-    //         File myFile;
-
-    //         make_project_folders(project_number);
-
-    //         char filename[MAX_FILEPATH] = "";
-    //         snprintf(filename, MAX_FILEPATH, FILEPATH_PLAYLIST_FORMAT, project_number);
-    //         if (debug) Serial_printf(F("save_playlist(%i) writing to %s\n"), project_number, filename);
-    //         if (SD.exists(filename)) {
-    //           //Serial.printf(F("%s exists, deleting first\n"), filename); Serial.flush();
-    //           SD.remove(filename);
-    //           //Serial.println("deleted"); Serial.flush();
-    //         }
-
-    //         myFile = SD.open(filename, FILE_WRITE_BEGIN | (uint8_t)O_TRUNC);
-    //         if (!myFile) {    
-    //           if (debug) Serial_printf(F("Error: couldn't open %s for writing\n"), filename);
-    //           //if (irqs_enabled) __enable_irq();
-    //           return false;
-    //         }
-    //         if (debug) { Serial_println("Starting data write.."); Serial_flush(); }
-
-    //         myFile.println(F("; begin playlist"));
-    //         for (uint_fast16_t i = 0 ; i < section_lines.size() ; i++) {
-    //             myFile.println(section_lines.get(i));
-    //         }
-    //         myFile.println(F("; end playlist"));
-    //         myFile.close();
-
-    //         messages_log_add(String("Saved to project : playlist ") + String(project_number));
-    //     }
-
-    //     mark_song_save_done();
-
-    //     return true;
-    //     #else
-    //     return false;
-    //     #endif
-    // }
-
     // virtual bool load_playlist(int project_number = -1) {
     //     #ifdef ENABLE_SD
     //     if (project_number<0) project_number = project->getProjectNumber();
@@ -1007,57 +960,6 @@ class VirtualBehaviour_Progression : virtual public VirtualBehaviourBase {
     //     return false;
     //     #endif
     // }
-
-    // virtual bool save_section(int section_number = -1, int project_number = -1) {
-    //     #ifdef ENABLE_SD
-    //     if (section_number<0) section_number = arranger->current_section;
-    //     if (project_number<0) project_number = project->getProjectNumber();
-
-    //     LinkedList<String> section_lines = LinkedList<String>();
-    //     section_lines.add(String("current_section=")+String(section_number));
-    //     if (section_number>=0 && section_number<NUM_SONG_SECTIONS) {
-    //         arranger->song_sections[section_number].add_section_add_lines(&section_lines);
-    //     }
-    //     ATOMIC_BLOCK(ATOMIC_RESTORESTATE) {
-    //         File myFile;
-
-    //         make_project_folders(project_number);
-
-    //         char filename[MAX_FILEPATH] = "";
-    //         snprintf(filename, MAX_FILEPATH, FILEPATH_SECTION_FORMAT, project_number, section_number);
-    //         if (debug) Serial_printf(F("save_scene(%i, %i) writing to %s\n"), project_number, section_number, filename);
-    //         if (SD.exists(filename)) {
-    //           //Serial.printf(F("%s exists, deleting first\n"), filename); Serial.flush();
-    //           SD.remove(filename);
-    //           //Serial.println("deleted"); Serial.flush();
-    //         }
-
-    //         myFile = SD.open(filename, FILE_WRITE_BEGIN | (uint8_t)O_TRUNC);
-    //         if (!myFile) {    
-    //           if (debug) Serial_printf(F("Error: couldn't open %s for writing\n"), filename);
-    //           //if (irqs_enabled) __enable_irq();
-    //           return false;
-    //         }
-    //         if (debug) { Serial_println("Starting data write.."); Serial_flush(); }
-
-    //         myFile.println(F("; begin section"));
-    //         for (uint_fast16_t i = 0 ; i < section_lines.size() ; i++) {
-    //             myFile.println(section_lines.get(i));
-    //         }
-    //         myFile.println(F("; end section"));
-    //         myFile.close();
-
-    //         messages_log_add(String("Saved to project : section ") + String(project_number) + " : " + String(section_number));
-    //     }
-
-    //     mark_song_save_done();
-
-    //     return true;
-    //     #else
-    //     return false;
-    //     #endif
-    // }
-
 
     // virtual bool load_section(int section_number = -1, int project_number = -1) {
     //     #ifdef ENABLE_SD

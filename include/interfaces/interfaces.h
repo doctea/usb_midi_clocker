@@ -5,8 +5,6 @@
 
 #include <Arduino.h>
 
-#include <LinkedList.h>
-
 #include "debug.h"
 
 #include "midi_helpers.h"

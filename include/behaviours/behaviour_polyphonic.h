@@ -124,8 +124,6 @@ class PolyphonicBehaviour : virtual public DeviceBehaviourUltimateBase {
 
     #ifdef ENABLE_SCREEN
         FLASHMEM
-        //virtual LinkedList<MenuItem *> *make_menu_items() override;
-
         virtual MenuItemList *make_menu_items() override {
             MenuItemList *menuitems = DeviceBehaviourUltimateBase::make_menu_items();
 

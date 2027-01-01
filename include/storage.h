@@ -125,7 +125,7 @@ namespace storage {
   // File format produced: "scene~key=value" lines (new format).
   // Old flat "key=value" lines are still accepted on load for backward compatibility.
   //
-  // Quick scene switching (future): pre-load scenes as in-RAM LinkedList<String>
+  // Quick scene switching (future): pre-load scenes as in-RAM GenericList<String>
   // or shadow savestate instances at project-open time; apply_scene() then replays
   // them through load_line() with no SD I/O required.
   //

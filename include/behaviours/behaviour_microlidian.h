@@ -91,53 +91,6 @@ class DeviceBehaviour_Microlidian : virtual public DeviceBehaviourUSBBase, virtu
         virtual void note_off(uint8_t inChannel, uint8_t inNumber, uint8_t inVelocity) { Serial.println("CraftSynth#note_off"); };
         virtual void receive_control_change (uint8_t inChannel, uint8_t inNumber, uint8_t inValue) { Serial.println("CraftSynth#receive_control_change");};*/
 
-        /*
-        virtual void sendControlChange(byte cc_number, byte value, byte channel = 0) override {
-            //if (this->debug) Serial.printf(F("%s#sendControlChange(cc=%i, value=%i, channel=%i)\n"), this->get_label(), cc_number, value, channel);
-            // if we receive a value from another device, then update the proxy parameter, which will handle the actual sending
-            // if modwheel should handle this event, handle it and return early
-            if (ModwheelReceiver::process(cc_number, value, channel)) 
-                return;
-
-            DeviceBehaviourUltimateBase::sendControlChange(cc_number, value, channel);
-        }
-
-        FLASHMEM virtual LinkedList<FloatParameter*> *initialise_parameters() override {
-            //Serial.printf(F("DeviceBehaviour_CraftSynth#initialise_parameters()..."));
-            static bool already_initialised = false;
-            if (already_initialised)
-                return this->parameters;
-
-            //Serial.println(F("\tcalling DeviceBehaviourUSBBase::initialise_parameters()")); 
-            DeviceBehaviourUSBBase::initialise_parameters();
-            //Serial.println(F("\tcalling ClockedBehaviour::initialise_parameters()"));
-            ClockedBehaviour::initialise_parameters();
-
-            ModwheelReceiver::initialise_parameters();
-
-            //Serial.println(F("\tAdding parameters..."));
-            //parameters->clear();
-            // todo: read these from a file
-            //this->add_parameters();
-            parameters->add(new MIDICCParameter<>("Glide",         this,   (byte)5,    (byte)1));
-            parameters->add(new MIDICCParameter<>("Distortion",    this,   (byte)12,   (byte)1));
-            parameters->add(new MIDICCParameter<>("Delay Dry/Wet", this,   (byte)13,   (byte)1));
-            parameters->add(new MIDICCParameter<>("Delay Time",    this,   (byte)14,   (byte)1));
-            parameters->add(new MIDICCParameter<>("Delay Feedback",this,   (byte)15,   (byte)1));
-            parameters->add(new MIDICCParameter<>("Osc 1 Wave",    this,   (byte)16,   (byte)1));
-            parameters->add(new MIDICCParameter<>("Osc 2 Wave",    this,   (byte)17,   (byte)1));
-            parameters->add(new MIDICCParameter<>("Osc Mix",       this,   (byte)18,   (byte)1));
-            //parameters->add(new MIDICCParameter((char*)"Spread",        this,   (byte)20,   (byte)1));
-            parameters->add(new CraftSynthSpreadParameter("Spread", this));
-            parameters->add(new MIDICCParameter<>("Filter Morph",  this,   (byte)33,   (byte)1));
-            parameters->add(new MIDICCParameter<>("Filter Cutoff", this,   (byte)34,   (byte)1));
-            parameters->add(new MIDICCParameter<>("Filter Reso",   this,   (byte)35,   (byte)1));
-
-            //Serial.printf(F("Finished initialise_parameters() in %s\n"), this->get_label());
-
-            return parameters;
-        }*/
-
 };
 
 //void craftsynth_setOutputWrapper(MIDIOutputWrapper *);
