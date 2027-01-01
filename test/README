@@ -31,6 +31,13 @@ Checks include/midi/midi_connection_store.h: the 128-route limit, slot reuse
 and order, disallowed routes, and saving/loading a connection's settings
 (pause, channel, quantise, follow solo), including bad input.
 
+Notes held on the Harmony target (g++ and midihelpers):
+
+    g++ -std=c++17 -I include -I ../my_libraries/midihelpers/include -I ../my_libraries/midihelpers/test/native/stubs test/native/midi_held_harmony_test.cpp ../my_libraries/midihelpers/src/harmony.cpp ../my_libraries/midihelpers/src/scales.cpp -o midi_held_harmony_test && ./midi_held_harmony_test
+
+Checks include/midi/midi_held_harmony.h: snapping to the held notes, and when a
+change counts as settled.
+
 test/native/midi_connection_store_test.cpp holds the matrix-level tests (pause
 and note cleanup, save/load, routing model and lists, note diagnostics). They
 need the whole matrix manager, which only the removed JS harness could build

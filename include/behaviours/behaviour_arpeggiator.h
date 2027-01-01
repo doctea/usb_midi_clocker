@@ -78,7 +78,7 @@ class VirtualBehaviour_Arpeggiator : virtual public VirtualBehaviourBase {
 
     virtual void killCurrentNote() override {
         this->chord_note_tracker.foreach_note([=](int8_t note, int8_t transposed_note) {
-            this->chord_note_tracker.held_note_off(note);
+            this->chord_note_tracker.release(note);
         });
         this->trigger_note_off();
         VirtualBehaviourBase::killCurrentNote();
@@ -103,7 +103,7 @@ class VirtualBehaviour_Arpeggiator : virtual public VirtualBehaviourBase {
 
         if (channel==MIDI_CHANNEL_CHORDS) {
             if (debug) Serial_printf("Arpeggiator#sendNoteOn: channel 1: holding chord note\n");
-            chord_note_tracker.held_note_on(note, note);
+            chord_note_tracker.press(note, note);
         } else if (channel==MIDI_CHANNEL_TRIGGER) {
             if (debug) Serial_printf("Arpeggiator#sendNoteOn: channel 2, so triggering next note\n");
             this->trigger_next_note_on();
@@ -116,7 +116,7 @@ class VirtualBehaviour_Arpeggiator : virtual public VirtualBehaviourBase {
 
         if (channel==MIDI_CHANNEL_CHORDS) {
             if (debug) Serial_printf("Arpeggiator#sendNoteOff: channel 1, so releasing chord note\n");
-            chord_note_tracker.held_note_off(note);
+            chord_note_tracker.release(note);
         } else if (channel==MIDI_CHANNEL_TRIGGER) {
             if (debug) Serial_printf("Arpeggiator#sendNoteOff: channel 2, so stopping note\n");
             this->trigger_note_off();

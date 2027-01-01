@@ -351,7 +351,11 @@ class VirtualBehaviour_Progression : virtual public VirtualBehaviourBase {
                 "Held chord degree",
                 "Session lane lock",
                 nullptr,
-                [this](int degree) { this->held_chord.degree = static_cast<int8_t>(degree); },
+                [this](int degree) {
+                    this->held_chord.degree = static_cast<int8_t>(degree);
+                    // files from before borrowed chords don't say, so start from not borrowed
+                    this->held_chord.borrowed_scale = SCALE_GLOBAL;
+                },
                 [this]() -> int { return this->held_chord.degree; }
             ),
             SL_SCOPE_PROJECT
@@ -380,6 +384,16 @@ class VirtualBehaviour_Progression : virtual public VirtualBehaviourBase {
                 nullptr,
                 [this](int inversion) { this->held_chord.inversion = static_cast<int8_t>(inversion); },
                 [this]() -> int { return this->held_chord.inversion; }
+            ),
+            SL_SCOPE_PROJECT
+        );
+        register_setting(       // after the degree, which resets it
+            new LSaveableSetting<int>(
+                "Held chord borrowed from",
+                "Session lane lock",
+                nullptr,
+                [this](int scale) { this->held_chord.borrowed_scale = static_cast<scale_index_t>(scale); },
+                [this]() -> int { return this->held_chord.borrowed_scale; }
             ),
             SL_SCOPE_PROJECT
         );
@@ -1299,6 +1313,10 @@ class VirtualBehaviour_Progression : virtual public VirtualBehaviourBase {
                 [=](int8_t inversion) -> void { conductor->set_chord_inversion(inversion); },
                 [=]() -> int8_t { return conductor->get_chord_inversion(); },
                 false, true, true
+            );
+            global_chord_bar->add_borrowed_control(
+                [=](scale_index_t scale) -> void { conductor->set_chord_borrowed_scale(scale); },
+                [=]() -> scale_index_t { return conductor->get_chord_borrowed_scale(); }
             );
             // global_chord_bar->add(new LambdaToggleControl("Quantise",
             //     [=](bool v) -> void { conductor->set_global_quantise_chord_on(v); },

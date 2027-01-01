@@ -282,13 +282,13 @@ class DeviceBehaviourUltimateBase :
         if (tracker == nullptr) tracker = &note_tracker;
         return tracker->is_note_held(note);
     }
-    virtual bool note_tracker_held_note_on(int8_t note, int8_t transposed_note, int8_t channel, NoteTracker *tracker = nullptr) {
+    virtual void note_tracker_held_note_on(int8_t note, int8_t transposed_note, int8_t channel, NoteTracker *tracker = nullptr) {
         if (tracker == nullptr) tracker = &note_tracker;
-        return tracker->held_note_on(note, transposed_note);
+        tracker->press(note, transposed_note);
     }
-    virtual bool note_tracker_held_note_off(int8_t note, int8_t channel, NoteTracker *tracker = nullptr) {
+    virtual void note_tracker_held_note_off(int8_t note, int8_t channel, NoteTracker *tracker = nullptr) {
         if (tracker == nullptr) tracker = &note_tracker;
-        return tracker->held_note_off(note);
+        tracker->release(note);
     }
     virtual int8_t note_tracker_count_held(NoteTracker *tracker = nullptr) {
         if (tracker == nullptr) tracker = &note_tracker;
@@ -310,7 +310,7 @@ class DeviceBehaviourUltimateBase :
             //this->actualSendNoteOff(note, MIDI_MIN_VELOCITY, this->current_channel);
             if (debug) Serial_printf("%20s: killCurrentNote() killing TRACKED note %i (%s) on channel %i\n", this->get_label(), note, get_note_name_c(note), this->current_channel);
             this->sendNoteOff(note, MIDI_MIN_VELOCITY, this->current_channel);
-            //note_tracker.held_note_off(note);
+            //note_tracker.release(note);
         });
         if (current_transposed_note!=NOTE_OFF) {
             if (debug) Serial_printf("%20s: killCurrentNote() still have current_transposed_note=%i (%s) on channel %i\n", this->get_label(), current_transposed_note, get_note_name_c(current_transposed_note), this->current_channel);

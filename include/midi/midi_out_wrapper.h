@@ -12,6 +12,7 @@
 
 #include "midi/midi_mapper_matrix_types.h"
 #include "midi/midi_note_diagnostics.h"
+#include "midi/midi_held_harmony.h"
 
 #define MAX_LENGTH_OUTPUT_WRAPPER_LABEL 40
 
@@ -373,6 +374,27 @@ class MIDIOutputWrapper_LoopTrack : public MIDIOutputWrapper {
         }*/
 };
 #endif
+
+// Delivers to the matrix's Harmony target (midi/midi_held_harmony.h)
+class MIDIOutputWrapper_HeldHarmony : public MIDIOutputWrapper {
+    public:
+        MIDIHeldHarmony *output = nullptr;
+
+        MIDIOutputWrapper_HeldHarmony(const char *label, MIDIHeldHarmony *output) : MIDIOutputWrapper(label, 1) {
+            this->output = output;
+        }
+
+        virtual void actual_sendNoteOn(int8_t pitch, int8_t velocity, int8_t channel) override {
+            output->note_on(pitch, millis());
+        }
+        virtual void actual_sendNoteOff(int8_t pitch, int8_t velocity, int8_t channel) override {
+            output->note_off(pitch, millis());
+        }
+        virtual void actual_sendControlChange(int8_t cc_number, int8_t value, int8_t channel) override {
+            if (cc_number == midi::AllNotesOff)
+                output->clear(millis());
+        }
+};
 
 #include "behaviours/behaviour_base.h"
 

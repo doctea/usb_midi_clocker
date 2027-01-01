@@ -105,12 +105,16 @@ struct DeviceBehaviourUltimateBase {
     void end_note_limit_change() {}
     void register_setting(LSaveableBool *setting, int) { settings[setting->key] = setting; }
 };
+struct Quantiser {
+    int8_t apply(int8_t note, int) { return note + 1; }
+};
 struct Conductor {
     int get_global_quantise_mode() { return 1; }
-    int8_t quantise_to_scale(int8_t note) { return note + 1; }
-    int8_t quantise_to_chord(int8_t note, int) { return note + 2; }
+    Quantiser get_quantiser() { return Quantiser(); }
+    int get_harmony() { return 0; }
 } harmony;
 Conductor *conductor = &harmony;
+bool midi_matrix_has_held_harmony() { return false; }
 struct Output {
     bool midi_notes_enabled = true, park = true, active = false, locked = false;
     int8_t current_pitch_note = NOTE_OFF;

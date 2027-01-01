@@ -34,6 +34,15 @@ inline void midi_note_debug_status(MIDIMatrixManager &matrix) {
         matrix.note_trace ? matrix.note_trace->target_filter : -1,
         (unsigned int)(matrix.note_trace ? sizeof(MIDINoteTrace) : 0),
         (unsigned int)sizeof(MIDINoteTraceEvent), (unsigned int)sizeof(MIDIConnectionNoteState));
+    const pitch_set_t harmony = matrix.held_harmony.get_tones();
+    Serial_print(F("Harmony target:"));
+    if (harmony.empty())
+        Serial_print(F(" nothing held"));
+    for (int pitch = 0; pitch < 12; ++pitch) {
+        if (harmony.contains(pitch))
+            Serial_printf(" %s", note_names[pitch]);
+    }
+    Serial_println();
 }
 
 inline bool midi_note_debug_matches(MIDIMatrixManager &matrix, int source, int target,
