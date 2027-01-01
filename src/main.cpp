@@ -871,12 +871,9 @@ void loop() {
     }
   }
 
-  ATOMIC_BLOCK(ATOMIC_RESTORESTATE)
-  {
-    // sounding notes follow the notes held on the matrix's Harmony target
-    if (midi_matrix_manager != nullptr)
-      midi_matrix_manager->update_held_harmony();
-  }
+  // sounding notes follow the notes held on the matrix's Harmony target
+  if (midi_matrix_manager != nullptr)
+    midi_matrix_manager->update_held_harmony();
 
   ATOMIC_BLOCK(ATOMIC_RESTORESTATE) 
   {
