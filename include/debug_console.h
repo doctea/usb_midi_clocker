@@ -768,12 +768,13 @@ bool execute_command(const char *command_line) {
             for (int j = 0; j < CHORDS_PER_SECTION ; j++) {
                 chord_identity_t &c = s.grid[j];
                 Serial_printf(
-                    "\tChord %i: Degree %i, Type %i %s, Inversion %i\n", 
+                    "\tChord %i: Degree %i, Type %i %s, Inversion %i, Borrowed from %s\n", 
                     j, 
                     c.degree, 
                     c.type, 
                     chords[c.type].label, 
-                    c.inversion
+                    c.inversion,
+                    c.is_borrowed() ? scales[c.borrowed_scale]->label : "-"
                 );
             }
             Serial_println("--");

@@ -599,9 +599,9 @@ public:
 		for (int pitch = 0; pitch < MIDI_NUM_NOTES; ++pitch) {
 			const bool was_held = connection_notes.is_note_held(pitch);
 			if (was_held && !held_pitches[pitch]) {
-				connection_notes.held_note_off(pitch);
+				connection_notes.release(pitch);
 			} else if (!was_held && held_pitches[pitch]) {
-				connection_notes.held_note_on(pitch, pitch);
+				connection_notes.press(pitch, pitch);
 			}
 		}
 
