@@ -11,9 +11,9 @@
 inline void print_project_console_help() {
 	Serial_println("    projects - Rescan the SD card and list saved projects with their names and last-saved dates");
 	Serial_println("    name [text] - Show the loaded project's name, or change it (up to 23 characters)");
-	Serial_println("    save all [store|anyway] - Save the loaded project (with its clips) and the system settings");
-	Serial_println("    save new [store|anyway] - Save everything as a new song, to the lowest unused number, and switch to it");
-	Serial_println("      (if lanes have tweaks not stored in their pads: store = store them first, anyway = save without)");
+	Serial_println("    save all [store|project|without] - Save the loaded project (with its clips) and the system settings");
+	Serial_println("    save new [store|project|without] - Save everything as a new song, to the lowest unused number, and switch to it");
+	Serial_println("      (tweaks not stored anywhere: store = in the playing clips and scene, project = in the project, without = not saved)");
 	Serial_println("    newsong [random] - Start a new empty song: lowest unused number, startup settings, no clips, saved with a new name. random: with a random chord progression");
 	Serial_println("      (the loaded project isn't saved first)");
 	Serial_println("    diff project [number] - What changed in the last save: its settings and modulation against the previous version's");
@@ -79,37 +79,72 @@ inline void execute_import_console_command(const char *what, const char *rest) {
 
 // Whether to go ahead with a save, given the option typed after it. With unstored tweaks
 // and no option, says what to type and doesn't save.
-inline bool project_console_save_choice(const char *command, const char *option, bool &store_tweaks) {
-	store_tweaks = strcmp(option, "store") == 0;
-	if (store_tweaks || strcmp(option, "anyway") == 0) return true;
+inline bool project_console_save_choice(const char *command, const char *option, SaveTweaks &tweaks) {
+	tweaks = SaveTweaks::TO_PROJECT;
+	if (strcmp(option, "store") == 0) {
+		tweaks = SaveTweaks::STORE;
+		return true;
+	}
+	if (strcmp(option, "project") == 0) return true;
+	if (strcmp(option, "without") == 0) {
+		tweaks = SaveTweaks::LEAVE_OUT;
+		return true;
+	}
+	if (option[0] != '\0') {
+		Serial_printf("Not saved: '%s' isn't store, project or without\n", option);
+		return false;
+	}
 
-	const uint8_t unstored = project->unstored_tweak_lanes();
-	if (unstored == 0) return true;
+	const unsigned lanes = project->unstored_tweak_lanes();
+	const unsigned modulation = project->unstored_tweak_modulation();
+	if (lanes == 0 && modulation == 0) return true;
 
-	Serial_printf(
-		"%u lanes have tweaks not stored in their pads, which a reload would lose.\n"
-		"Type `%s store` to store them first, or `%s anyway` to save without them.\n",
-		(unsigned)unstored,
-		command,
-		command
-	);
+	Serial_printf("Not saved yet: tweaks on %u lanes and to %u modulation settings aren't stored anywhere.\n", lanes, modulation);
+	Serial_printf("  %s store   - keep them in the playing clips and scene\n", command);
+	Serial_printf("  %s project - keep them in the project, underneath the clips and scenes\n", command);
+	Serial_printf("  %s without - don't save them\n", command);
 	return false;
 }
 
-// save all [store|anyway]
-inline void execute_save_all_console_command(const char *option) {
-	bool store_tweaks = false;
-	if (!project_console_save_choice("save all", option, store_tweaks)) return;
+// save proj <number> [store|project|without]: without the system settings
+inline void execute_save_project_console_command(const char *arguments) {
+	const int number = atoi(arguments);
+	if (
+		number < 0
+		|| !isdigit((unsigned char)arguments[0])
+	) {
+		Serial_printf("Invalid project number: %s\n", arguments);
+		return;
+	}
+	const char *option = strchr(arguments, ' ');
+	if (option == nullptr)
+		option = "";
+	while (*option == ' ')
+		++option;
 
-	project->save_everything(store_tweaks);
+	char command[24];
+	snprintf(command, sizeof(command), "save proj %i", number);
+	SaveTweaks tweaks;
+	if (!project_console_save_choice(command, option, tweaks)) return;
+
+	Serial_printf("Saving project settings to slot %i...\n", number);
+	project->save_project_settings(number, true, tweaks);
 }
 
-// save new [store|anyway]: as "save all", but to the lowest unused number, with a new name
-inline void execute_save_new_console_command(const char *option) {
-	bool store_tweaks = false;
-	if (!project_console_save_choice("save new", option, store_tweaks)) return;
+// save all [store|project|without]
+inline void execute_save_all_console_command(const char *option) {
+	SaveTweaks tweaks;
+	if (!project_console_save_choice("save all", option, tweaks)) return;
 
-	const int saved_to = project->save_everything_to_new(store_tweaks);
+	project->save_everything(tweaks);
+}
+
+// save new [store|project|without]: as "save all", but to the lowest unused number, with a new name
+inline void execute_save_new_console_command(const char *option) {
+	SaveTweaks tweaks;
+	if (!project_console_save_choice("save new", option, tweaks)) return;
+
+	const int saved_to = project->save_everything_to_new(tweaks);
 	if (saved_to < 0) {
 		Serial_println("Save everything to new project FAILED");
 		return;

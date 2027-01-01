@@ -565,7 +565,7 @@ void SessionClips::check_changed() {
 	lane_changed[lane] = !clips[lane][row]->matches_live(SL_SCOPE_SCENE);
 }
 
-// As check_changed(), for one lane, now.
+// Does the lane have tweaks that are in neither its playing clip nor the project (home)?
 bool SessionClips::unstored(uint8_t lane) const {
 	const int8_t row = lanes[lane].launched_row();
 	if (
@@ -573,7 +573,10 @@ bool SessionClips::unstored(uint8_t lane) const {
 		|| clips[lane][row] == nullptr
 	)
 		return false;
-	return !clips[lane][row]->matches_live(SL_SCOPE_SCENE);
+	if (clips[lane][row]->matches_live(SL_SCOPE_SCENE))
+		return false;
+	return homes[lane] == nullptr
+		|| !homes[lane]->matches_live(SL_SCOPE_SCENE);
 }
 
 uint8_t SessionClips::unstored_lane_count() const {
@@ -594,6 +597,17 @@ uint8_t SessionClips::store_unstored() {
 		++stored;
 	}
 	return stored;
+}
+
+uint8_t SessionClips::unstored_to_project() {
+	uint8_t kept = 0;
+	for (uint8_t lane = 0; lane < lane_count; ++lane) {
+		if (!unstored(lane))
+			continue;
+		if (keep_home(lane))
+			++kept;
+	}
+	return kept;
 }
 
 // Scene Launch's clips launch on the bar the arranger starts the section. If the main loop missed the
@@ -1242,6 +1256,10 @@ uint8_t session_clips_unstored_lane_count() {
 
 uint8_t session_clips_store_unstored() {
 	return session_clips.store_unstored();
+}
+
+uint8_t session_clips_unstored_to_project() {
+	return session_clips.unstored_to_project();
 }
 
 #endif

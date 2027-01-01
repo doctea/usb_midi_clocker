@@ -196,7 +196,7 @@ namespace session_clips_console {
 			return true;
 		}
 		if (strcmp(subcommand, "unstored") == 0) {
-			Serial_printf("%u lanes have tweaks not stored in their playing pad\n", static_cast<unsigned>(session_clips.unstored_lane_count()));
+			Serial_printf("%u lanes have tweaks not stored in their playing pad or the project\n", static_cast<unsigned>(session_clips.unstored_lane_count()));
 			print_grid();
 			return true;
 		}

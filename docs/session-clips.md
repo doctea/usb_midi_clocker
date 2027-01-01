@@ -85,8 +85,8 @@ because each step brings back what's already playing.
   the project loads. **Loading launches row 1**: lanes with a clip there take
   it (bright), the others keep the project's settings. Each clip only loads
   onto the behaviour it was stored from.
-- **Saving asks about unstored tweaks** (pulsing pads): store them into their
-  pads, save without them, or cancel. Unstored tweaks are lost on reload,
+- **Saving asks about unstored tweaks**: keep them in the playing pads (and
+  scene), keep them in the project, save without them, or cancel. Unstored tweaks are lost on reload,
   because row 1 launches again.
 - **A project with no clips gets row 1 filled in when it loads**: every
   lane's state as the project started. Row 1 shows as playing (bright), so

@@ -95,6 +95,8 @@ struct ProjectLoadTimes {
     uint8_t session_clips_unstored_lane_count();
     // Stores those tweaks into their playing pads; returns how many lanes. Call before session_clips_save().
     uint8_t session_clips_store_unstored();
+    // Or makes those lanes' sound the project's; the clips stay as they are. Returns how many lanes.
+    uint8_t session_clips_unstored_to_project();
 
     // Preparing a project's clips while the current ones play, then switching them in (for loading at
     // the next phrase). Preparing touches nothing live. Call commit in the same main-loop pass as
@@ -106,6 +108,14 @@ struct ProjectLoadTimes {
     void session_clips_stage_cancel();                      // drops what was prepared
     bool session_clips_staging();
 #endif
+
+// When saving, what to do with tweaks that aren't stored anywhere: to lanes playing a clip, and to
+// modulation. None of them changes what you hear.
+enum class SaveTweaks : uint8_t {
+    STORE,          // into the playing clips and scene
+    TO_PROJECT,     // into the project, underneath the clips and scenes
+    LEAVE_OUT,      // not saved, so loading the project loses them
+};
 
 class Project : public SHDynamic<0, 8> {
     bool scene_slot_has_file[NUM_SCENE_SLOTS_PER_PROJECT];
@@ -570,8 +580,13 @@ class Project : public SHDynamic<0, 8> {
         bool save_project_settings() {
             return this->save_project_settings(this->current_project_number);
         }
-        bool save_project_settings(int save_to_project_number, bool switch_to = true) {
+        bool save_project_settings(
+            int save_to_project_number,
+            bool switch_to = true,
+            SaveTweaks tweaks = SaveTweaks::TO_PROJECT
+        ) {
             #ifdef ENABLE_SD
+                tweaks = this->store_tweaks_before_saving(tweaks);
                 make_project_folders(save_to_project_number);
 
                 char filename[MAX_FILEPATH] = "";
@@ -617,7 +632,7 @@ class Project : public SHDynamic<0, 8> {
                     session_clips_save(save_to_project_number);
                 #endif
                 #ifdef SESSION_SCENE_CONTEXTS
-                    session_scenes_save(save_to_project_number);
+                    session_scenes_save(save_to_project_number, tweaks == SaveTweaks::TO_PROJECT);
                 #endif
 
                 if (
@@ -642,12 +657,22 @@ class Project : public SHDynamic<0, 8> {
         // Everything that isn't kept in a slot: the project as loaded (its settings, lanes, routing,
         // song and clips) to its own number, and the system settings. Snapshots and loops are kept
         // in slots, and saved to those by hand.
-        bool save_everything(bool store_tweaks = false) {
-            return this->save_everything_to(this->current_project_number, store_tweaks);
+        bool save_everything(SaveTweaks tweaks = SaveTweaks::TO_PROJECT) {
+            return this->save_everything_to(this->current_project_number, tweaks);
         }
 
-        // How many lanes have tweaks since their clip launched that aren't stored in its pad.
-        // A reload launches row 1, so they'd be lost unless stored first. Main loop only.
+        // How many modulation settings (slots and ranges) have tweaks that are in neither the
+        // project nor a playing scene. Main loop only.
+        uint16_t unstored_tweak_modulation() {
+            #ifdef SESSION_SCENE_CONTEXTS
+                return session_scene_tweak_count();
+            #else
+                return 0;
+            #endif
+        }
+
+        // How many lanes have tweaks that are in neither their playing clip nor the project.
+        // Main loop only.
         uint8_t unstored_tweak_lanes() {
             #ifdef ENABLE_SESSION
                 return session_clips_unstored_lane_count();
@@ -657,15 +682,8 @@ class Project : public SHDynamic<0, 8> {
         }
 
         // As save_everything(), but to another number, which then becomes the loaded project.
-        // store_tweaks: first store unstored tweaks into their playing pads, so the clips hold them.
-        bool save_everything_to(int project_number, bool store_tweaks = false) {
-            #ifdef ENABLE_SESSION
-                if (store_tweaks) {
-                    const uint8_t stored = session_clips_store_unstored();
-                    Serial_printf(F("Stored the tweaks on %u lanes into their playing pads\n"), stored);
-                }
-            #endif
-            bool ok = this->save_project_settings(project_number, true);
+        bool save_everything_to(int project_number, SaveTweaks tweaks = SaveTweaks::TO_PROJECT) {
+            bool ok = this->save_project_settings(project_number, true, tweaks);
             #ifdef ENABLE_SD
                 if (!storage::save_system_settings())
                     ok = false;
@@ -676,7 +694,7 @@ class Project : public SHDynamic<0, 8> {
 
         // As save_everything(), but to the lowest unused project number, as a new song with a
         // new name; and switch to it. Returns the number saved to, or -1 on failure.
-        int save_everything_to_new(bool store_tweaks = false) {
+        int save_everything_to_new(SaveTweaks tweaks = SaveTweaks::TO_PROJECT) {
             const int project_number = project_index.lowest_free();
             #ifdef ENABLE_SD
                 // the index could be stale or cut short: never overwrite a saved project
@@ -687,7 +705,7 @@ class Project : public SHDynamic<0, 8> {
                     return -1;
                 }
             #endif
-            if (!this->save_everything_to(project_number, store_tweaks)) return -1;
+            if (!this->save_everything_to(project_number, tweaks)) return -1;
 
             project_index.save_generated_name(project_number);      // not the name it was saved from
 
@@ -745,7 +763,7 @@ class Project : public SHDynamic<0, 8> {
                 this->initialise_scene_slots();
                 this->notify_behaviours_for_project_change(number);
 
-                const bool saved = this->save_everything_to(number, false);
+                const bool saved = this->save_everything_to(number);
                 project_index.save_generated_name(number);
                 update_project_filename(filename);
                 Serial_printf(
@@ -961,6 +979,33 @@ class Project : public SHDynamic<0, 8> {
         }
 
     private:
+        // Puts tweaks where they were asked to go, before the files are written. Returns what's left
+        // to do for modulation: TO_PROJECT if the project still has to take the tweaks.
+        SaveTweaks store_tweaks_before_saving(SaveTweaks tweaks) {
+            if (tweaks == SaveTweaks::LEAVE_OUT)
+                return tweaks;
+            #ifdef ENABLE_SESSION
+                uint8_t lanes = 0;
+                if (tweaks == SaveTweaks::STORE)
+                    lanes = session_clips_store_unstored();
+                else
+                    lanes = session_clips_unstored_to_project();
+                if (lanes > 0)
+                    Serial_printf(F("Kept the tweaks on %u lanes\n"), (unsigned)lanes);
+            #endif
+            #ifdef SESSION_SCENE_CONTEXTS
+                if (
+                    tweaks == SaveTweaks::STORE
+                    && this->unstored_tweak_modulation() > 0
+                    && !session_scene_store(session_scene_applied())
+                ) {
+                    Serial_println(F("Couldn't store the modulation tweaks in the scene, so the project keeps them"));
+                    return SaveTweaks::TO_PROJECT;
+                }
+            #endif
+            return tweaks;
+        }
+
         #ifdef ENABLE_SD
             static constexpr int no_project_files = -1;     // a project number that never has files
 

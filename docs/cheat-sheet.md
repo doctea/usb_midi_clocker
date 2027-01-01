@@ -94,28 +94,30 @@ Pad lights, in the lane's colour:
 - **Record** only matters when a new scene starts. It doesn't record notes or change clips. Off = modulation resets; lit = your modulation tweaks are kept.
 - **The playing scene's button pulses** when modulation differs from what's stored. Shift + Scene Launch keeps it.
 - **Unstored modulation is lost when the next scene starts**, unless Record is lit.
-- **Saving makes unstored tweaks part of the project**, except settings the playing scene changes.
+- **Relaunching the playing scene undoes modulation tweaks**, as relaunching a clip does. With Record lit, they stay.
+- **Saving asks what to do with unstored tweaks:** see Projects, below.
 - Clips don't hold modulation; scenes and the project do.
 - **Parameter ranges count as modulation**: they're stored, saved and put back with it.
 
 ## Projects (menu: Project)
 
-- **Save everything:** saves the project, its clips, its modulation (the project's and each scene's) and the system settings. If any pads are pulsing, it asks first:
-  - **store the tweaks** into their pads, then save;
-  - **save without them** (they'll be lost on reload);
-  - cancel.
+- **Save everything:** saves the project, its clips, its modulation (the project's and each scene's) and the system settings. If you have tweaks that aren't stored anywhere, to lanes playing a clip or to modulation, it asks once. None of the choices changes what you hear:
+  - **Keep in clips/scene:** stores them in the playing pads and the playing scene;
+  - **Keep in project:** they go underneath. You hear them when no clip or scene changes the same thing. The pads and the scene's button can still pulse, as they don't have the tweaks;
+  - **Save without them:** they're lost when you load the project;
+  - **Cancel.**
 - **Save as new song:** the same, to a new project number, and switches to it.
 - **Load**, then **Now** or **At next phrase**. At next phrase, the switch lands on the next phrase while you keep playing. With the clock stopped, it loads at once.
 - **Import:** another project's settings (and clips) into this one, without switching.
 
 **Loading doesn't clear the previous project's settings yet**, so some can leak into the next one. For a clean load: `clear project` in the console, then load.
 
-To make sure everything is kept: **Save everything**, and choose "store" if it asks about tweaks.
+To make sure everything is kept: **Save everything**, and choose "Keep in clips/scene" if it asks about tweaks.
 
 ## Console, if something looks wrong
 
 - `clips`: the clip grid and memory;
-- `clips unstored`: which lanes have tweaks not stored in a pad;
+- `clips unstored`: which lanes have tweaks not stored in a pad or the project;
 - `scene`: sections, playing and queued;
 - `scene info` / `scene info 3`: how much modulation each scene changes, or what scene 3 changes;
 - `scene store 3` / `scene clear 3`: the same as the buttons; `scene clear all` clears every scene's modulation;
@@ -125,4 +127,4 @@ To make sure everything is kept: **Save everything**, and choose "store" if it a
 - `clear project`: back to startup settings, with no clips. Files aren't touched, but **don't save straight after** unless you want this project empty;
 - `load proj 3`: load a project;
 - `lanes`: what's on each lane;
-- `save all`: save everything (add `store` to keep tweaks).
+- `save all`: save everything. If there are tweaks, it asks you to add `store` (clips and scene), `project` or `without`. `save proj 3` and `save new` do the same.

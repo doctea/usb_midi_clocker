@@ -34,6 +34,8 @@ static_assert(NUM_SONG_SECTIONS <= 16, "scenes_on_top needs a bit for each scene
 // From the controllers' callbacks
 static volatile int8_t requested_store = -1;
 static volatile int8_t requested_clear = -1;
+// From the clock interrupt
+static volatile int8_t launched_section = -1;
 
 // Whether live modulation differs from what's stored: checked a few settings per loop
 static constexpr size_t check_per_loop = 8;
@@ -50,10 +52,15 @@ static bool is_modulation(SaveableSettingBase* setting, void*) {
 		|| strcmp(setting->label, "range_maximum") == 0;
 }
 
-static bool set_has_setting(const SL_SnapshotSet* set, const SaveableSettingBase* setting) {
+static bool matches_live(const SL_SnapshotEntry& entry) {
+	const SL_SnapshotValue value{entry.bytes, entry.size, entry.size};
+	return entry.setting->snapshot_matches(value);
+}
+
+static bool set_has_live_value(const SL_SnapshotSet* set, const SaveableSettingBase* setting) {
 	for (size_t index = 0; index < set->count; ++index) {
 		if (set->entries[index].setting == setting)
-			return true;
+			return matches_live(set->entries[index]);
 	}
 	return false;
 }
@@ -64,13 +71,14 @@ static uint16_t scene_bit(int8_t section) {
 	return static_cast<uint16_t>(1u << section);
 }
 
+// Is its value what a scene put there, and not tweaked since?
 static bool is_modulation_on_top(SaveableSettingBase* setting, void*) {
 	if (!is_modulation(setting, nullptr))
 		return false;
 	for (uint8_t section = 0; section < NUM_SONG_SECTIONS; ++section) {
 		if (
 			(scenes_on_top & scene_bit(section))
-			&& set_has_setting(scene_modulation[section], setting)
+			&& set_has_live_value(scene_modulation[section], setting)
 		)
 			return true;
 	}
@@ -194,8 +202,7 @@ static void check_step() {
 			if (overridden != nullptr)
 				expected = overridden;
 		}
-		const SL_SnapshotValue value{expected->bytes, expected->size, expected->size};
-		if (!expected->setting->snapshot_matches(value))
+		if (!matches_live(*expected))
 			check_found_difference = true;
 	}
 }
@@ -208,6 +215,10 @@ static void check_step() {
 		flash_scenes(text, message_key);
 	}
 #endif
+
+void session_scene_launched(int8_t section) {
+	launched_section = section;
+}
 
 void session_scene_request_store(int8_t section) {
 	requested_store = section;
@@ -271,6 +282,24 @@ size_t session_scene_setting_count(int8_t section) {
 
 bool session_scene_unstored() {
 	return unstored;
+}
+
+uint16_t session_scene_tweak_count() {
+	if (
+		!objects_ready()
+		|| !have_project_modulation
+	)
+		return 0;
+	uint16_t count = 0;
+	for (size_t index = 0; index < project_modulation->count; ++index) {
+		const SL_SnapshotEntry& entry = project_modulation->entries[index];
+		if (
+			!matches_live(entry)
+			&& !is_modulation_on_top(entry.setting, nullptr)
+		)
+			++count;
+	}
+	return count;
 }
 
 int8_t session_scene_applied() {
@@ -338,8 +367,18 @@ void session_scene_context_loop() {
 		session_scene_clear(clear);
 	}
 
+	// read before scene_current(): the interrupt sets this after the section has changed
+	const int8_t launched = launched_section;
+	if (launched >= 0)
+		launched_section = -1;
 	const int8_t current = scene_current();
-	if (current != applied)
+	const bool relaunched = launched == current
+		&& launched >= 0
+		&& !transport_state.record_enabled;
+	if (
+		current != applied
+		|| relaunched
+	)
 		apply_scene(current);
 
 	check_step();
@@ -387,7 +426,7 @@ void session_scene_context_loop() {
 	}
 #endif
 
-bool session_scenes_save(int project_number) {
+bool session_scenes_save(int project_number, bool keep_tweaks) {
 	#ifdef ENABLE_SD
 		if (
 			SL_ROOT == nullptr
@@ -399,20 +438,23 @@ bool session_scenes_save(int project_number) {
 
 		const uint32_t started = micros();
 
-		// The project's modulation becomes what's playing, except what a scene has changed: that
-		// keeps the project's value. Nothing you hear changes.
-		bool ok = work_changed->capture_host(SL_ROOT, modulation_scope, is_modulation_on_top)
-			&& work_live->capture_host(SL_ROOT, modulation_scope, is_modulation_not_on_top)
-			&& merge_project_modulation(*work_moves, *project_modulation, *work_changed, *work_live);
-		if (ok) {
-			SL_SnapshotSet* swap = project_modulation;
-			project_modulation = work_moves;
-			work_moves = swap;
+		// Keeping tweaks, the project's modulation becomes what's playing, except what a scene has
+		// changed: that keeps the project's value. Either way, nothing you hear changes.
+		bool ok = true;
+		if (keep_tweaks) {
+			ok = work_changed->capture_host(SL_ROOT, modulation_scope, is_modulation_on_top)
+				&& work_live->capture_host(SL_ROOT, modulation_scope, is_modulation_not_on_top)
+				&& merge_project_modulation(*work_moves, *project_modulation, *work_changed, *work_live);
+			if (ok) {
+				SL_SnapshotSet* swap = project_modulation;
+				project_modulation = work_moves;
+				work_moves = swap;
+			}
 		}
 		work_live->clear();
 		work_changed->clear();
 		work_moves->clear();
-		restart_check(true);
+		restart_check(false);		// tweaks left out, or a scene's own setting tweaked, still pulse
 
 		char path[MAX_FILEPATH];
 		snprintf(path, sizeof(path), FILEPATH_MODULATION_FOLDER_FORMAT, project_number);
@@ -458,6 +500,7 @@ bool session_scenes_load(int project_number) {
 		const uint32_t started = micros();
 		requested_store = -1;
 		requested_clear = -1;
+		launched_section = -1;
 		char path[MAX_FILEPATH];
 		snprintf(path, sizeof(path), FILEPATH_MODULATION_PROJECT_FORMAT, project_number);
 		bool ok = true;

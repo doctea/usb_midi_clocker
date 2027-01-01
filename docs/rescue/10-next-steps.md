@@ -74,8 +74,18 @@ To try:
 - [x] Save twice while different chords play. `diff project` shows no chord lines. (The first save after this update shows them going, once.)
 - [x] **Scene change time:** 22-23 ms with 1092 settings, down from 60-66 ms. Not noticeable: notes and clock run from an interrupt, so they carry on meanwhile. Loading took 130 ms for modulation: to look at in step 3.
 
-**2c. Not written yet:**
-- **Unstored tweaks:** saving asks once: keep them in the playing clips and scene, keep them in the project, or drop them.
+**2c. Written, not tried on the hardware yet:**
+- **Saving asks once about unstored tweaks** (lanes playing a clip, and modulation): keep them in the playing clips and scene, keep them in the project, or save without them. The menu, `save all`, `save new` and `save proj N` all ask.
+- **Relaunching the playing scene resets its modulation**, as relaunching a clip does. With Record lit, it's kept.
+
+- [ ] Record off: change some modulation, then launch the scene that's already playing. At the phrase, the change is undone.
+- [ ] The same with Record lit: the change stays.
+- [ ] With no tweaks, Save everything only asks Yes / Cancel.
+- [ ] Tweak a lane playing a clip, and some modulation. Save everything, "Keep in clips/scene". Load the project and launch that scene: both are back.
+- [ ] Tweak again, "Save without them", and load: both tweaks are gone.
+- [ ] Change modulation the scene doesn't store, "Keep in project", and load: it's there in every scene.
+
+**Still to do in 2c:**
 - Any other settings still only in snapshots, except parameters' live values.
 
 ## Step 3. Reset before every load

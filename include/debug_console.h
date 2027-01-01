@@ -544,18 +544,20 @@ bool execute_command(const char *command_line) {
         } else if (strcmp(arg1, "system") == 0) {
             // show system settings
             filename = storage::get_system_settings_filename();
-        } else if (strcmp(arg1, "loop") == 0) {
-            // show loop settings
-            if (arg2[0] == '\0') {
-                Serial_println("Usage: show loop <project_number> <recording_number>");
-                return true;
-            }
-            int recording_number = atoi(arg2);
-            if (recording_number < 0) {
-                Serial_printf("Invalid recording number: %i\n", recording_number);
-                return true;
-            }
-            filename = (char*)midi_looper.get_loop_filename(project->current_project_number, recording_number);
+        #ifdef ENABLE_LOOPER
+            } else if (strcmp(arg1, "loop") == 0) {
+                // show loop settings
+                if (arg2[0] == '\0') {
+                    Serial_println("Usage: show loop <project_number> <recording_number>");
+                    return true;
+                }
+                int recording_number = atoi(arg2);
+                if (recording_number < 0) {
+                    Serial_printf("Invalid recording number: %i\n", recording_number);
+                    return true;
+                }
+                filename = (char*)midi_looper.get_loop_filename(project->current_project_number, recording_number);
+        #endif
         } else {
             Serial_printf("Unknown type: %s\n", arg1);
             return true;
@@ -665,21 +667,8 @@ bool execute_command(const char *command_line) {
             return true;
         }
         if (strcmp(arg1, "proj") == 0) {
-            if (arg2[0] == '\0') {
-                // save current project settings to the specified file
-                Serial_printf("Saving project settings to file %s...\n", arg2);
-                project->save_project_settings();
-                return true;
-            } else {
-                int desired_project_number = atoi(arg2);
-                if (desired_project_number < 0) {
-                    Serial_printf("Invalid project number: %i\n", desired_project_number);
-                    return true;
-                }
-                Serial_printf("Saving project settings to slot %i...\n", desired_project_number);
-                project->save_project_settings(desired_project_number);
-                return true;
-            }
+            execute_save_project_console_command(arg2);
+            return true;
         } else if (is_snapshot_type(arg1)) {
             if (arg2[0] == '\0') {
             Serial_printf("Saving current snapshot...\n");
@@ -902,7 +891,7 @@ bool execute_command(const char *command_line) {
         Serial_println("    list <project_number> - List files on the SD card for the given project");
         Serial_println("    set project/snapshot <number> - Set the current project or snapshot number (scene remains an alias)");
         Serial_println("    show <snapshot|proj|system|loop> [number] - Show a snapshot, project, system settings, or loop file");
-        Serial_println("    save <snapshot|proj> [number] - Save snapshot or project settings to a slot");
+        Serial_println("    save <snapshot|proj> [number] - Save snapshot or project settings to a slot (proj: then store, project or without, as `save all`)");
         Serial_println("    load <snapshot|proj> <number> - Load a snapshot, or switch to a project (same as the menu's Load)");
         Serial_println("    load proj <number> next - Switch to a project at the next phrase (now if not playing); load proj cancel");
         Serial_println("    loadline - Load a line of text as if it were from a snapshot file (for testing parsing)");

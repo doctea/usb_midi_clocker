@@ -17,6 +17,7 @@
 
 #include "behaviour_apcmini.h"  // so that we can use apcmini for UI
 #include "session/session_scenes.h"
+#include "session/session_scene_context.h"
 #ifdef ENABLE_PARAMETERS
     #include "session/lane_knobs.h"
     #include "session/function_knob.h"
@@ -590,7 +591,17 @@ class VirtualBehaviour_Progression : virtual public VirtualBehaviourBase {
     // TODO: make cadence configurable (so we can trigger on X beats, X bars, phrases, etc..)
     
     virtual void on_phrase(uint32_t phrase_number) override {
+        const int8_t queued = arranger->pending_phrase_section;
         arranger->on_phrase(phrase_number);
+        #ifdef SESSION_SCENE_CONTEXTS
+            if (
+                queued >= 0
+                && arranger->pending_phrase_section < 0
+            )
+                session_scene_launched(queued);     // even if it was already the one playing
+        #else
+            (void)queued;
+        #endif
     }
 
     virtual void on_bar(int bar_number) override {

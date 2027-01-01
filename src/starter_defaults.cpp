@@ -39,7 +39,7 @@ int start_new_randomised_song() {
 		return number;
 	randomise_song_progression();
 	// start_new_project() saved the song before it had the progression
-	project->save_everything(false);
+	project->save_everything();
 	return number;
 }
 

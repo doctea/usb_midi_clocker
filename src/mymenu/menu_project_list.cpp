@@ -85,58 +85,92 @@
 	// ---- the choices at the end of a save ----
 
 	enum class SaveChoice : uint8_t {
-		STORE_AND_SAVE,     // store unstored tweaks into their playing pads, then save
-		SAVE,
+		SAVE,               // no tweaks to ask about
+		STORE_TWEAKS,       // keep them in the playing clips and scene
+		TWEAKS_TO_PROJECT,  // keep them in the project
+		WITHOUT_TWEAKS,
 		CANCEL,
 	};
 
-	// Yes / Cancel; or, when lanes have tweaks that aren't stored in their pads (and so would
-	// be lost on reload), whether to store them first.
+	// Yes / Cancel; or, with tweaks that aren't stored anywhere (and so would be lost on reload),
+	// where to keep them.
 	class SaveChoices {
 		public:
-			// counts the lanes with unstored tweaks; call when the choices are about to be shown
+			// counts the unstored tweaks; call when the choices are about to be shown
 			void refresh() {
-				unstored = project->unstored_tweak_lanes();
+				lanes = project->unstored_tweak_lanes();
+				modulation = project->unstored_tweak_modulation();
 			}
 
 			uint8_t count() const {
-				if (unstored > 0)
-					return 3;
+				if (has_tweaks())
+					return 4;
 				return 2;
 			}
 
 			SaveChoice at(uint8_t index) const {
-				if (unstored == 0) {
+				if (!has_tweaks()) {
 					if (index == 0) return SaveChoice::SAVE;
 					return SaveChoice::CANCEL;
 				}
-				if (index == 0) return SaveChoice::STORE_AND_SAVE;
-				if (index == 1) return SaveChoice::SAVE;
+				if (index == 0) return SaveChoice::STORE_TWEAKS;
+				if (index == 1) return SaveChoice::TWEAKS_TO_PROJECT;
+				if (index == 2) return SaveChoice::WITHOUT_TWEAKS;
 				return SaveChoice::CANCEL;
 			}
 
-			void row_text(uint8_t index, char *out, size_t size) const {
-				const SaveChoice choice = at(index);
-				if (choice == SaveChoice::STORE_AND_SAVE)
-					snprintf(out, size, "Store %u tweaks, save", (unsigned)unstored);
-				else if (choice == SaveChoice::SAVE && unstored > 0)
-					snprintf(out, size, "Save without them");
-				else if (choice == SaveChoice::SAVE)
-					snprintf(out, size, "Yes");
-				else
-					snprintf(out, size, "Cancel");
+			static SaveTweaks tweaks_for(SaveChoice choice) {
+				if (choice == SaveChoice::STORE_TWEAKS) return SaveTweaks::STORE;
+				if (choice == SaveChoice::WITHOUT_TWEAKS) return SaveTweaks::LEAVE_OUT;
+				return SaveTweaks::TO_PROJECT;
 			}
 
-			// false if there are no tweaks to mention
-			bool detail_text(char *out, size_t size) const {
-				if (unstored == 0) return false;
+			void row_text(uint8_t index, char *out, size_t size) const {
+				const char *text = "Cancel";
+				switch (at(index)) {
+					case SaveChoice::SAVE:
+						text = "Yes";
+						break;
+					case SaveChoice::STORE_TWEAKS:
+						text = "Keep in clips/scene";
+						break;
+					case SaveChoice::TWEAKS_TO_PROJECT:
+						text = "Keep in project";
+						break;
+					case SaveChoice::WITHOUT_TWEAKS:
+						text = "Save without them";
+						break;
+					case SaveChoice::CANCEL:
+						break;
+				}
+				snprintf(out, size, "%s", text);
+			}
 
-				snprintf(out, size, "%u lanes have tweaks not in their pads", (unsigned)unstored);
-				return true;
+			// What the selected choice means. False if there are no tweaks to mention.
+			bool detail_text(uint8_t index, char *out, size_t size) const {
+				if (!has_tweaks()) return false;
+
+				switch (at(index)) {
+					case SaveChoice::TWEAKS_TO_PROJECT:
+						snprintf(out, size, "Heard when no clip or scene changes it");
+						return true;
+					case SaveChoice::WITHOUT_TWEAKS:
+						snprintf(out, size, "Lost when you load this project");
+						return true;
+					default:
+						snprintf(out, size, "Tweaks: %u lanes, %u modulation", (unsigned)lanes, (unsigned)modulation);
+						return true;
+				}
 			}
 
 		private:
-			uint8_t unstored = 0;
+			uint8_t lanes = 0;
+			uint16_t modulation = 0;
+
+			bool has_tweaks() const {
+				return lanes > 0
+					|| modulation > 0;
+			}
 	};
 
 	// ---- confirming a load, or a save over another project, from the project list ----
@@ -191,8 +225,13 @@
 				return title_text;
 			}
 
-			virtual void detail_text(uint8_t, char *out, size_t size) override {
-				if (action == ProjectListAction::SAVE_OVER && choices.detail_text(out, size)) return;
+			virtual void detail_text(uint8_t index, char *out, size_t size) override {
+				if (
+					action == ProjectListAction::SAVE_OVER
+					&& index > 0
+					&& choices.detail_text(index - 1, out, size)
+				)
+					return;
 
 				format_project_detail(number, out, size);
 			}
@@ -217,8 +256,7 @@
 					const SaveChoice choice = choices.at(index - 1);
 					if (choice == SaveChoice::CANCEL) return ActionListResult::POP;
 
-					const bool store_tweaks = choice == SaveChoice::STORE_AND_SAVE;
-					log_save_result(project->save_everything_to(number, store_tweaks), number);
+					log_save_result(project->save_everything_to(number, SaveChoices::tweaks_for(choice)), number);
 				}
 
 				// back to the project list, past the actions list
@@ -504,7 +542,7 @@
 
 			virtual bool row_selectable(uint8_t index) override { return index > 0; }
 
-			virtual void detail_text(uint8_t, char *out, size_t size) override {
+			virtual void detail_text(uint8_t index, char *out, size_t size) override {
 				if (kind == SaveKind::NEW_EMPTY) {
 					// the loaded project isn't saved first
 					snprintf(out, size, "Startup settings, no clips. Save first?");
@@ -514,7 +552,11 @@
 					snprintf(out, size, "Startup settings, random chords. Save first?");
 					return;
 				}
-				if (choices.detail_text(out, size)) return;
+				if (
+					index > 0
+					&& choices.detail_text(index - 1, out, size)
+				)
+					return;
 
 				if (kind == SaveKind::NEW_SONG)
 					snprintf(out, size, "It gets a new name");
@@ -544,14 +586,14 @@
 				const SaveChoice choice = choices.at(index - 1);
 				if (choice == SaveChoice::CANCEL) return ActionListResult::CLOSE;
 
-				const bool store_tweaks = choice == SaveChoice::STORE_AND_SAVE;
+				const SaveTweaks tweaks = SaveChoices::tweaks_for(choice);
 				if (kind == SaveKind::EVERYTHING) {
 					const int number = project->getProjectNumber();
-					log_save_result(project->save_everything(store_tweaks), number);
+					log_save_result(project->save_everything(tweaks), number);
 					return ActionListResult::CLOSE;
 				}
 
-				const int saved_to = project->save_everything_to_new(store_tweaks);
+				const int saved_to = project->save_everything_to_new(tweaks);
 				if (saved_to >= 0)
 					messages_log_add_fmt("Saved everything to new project %i", saved_to);
 				else
@@ -576,7 +618,7 @@
 	class SaveMenuItem : public ActionListMenuItem {
 		public:
 			static const uint8_t COMPACT_ROWS = 1;      // just where it saves to
-			static const uint8_t OPEN_ROWS = 4;
+			static const uint8_t OPEN_ROWS = 5;         // where it saves to, and up to 4 choices
 
 			SaveMenuItem(const char *label, SaveSource *source)
 				: ActionListMenuItem(label, source, COMPACT_ROWS, OPEN_ROWS) {

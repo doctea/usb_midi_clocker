@@ -84,12 +84,15 @@ public:
 	void stage_cancel();
 	bool staging_now() const { return staging; }
 
-	// Lanes whose playing clip no longer matches them (the pulsing pads): tweaks a reload would lose,
-	// since loading launches row 1. Checked now, not from the pulse. Main loop only.
+	// Lanes with tweaks that saving would lose: they match neither their playing clip nor the project's
+	// own sound for the lane (home). Checked now, not from the pulse. Main loop only.
 	uint8_t unstored_lane_count() const;
 	// Stores each of those lanes into its playing pad, as Shift + that pad would. Returns how many.
 	// Main loop only.
 	uint8_t store_unstored();
+	// Or makes each lane's sound the project's (home, so Clip Stop goes back to it too). The clips
+	// aren't changed, and nor is what you hear. Returns how many. Main loop only.
+	uint8_t unstored_to_project();
 
 private:
 	SL_SnapshotSet* clips[lane_count][row_count] = {};
