@@ -86,6 +86,19 @@
 			"statusBar.debuggingBackground": "#022002",
 			"statusBar.debuggingForeground": "#F0FEF0"
 		},
-		"windowColors.baseColor": "#022002"
+		"windowColors.baseColor": "#022002",
+		"peacock.colorCustomizationsBackup": {
+			"statusBar.noFolderBackground": "#022002",
+			"statusBar.noFolderForeground": "#F0FEF0",
+			"activityBar.background": "#022002",
+			"titleBar.activeBackground": "#032D03",
+			"titleBar.activeForeground": "#F0FEF0",
+			"titleBar.inactiveBackground": "#022002",
+			"titleBar.inactiveForeground": "#F0FEF0",
+			"statusBar.background": "#022002",
+			"statusBar.foreground": "#F0FEF0",
+			"statusBar.debuggingBackground": "#022002",
+			"statusBar.debuggingForeground": "#F0FEF0"
+		}
 	}
 }
