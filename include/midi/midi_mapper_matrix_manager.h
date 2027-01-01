@@ -32,6 +32,7 @@
 #include "midi/midi_note_diagnostics.h"
 #include "midi/midi_connection_monitor.h"
 #include "midi/midi_held_harmony.h"
+#include "midi/clock_interrupt_lock.h"
 
 #include "scales.h"
 
@@ -148,6 +149,8 @@ class MIDIMatrixManager : public SHDynamic<0, 8> {
     }
 
     connection_store_t connections;
+    // The clock interrupt plays notes too, so anything that changes the routes or the notes below, or
+    // sends notes, holds a ClockInterruptLock while it does.
     // Authoritative Note On/Off pairing for matrix-routed notes. Behaviour-local
     // notes use DeviceBehaviourUltimateBase::note_tracker instead.
     MIDIConnectionNoteState active_connection_notes;
@@ -285,6 +288,7 @@ class MIDIMatrixManager : public SHDynamic<0, 8> {
     }
 
     bool set_connection_policy(source_id_t source_id, target_id_t target_id, const connection_policy_t &policy) {
+        ClockInterruptLock lock;
         connection_t *connection = connections.find(source_id, target_id);
         if (!is_valid_connection_id_pair(source_id, target_id) || connection == nullptr
             || !midi_connection_policy_valid(policy)) {
@@ -322,6 +326,7 @@ class MIDIMatrixManager : public SHDynamic<0, 8> {
     // policy, so hand-set pauses are left alone. Held notes are released, as for a pause.
     // Returns true when it changed.
     bool set_silenced(source_id_t source_id, target_id_t target_id, bool silenced) {
+        ClockInterruptLock lock;
         connection_t *connection = connections.find(source_id, target_id);
         if (connection == nullptr)
             return false;
@@ -383,6 +388,7 @@ class MIDIMatrixManager : public SHDynamic<0, 8> {
 
     // Moves sounding notes when the notes held on the Harmony target have changed. Call from the main loop.
     void update_held_harmony() {
+        ClockInterruptLock lock;
         if (held_harmony.take_settled_change(millis()))
             migrate_connection_notes();
     }
@@ -437,6 +443,7 @@ class MIDIMatrixManager : public SHDynamic<0, 8> {
                                         const SendOn &send_on,
                                         const Commit &commit,
                                         MIDINoteTraceKind reason = MIDINoteTraceKind::MIGRATE) {
+        ClockInterruptLock lock;
         int changed = 0;
 
         for (uint16_t index = 0; index < MIDI_CONNECTION_NOTE_CAPACITY; ++index) {
@@ -512,6 +519,7 @@ class MIDIMatrixManager : public SHDynamic<0, 8> {
     }
 
     void begin_behaviour_transform_change(DeviceBehaviourUltimateBase *behaviour) {
+        ClockInterruptLock lock;
         if (target_transform_change_depth++ > 0)
             return;
         target_transform_behaviour = behaviour;
@@ -529,6 +537,7 @@ class MIDIMatrixManager : public SHDynamic<0, 8> {
     }
 
     int end_behaviour_transform_change(DeviceBehaviourUltimateBase *behaviour) {
+        ClockInterruptLock lock;
         if (target_transform_change_depth == 0 || --target_transform_change_depth > 0)
             return 0;
         if (target_transform_behaviour != behaviour) {
@@ -568,6 +577,7 @@ class MIDIMatrixManager : public SHDynamic<0, 8> {
         uint32_t *channel_mask = nullptr,
         MIDINoteTraceKind reason = MIDINoteTraceKind::CLEANUP
     ) {
+        ClockInterruptLock lock;
         int released = 0;
         for (uint16_t index = 0; index < MIDI_CONNECTION_NOTE_CAPACITY; ++index) {
             MIDIConnectionNoteState::entry_t &entry = active_connection_notes.entries[index];
@@ -614,6 +624,7 @@ class MIDIMatrixManager : public SHDynamic<0, 8> {
 
     // reset all connections (eg loading preset)
     void reset_matrix() {
+        ClockInterruptLock lock;
         trace_note(MIDINoteTraceKind::RESET, -1, -1);
         release_connection_notes();
         connections.clear();
@@ -687,6 +698,7 @@ class MIDIMatrixManager : public SHDynamic<0, 8> {
         // the Harmony target takes the exact notes, in the key or not
         if (source_is_drums || target_is_drums || target_id == harmony_target_id)
             policy.quantise_mode = ConnectionQuantiseMode::FORCE_OFF;
+        ClockInterruptLock lock;
         if (connections.connect(source_id, target_id, policy) == nullptr) {
             Serial_printf(F("!! connect: connection table full (%i -> %i)\n"), source_id, target_id);
             return false;
@@ -707,6 +719,8 @@ class MIDIMatrixManager : public SHDynamic<0, 8> {
     }
     void disconnect(source_id_t source_id, target_id_t target_id) {
         if (!is_valid_connection_id_pair(source_id, target_id) || sources == nullptr) return;
+        // held from before the release until the route is gone, so no note can start on it in between
+        ClockInterruptLock lock;
         if (is_connected(source_id, target_id)) {
             trace_note(MIDINoteTraceKind::DISCONNECT, source_id, target_id);
             release_connection_notes(source_id, target_id);
@@ -748,6 +762,7 @@ class MIDIMatrixManager : public SHDynamic<0, 8> {
         if (debug) Serial_printf(F("=> quantised to %i (%s)\n"), pitch, get_note_name_c(pitch));
         if (!is_valid_note(pitch)) return;*/
 
+        ClockInterruptLock lock;
         const uint32_t now = millis();
         trace_note(MIDINoteTraceKind::SOURCE_ON, source_id, -1, pitch, channel, -1, 0, velocity);
         sources[source_id].last_activity_ms = now;
@@ -806,6 +821,7 @@ class MIDIMatrixManager : public SHDynamic<0, 8> {
             return;
         }
 
+        ClockInterruptLock lock;
         const uint32_t now = millis();
         trace_note(MIDINoteTraceKind::SOURCE_OFF, source_id, -1, pitch, channel, -1, 0, velocity);
         sources[source_id].last_activity_ms = now;

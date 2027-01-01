@@ -394,6 +394,18 @@ The connection policy is **not recalculated on ordinary Note Off**. Recalculatin
 
 Stopping all changed notes before starting replacements keeps `MIDIOutputWrapper` pitch refcounts correct when several inputs collapse onto the same quantised pitch.
 
+## The clock interrupt and the main loop
+
+On the Teensy, clock ticks run in an interrupt and play notes through the matrix. The main loop does
+too: notes from the computer, menu changes and modulated harmony. If a tick arrives while the main loop
+is halfway through recording or releasing a note, the record can go wrong and leave a note stuck.
+
+So the matrix holds off the clock interrupt (`midi/clock_interrupt_lock.h`) while it plays, releases or
+moves notes, or changes a route. A tick that comes due then runs as soon as it has finished.
+
+Use `ClockInterruptLock` there, not `ATOMIC_BLOCK`. Sending MIDI can wait for room in a buffer, and with
+every interrupt off that wait might never end.
+
 ## Behaviour-backed targets
 
 `MIDIOutputWrapper_Behaviour` calls `sendRoutedNoteOn()` and `sendRoutedNoteOff()` rather than ordinary behaviour sends.
