@@ -114,6 +114,7 @@ struct Conductor {
     int get_harmony() { return 0; }
 } harmony;
 Conductor *conductor = &harmony;
+bool midi_matrix_has_held_harmony() { return false; }
 struct Output {
     bool midi_notes_enabled = true, park = true, active = false, locked = false;
     int8_t current_pitch_note = NOTE_OFF;

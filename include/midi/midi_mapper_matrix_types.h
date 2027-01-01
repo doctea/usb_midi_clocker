@@ -24,6 +24,8 @@ extern MIDIMatrixManager *midi_matrix_manager;
 
 // Bracket a synchronous change to a behaviour-local pitch transform. Active
 // matrix notes whose resolved output changes are migrated to the new output.
+// true while notes are held on the matrix's Harmony target
+bool midi_matrix_has_held_harmony();
 void begin_midi_matrix_target_transform_change(DeviceBehaviourUltimateBase *behaviour);
 void end_midi_matrix_target_transform_change(DeviceBehaviourUltimateBase *behaviour);
 

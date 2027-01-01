@@ -412,7 +412,10 @@ class DeviceBehaviour_CVOutput : virtual public DeviceBehaviourUltimateBase, vir
             if (conductor->get_global_quantise_mode() == QUANTISE_MODE_NONE) return;
             const int8_t ref = last_channel_note[ch_idx];
             if (!is_valid_note(ref)) return;
-            const int8_t parked = conductor->get_quantiser().apply(ref, conductor->get_harmony());
+            int8_t parked = ref;
+            // while notes are held on the Harmony target, leave the pitch where the note ended
+            if (!midi_matrix_has_held_harmony())
+                parked = conductor->get_quantiser().apply(ref, conductor->get_harmony());
             outputs[ch_idx]->park_pitch(parked);
             last_channel_note[ch_idx] = parked;
         }

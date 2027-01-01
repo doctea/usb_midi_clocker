@@ -31,6 +31,7 @@
 #include "midi/midi_connection_store.h"
 #include "midi/midi_note_diagnostics.h"
 #include "midi/midi_connection_monitor.h"
+#include "midi/midi_held_harmony.h"
 
 #include "scales.h"
 
@@ -151,6 +152,9 @@ class MIDIMatrixManager : public SHDynamic<0, 8> {
     // notes use DeviceBehaviourUltimateBase::note_tracker instead.
     MIDIConnectionNoteState active_connection_notes;
     routed_note_output_t target_transform_snapshot[MIDI_CONNECTION_NOTE_CAPACITY] = {};
+    // The "Harmony" target: notes routed there are what other routes snap to, while they're held.
+    MIDIHeldHarmony held_harmony;
+    target_id_t harmony_target_id = -1;
     DeviceBehaviourUltimateBase *target_transform_behaviour = nullptr;
     uint8_t target_transform_change_depth = 0;
     std::unique_ptr<MIDINoteTrace> note_trace;
@@ -361,13 +365,43 @@ class MIDIMatrixManager : public SHDynamic<0, 8> {
         const connection_policy_t *policy = get_connection_policy(source_id, target_id);
         if (policy == nullptr)
             return transformed_note_event_t{pitch, channel, false};
-        return apply_connection_policy_note(*policy, pitch, channel);
+        return apply_connection_policy_note(*policy, pitch, channel, follows_held_harmony(source_id, target_id, *policy));
     }
 
-    transformed_note_event_t apply_connection_policy_note(const connection_policy_t &policy, int8_t pitch, uint8_t channel) {
+    // Whether this route's notes snap to the notes held on the Harmony target, instead of its usual quantising.
+    // Not if its quantise is off, or if it comes from a source that plays those notes itself.
+    bool follows_held_harmony(source_id_t source_id, target_id_t target_id, const connection_policy_t &policy) const {
+        if (!held_harmony.is_active())
+            return false;
+        if (policy.quantise_mode == ConnectionQuantiseMode::FORCE_OFF)
+            return false;
+        if (target_id == harmony_target_id)
+            return false;
+        const connection_t *to_harmony = find_connection(source_id, harmony_target_id);
+        return to_harmony == nullptr || !connection_plays(*to_harmony);
+    }
+
+    // Moves sounding notes when the notes held on the Harmony target have changed. Call from the main loop.
+    void update_held_harmony() {
+        if (held_harmony.take_settled_change(millis()))
+            migrate_connection_notes();
+    }
+
+    transformed_note_event_t apply_connection_policy_note(
+        const connection_policy_t &policy,
+        int8_t pitch,
+        uint8_t channel,
+        bool use_held_harmony
+    ) {
         transformed_note_event_t event = { pitch, channel, false };
         if (policy.fixed_channel > 0)
             event.channel = policy.fixed_channel;
+
+        if (use_held_harmony) {
+            event.pitch = held_harmony.snap(pitch);
+            event.drop = !is_valid_note(event.pitch);
+            return event;
+        }
 
         // the global quantise mode, unless this connection has its own.
         // In chord mode, a note moves at most 3 semitones, and is dropped if the chord is further away
@@ -650,7 +684,8 @@ class MIDIMatrixManager : public SHDynamic<0, 8> {
         bool source_is_drums = sources[source_id].default_channel == GM_CHANNEL_DRUMS;
         bool target_is_drums = targets[target_id].wrapper != nullptr
                             && targets[target_id].wrapper->default_channel == GM_CHANNEL_DRUMS;
-        if (source_is_drums || target_is_drums)
+        // the Harmony target takes the exact notes, in the key or not
+        if (source_is_drums || target_is_drums || target_id == harmony_target_id)
             policy.quantise_mode = ConnectionQuantiseMode::FORCE_OFF;
         if (connections.connect(source_id, target_id, policy) == nullptr) {
             Serial_printf(F("!! connect: connection table full (%i -> %i)\n"), source_id, target_id);
@@ -723,7 +758,12 @@ class MIDIMatrixManager : public SHDynamic<0, 8> {
                 stamp_connection_activity(connection, now);
                 //targets[target_id].wrapper->debug = true;
                 if (this->debug) Serial_printf(F("\tsource %i aka %s\tshould send ON  to\t%i aka %s\t(source_id=%i)\n"), source_id, sources[source_id].handle, target_id, targets[target_id].handle);
-                transformed_note_event_t event = apply_connection_policy_note(connection.policy, pitch, channel);
+                transformed_note_event_t event = apply_connection_policy_note(
+                    connection.policy,
+                    pitch,
+                    channel,
+                    follows_held_harmony(source_id, target_id, connection.policy)
+                );
                 MIDIConnectionNoteState::entry_t *entry = active_connection_notes.record(
                     source_id, target_id, pitch, channel,
                     event.pitch, event.channel, velocity, !event.drop, now

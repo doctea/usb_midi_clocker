@@ -150,6 +150,31 @@ unsupported versions are logged and skipped without replacing an existing
 connection. Unknown fields are ignored for extension. Older firmware does not
 understand pause, so it cannot preserve paused state when loading these files.
 
+### Harmony target: quantise to the notes you hold
+
+Route a keyboard (or any source) to the **Harmony** target. While you hold notes
+there, every other route snaps to the nearest of those notes, in any octave,
+whether or not they're in the key. Let go, and routes go back to their usual
+quantising.
+
+- This works even when the global quantise is off.
+- Routes with Quantise set to **off** (drums, by default) don't follow it.
+- A source that's routed to Harmony isn't changed by it, so you can play the same
+  keyboard on a synth.
+- New notes use the held notes straight away. Notes already sounding move about
+  20 ms after the last change, so a rolled chord moves them once.
+- Chord playing, arps' own chord-following and the chord display stay on the
+  song's key and chord.
+- A new route to Harmony starts with Quantise **off**, so it takes exactly what
+  you play. Pausing or muting that route lets go of its notes.
+- CV outputs with Park on leave the pitch where a note ended while Harmony notes
+  are held.
+
+`notes status` on the serial console shows the notes being held.
+
+To try it: route a keyboard to Harmony, play a sequence on another lane, and
+hold chords. Then change chords, let go, and pause the route while holding.
+
 ### Where quantisation happens
 
 Note quantisation is a property of the **connection**, not the source. Each

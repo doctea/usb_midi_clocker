@@ -66,6 +66,11 @@ void end_midi_matrix_target_transform_change(DeviceBehaviourUltimateBase *behavi
         midi_matrix_manager->end_behaviour_transform_change(behaviour);
 }
 
+bool midi_matrix_has_held_harmony() {
+    return midi_matrix_manager != nullptr
+        && midi_matrix_manager->held_harmony.is_active();
+}
+
 // Emergency boot-isolation switch: instantiate manager but skip registration graph setup.
 #ifndef SAFE_MINIMAL_MATRIX_BOOT
 #define SAFE_MINIMAL_MATRIX_BOOT 0
@@ -499,6 +504,16 @@ void setup_midi_mapper_matrix_manager() {
     behaviour_arpeggiator->target_id_trigger = midi_matrix_manager->register_target(
         make_midioutputwrapper("Arp Trigger", behaviour_arpeggiator, 2), 
         "Arp Trigger", nullptr, "Trigger"
+    );
+
+    // notes held here are what other routes snap to, in place of the global scale or chord
+    MIDIPortOwner *harmony_owner = new MIDIPortOwner("Harmony");
+    midi_matrix_manager->register_port_owner(harmony_owner);
+    midi_matrix_manager->harmony_target_id = midi_matrix_manager->register_target(
+        new MIDIOutputWrapper_HeldHarmony("Harmony", &midi_matrix_manager->held_harmony),
+        "Harmony",
+        harmony_owner,
+        "Notes"
     );
 
     // this default connection doesn't actually work, i think because cos its overridden by loading project settings
