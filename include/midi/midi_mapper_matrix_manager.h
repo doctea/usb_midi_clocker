@@ -369,16 +369,17 @@ class MIDIMatrixManager : public SHDynamic<0, 8> {
         if (policy.fixed_channel > 0)
             event.channel = policy.fixed_channel;
 
+        // the global quantise mode, unless this connection has its own.
+        // In chord mode, a note moves at most 3 semitones, and is dropped if the chord is further away
+        quantiser_t quantiser = conductor->get_quantiser();
         if (policy.quantise_mode == ConnectionQuantiseMode::FORCE_OFF) {
-            // do nothing
-        } else if (policy.quantise_mode == ConnectionQuantiseMode::INHERIT_BEHAVIOUR) {
-            if (conductor->get_global_quantise_mode()==QUANTISE_MODE_CHORD) event.pitch = ::quantise_pitch_to_chord(event.pitch, 3);
-            if (conductor->get_global_quantise_mode()==QUANTISE_MODE_SCALE) event.pitch = ::quantise_pitch_to_scale(event.pitch);
+            quantiser.mode = QUANTISE_MODE_NONE;
         } else if (policy.quantise_mode == ConnectionQuantiseMode::FORCE_SCALE) {
-            event.pitch = quantise_pitch_to_scale(event.pitch);
+            quantiser.mode = QUANTISE_MODE_SCALE;
         } else if (policy.quantise_mode == ConnectionQuantiseMode::FORCE_CHORD) {
-            event.pitch = quantise_pitch_to_chord(event.pitch, 3);
+            quantiser.mode = QUANTISE_MODE_CHORD;
         }
+        event.pitch = quantiser.apply(event.pitch, conductor->get_harmony());
 
         if (!is_valid_note(event.pitch))
             event.drop = true;
@@ -692,25 +693,6 @@ class MIDIMatrixManager : public SHDynamic<0, 8> {
 
         return targets[target_id].connection_count;
     }
-
-    // process quantisation
-    /*int8_t quantise_pitch(int8_t pitch) {
-        return ::quantise_pitch_to_scale(pitch);
-    }
-    int8_t quantise_chord(int8_t pitch, int8_t distance_threshold) {
-        return ::quantise_pitch_to_chord(pitch, distance_threshold);
-    }*/
-    #ifdef ENABLE_SCALES
-        PROGMEM
-        // TODO: move this to conductor
-        int8_t do_quant(int8_t pitch, int8_t channel) {
-            if (channel!=GM_CHANNEL_DRUMS) {
-                if (conductor->get_global_quantise_mode()==QUANTISE_MODE_CHORD) pitch = ::quantise_pitch_to_chord(pitch, 3);
-                if (conductor->get_global_quantise_mode()==QUANTISE_MODE_SCALE) pitch = ::quantise_pitch_to_scale(pitch);
-            }
-            return pitch;
-        }
-    #endif
 
     ///// handle incoming or generated events (from a midi device, looper, etc) and route to connected outputs
     // Note On calculates the mutable connection transform once and records its

@@ -419,12 +419,12 @@ sequenceDiagram
 
     Generator->>Behaviour: sendNoteOn(original pitch)
     Behaviour->>Behaviour: apply note limits and tuning
-    Behaviour->>Tracker: held_note_on(original, transformed)
+    Behaviour->>Tracker: press(original, transformed)
     Behaviour->>Device: actualSendNoteOn(transformed)
 
     Generator->>Behaviour: sendNoteOff(original pitch)
     Behaviour->>Tracker: get_transposed_note_for(original)
-    Behaviour->>Tracker: held_note_off(original)
+    Behaviour->>Tracker: release(original)
     Behaviour->>Device: actualSendNoteOff(recorded transformed pitch)
 ```
 

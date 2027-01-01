@@ -93,12 +93,8 @@ int ProgressionPinnedMenuItem::display(Coord pos, bool selected, bool opened) {
     scale_identity_t current_scale = conductor->global_scale_identity;
     // chord_identity_t current_chord = arranger->get_current_chord();
     chord_identity_t current_chord = conductor->global_chord_identity;
-    // NOTE_OFF when no chord is set, which leaves the chord notes below blank
-    int current_chord_root = quantise_get_root_pitch_for_degree(
-        current_chord.degree,
-        current_scale.root_note,
-        current_scale.scale_number
-    );
+    // empty when no chord is set, which leaves the chord notes below blank
+    const chord_notes_t chord_notes = conductor->get_harmony().chord_notes();
     tft->printf("% 8s ", get_chord_name(current_scale, current_chord));
     
     // show the notes from the current chord
@@ -114,16 +110,7 @@ int ProgressionPinnedMenuItem::display(Coord pos, bool selected, bool opened) {
     tft->println();
     tft->setCursor(position_x, tft->getCursorY());
     for (size_t i = 0 ; i < PITCHES_PER_CHORD ; i++) {
-        int note = get_quantise_pitch_chord_note(
-            current_chord_root, 
-            current_chord.type, 
-            i, 
-            get_global_scale_root(), 
-            get_global_scale_type(), 
-            current_chord.inversion, 
-            true,
-            false
-        );
+        const int note = chord_notes.notes[i];
         if (note >= 0) {
             tft->printf("%-2s ", get_note_name_c(note, 1, false));
         } else {

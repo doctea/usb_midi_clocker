@@ -49,11 +49,11 @@ class VirtualBehaviour_Displayer : virtual public VirtualBehaviourBase {
     virtual bool is_note_held(int8_t note, int8_t channel) {
         return note_tracker[channel].is_note_held(note);
     }
-    virtual bool note_tracker_held_note_on(int8_t note, int8_t transposed_note, int8_t channel) {
-        return note_tracker[channel].held_note_on(note, transposed_note);
+    virtual void note_tracker_held_note_on(int8_t note, int8_t transposed_note, int8_t channel) {
+        note_tracker[channel].press(note, transposed_note);
     }
-    virtual bool note_tracker_held_note_off(int8_t note, int8_t channel) {
-        return note_tracker[channel].held_note_off(note);
+    virtual void note_tracker_held_note_off(int8_t note, int8_t channel) {
+        note_tracker[channel].release(note);
     }
     virtual int8_t note_tracker_count_held() {
         int count = 0;
