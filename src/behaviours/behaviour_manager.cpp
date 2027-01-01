@@ -2,7 +2,11 @@
 
 #include "behaviours/behaviour_manager.h"
 
+#include "behaviours/behaviour_apckey25.h"
 #include "behaviours/behaviour_apcmini.h"
+#include "behaviours/behaviour_gate_clocks.h"
+#include "behaviours/behaviour_gate_sequencer.h"
+#include "behaviours/behaviour_apc40mkii.h"
 #include "behaviours/behaviour_bamble.h"
 #include "behaviours/behaviour_beatstep.h"
 #include "behaviours/behaviour_keystep.h"
@@ -37,9 +41,11 @@
 
 #include "behaviours/behaviour_midibassproxy.h"
 #include "behaviours/behaviour_arpeggiator.h"
+#include "behaviours/behaviour_pcmidi.h"
 
 #include "behaviours/behaviour_euclidianrhythms.h"
 #include "behaviours/behaviour_turingmachine.h"
+#include "behaviours/behaviour_acid.h"
 #include "behaviours/behaviour_flexiarp.h"
 
 #include "behaviours/behaviour_progression.h"
@@ -71,35 +77,30 @@ void behaviour_manager_kill_all_current_notes () {
 }
 
 #ifdef ENABLE_SCALES
-    void behaviour_manager_requantise_all_notes(bool force) {
-        // Serial_println(F("!!!! behaviour_manager_requantise_all_notes called...")); Serial_flush();
-
-        if (force || conductor->get_global_quantise_mode() != QUANTISE_MODE_NONE) {
-            // Serial_printf("!!!! behaviour_manager_requantise_all_notes running!\n");
-            //behaviour_manager->debug = true;
-            behaviour_manager->requantise_all_notes();
-            //behaviour_manager->debug = false;
-        }        
+    void behaviour_manager_notify_harmony_changed() {
+        behaviour_manager->notify_harmony_changed();
     }
 #endif
 
 //FLASHMEM
 void setup_behaviour_manager() {
-    { extern unsigned long _estack; uint32_t _sp; asm volatile("mov %0, sp" : "=r"(_sp)); Serial.printf("setup_behaviour_manager() frame depth from _estack: %u bytes\n", (uint32_t)&_estack - _sp); Serial.flush(); }
-    behaviour_manager = DeviceBehaviourManager::getInstance();
+    #ifdef __arm__
+        { extern unsigned long _estack; uint32_t _sp; asm volatile("mov %0, sp" : "=r"(_sp)); Serial_printf("setup_behaviour_manager() frame depth from _estack: %u bytes\n", (uint32_t)&_estack - _sp); Serial_flush(); }
+    #endif
+    behaviour_manager =DeviceBehaviourManager::getInstance();
 
     #ifdef ENABLE_PROGRESSION
         behaviour_progression = new VirtualBehaviour_Progression();
-        behaviour_manager->registerBehaviour(behaviour_progression);
+        behaviour_manager->registerBehaviour(behaviour_progression, false);
     #endif
 
     #ifdef ENABLE_CLOCKS
         behaviour_clock_gates = new VirtualBehaviour_ClockGates(gate_manager, BANK_CLOCK);
-        behaviour_manager->registerBehaviour(behaviour_clock_gates);
+        behaviour_manager->registerBehaviour(behaviour_clock_gates, false);
     #endif
     #ifdef ENABLE_SEQUENCER
         behaviour_sequencer_gates = new VirtualBehaviour_SequencerGates(gate_manager, BANK_SEQ);
-        behaviour_manager->registerBehaviour(behaviour_sequencer_gates);
+        behaviour_manager->registerBehaviour(behaviour_sequencer_gates, false);
     #endif
 
     #ifdef ENABLE_EUCLIDIAN
@@ -117,11 +118,21 @@ void setup_behaviour_manager() {
         behaviour_manager->registerBehaviour(behaviour_turingmachine);
     #endif
 
+    #ifdef ENABLE_ACID
+        behaviour_acid = new VirtualBehaviour_Acid();
+        behaviour_manager->registerBehaviour(behaviour_acid);
+    #endif
+
     #ifdef ENABLE_LOOPER
         extern MIDITrack midi_loop_track;  // defined in src/midi/midi_looper.cpp
         behaviour_midilooper = new VirtualBehaviour_MidiLooper();
         behaviour_midilooper->track = &midi_loop_track;
         behaviour_manager->registerBehaviour(behaviour_midilooper);
+    #endif
+
+    #ifdef ENABLE_APCKEY25
+        behaviour_apckey25 = new DeviceBehaviour_APCKey25();
+        behaviour_manager->registerBehaviour(behaviour_apckey25);
     #endif
 
     #ifdef ENABLE_APCMINI
@@ -130,6 +141,11 @@ void setup_behaviour_manager() {
             behaviour_apcmini->loop_track = behaviour_midilooper->track;
         #endif
         behaviour_manager->registerBehaviour(behaviour_apcmini);
+    #endif
+
+    #ifdef ENABLE_APC40MKII
+        behaviour_apc40mkii = new DeviceBehaviour_APC40MKII();
+        behaviour_manager->registerBehaviour(behaviour_apc40mkii);
     #endif
 
     #ifdef ENABLE_BAMBLE
@@ -238,6 +254,11 @@ void setup_behaviour_manager() {
                 behaviour_cvoutput->set_gate_outputter(gate_manager, config.gate_bank, config.gate_offset);
             cvoutput_configs[i].behaviour = behaviour_cvoutput;
             behaviour_manager->registerBehaviour(behaviour_cvoutput);
+            parameter_manager->addI2COutputDevice(
+                (String("CVPO") + String(i+1)).c_str(),
+                &Wire,
+                config.address
+            );
             Serial_println(F("Finished registering")); Serial_flush();
         }
     #endif
@@ -257,6 +278,11 @@ void setup_behaviour_manager() {
 
     behaviour_arpeggiator = new VirtualBehaviour_Arpeggiator();
     behaviour_manager->registerBehaviour(behaviour_arpeggiator);
+
+    #ifdef ENABLE_PC_MIDI_BEHAVIOUR
+        behaviour_pcmidi = new VirtualBehaviour_PCMIDI();
+        behaviour_manager->registerBehaviour(behaviour_pcmidi);
+    #endif
 
     #ifdef ENABLE_CRAFTSYNTH_USB
         Serial_println(F("about to register DeviceBehaviour_CraftSynth...")); Serial_flush();
@@ -345,10 +371,44 @@ void setup_behaviour_manager() {
     #include "menuitems.h"
     #include "menuitems_lambda.h"
     #include "menuitems_quickpage.h"
+    #include "mymenu/menu_midi_routing.h"
+
+    #if defined(MENU_STARTUP_PROFILE)
+        static const uint8_t BEHAVIOUR_MENU_PROFILE_TOP_COUNT = 8;
+        struct BehaviourMenuProfileEntry {
+            const char *label;
+            uint32_t elapsed_us;
+        };
+        static BehaviourMenuProfileEntry behaviour_menu_profile_top[BEHAVIOUR_MENU_PROFILE_TOP_COUNT];
+        static uint8_t behaviour_menu_profile_top_count = 0;
+
+        static void record_behaviour_menu_profile(const char *label, uint32_t elapsed_us) {
+            uint8_t position = 0;
+            while (position < behaviour_menu_profile_top_count &&
+                   behaviour_menu_profile_top[position].elapsed_us >= elapsed_us)
+                ++position;
+            if (position >= BEHAVIOUR_MENU_PROFILE_TOP_COUNT)
+                return;
+
+            if (behaviour_menu_profile_top_count < BEHAVIOUR_MENU_PROFILE_TOP_COUNT)
+                ++behaviour_menu_profile_top_count;
+            for (uint8_t index = behaviour_menu_profile_top_count - 1; index > position; --index)
+                behaviour_menu_profile_top[index] = behaviour_menu_profile_top[index - 1];
+            behaviour_menu_profile_top[position].label = label;
+            behaviour_menu_profile_top[position].elapsed_us = elapsed_us;
+        }
+    #endif
 
     //FLASHMEM  causes a section type conflict with virtual void DeviceBehaviourUltimateBase::setup_callbacks()
     void DeviceBehaviourManager::create_all_behaviour_menu_items(Menu *menu) {
         Serial_println("Starting create_all_behaviour_menu_items"); Serial_flush();
+
+        #if defined(MENU_STARTUP_PROFILE)
+            behaviour_menu_profile_top_count = 0;
+            uint32_t behaviour_menu_started_at_us = micros();
+            uint32_t behaviour_creation_total_us = 0;
+            uint16_t behaviour_creation_count = 0;
+        #endif
 
         menu->add_page("QuickJumpBehaviours", C_WHITE, true, "Navigation");
         CustomQuickPagesMenuItem *quickjump = new CustomQuickPagesMenuItem("QuickJump to Behaviours");
@@ -378,20 +438,44 @@ void setup_behaviour_manager() {
             // TODO: we want to do something here where we can tell whether a behaviour should get an entire page or whether it can be combined
             // and then if it can be combined (eg if it only has very basic controls on it) then skip it in this loop and create a combined page
             // for them all later...
+            #if defined(MENU_STARTUP_PROFILE)
+                uint32_t behaviour_started_at_us = micros();
+            #endif
             this->create_single_behaviour_menu_items(menu, behaviour);
+            #if defined(MENU_STARTUP_PROFILE)
+                uint32_t behaviour_elapsed_us = micros() - behaviour_started_at_us;
+                behaviour_creation_total_us += behaviour_elapsed_us;
+                ++behaviour_creation_count;
+                record_behaviour_menu_profile(behaviour->get_label(), behaviour_elapsed_us);
+            #endif
 
-            // add page to behaviour quickjump, so long as isn't itself
-            if (started_page < menu->get_selected_page()) {
-                // todo: figure out a better way of adding the correct page to the quickjump
-                quickjump->add_page(menu->get_selected_page());
-                //quickjump->add_page(started_page+1);
-                //started_page = menu->get_selected_page();
+            // add the behaviour's "Go to" page (normally its first page) to the behaviour quickjump;
+            // behaviours that made no page are skipped
+            if (behaviour->routing_page_index >= 0) {
+                page_t *behaviour_page = menu->get_page(behaviour->routing_page_index);
+                if (behaviour_page != nullptr && behaviour_page != started_page)
+                    quickjump->add_page(behaviour_page);
             }
             Serial_printf("...created, free ram is now %u\n", freeRam());
             //started_page = menu->get_selected_page();
             ++i;
         }
         tft_print("\n");
+
+        #if defined(MENU_STARTUP_PROFILE)
+            uint32_t behaviour_menu_elapsed_us = micros() - behaviour_menu_started_at_us;
+            Serial_printf(
+                "Behaviour menu profile: loop=%lu us, create_single total=%lu us, behaviours=%u\n",
+                (unsigned long)behaviour_menu_elapsed_us,
+                (unsigned long)behaviour_creation_total_us,
+                behaviour_creation_count);
+            for (uint8_t index = 0; index < behaviour_menu_profile_top_count; ++index) {
+                Serial_printf("  slow[%u] %s: %lu us\n",
+                    index + 1,
+                    behaviour_menu_profile_top[index].label,
+                    (unsigned long)behaviour_menu_profile_top[index].elapsed_us);
+            }
+        #endif
 
         // create a page for holding recall/save options from every behaviour
         // TODO: rebuild recall-parameter UI using saveloadlib settings tree
@@ -448,32 +532,54 @@ void setup_behaviour_manager() {
     // create the menuitems relating to a behaviour's parameters and saveableparameters
     //FLASHMEM
     void DeviceBehaviourManager::create_single_behaviour_menu_items(Menu *menu, DeviceBehaviourUltimateBase *behaviour) {
-            Serial_printf(F("\tDeviceBehaviourManager::make_menu_items: calling make_menu_items on behaviour '%s'...\n"), behaviour->get_label()); Serial_flush(); 
-            //debug_free_ram();
-            MenuItemList *menuitems = behaviour->make_menu_items();
-            Serial_printf(F("\tDeviceBehaviourManager::make_menu_items: done calling make_menu_items on behaviour '%s'\n"), behaviour->get_label()); Serial_flush(); 
+            // primary endpoints registered without an owner (eg via a non-behaviour wrapper) belong to this behaviour
+            if (midi_matrix_manager != nullptr) {
+                if (behaviour->source_id >= 0 && midi_matrix_manager->get_source_owner(behaviour->source_id) == nullptr)
+                    midi_matrix_manager->set_source_owner(behaviour->source_id, behaviour);
+                if (behaviour->target_id >= 0 && midi_matrix_manager->get_target_owner(behaviour->target_id) == nullptr)
+                    midi_matrix_manager->set_target_owner(behaviour->target_id, behaviour);
+            }
+            // nullptr when the behaviour owns no matrix endpoints
+            MenuItem *routing_panel = make_midi_routing_panel(behaviour);
 
+            // The behaviour's own page (separator, routing panel, returned items, parameters).
+            // Created BEFORE make_menu_items() whenever we already know it's needed, so it comes
+            // ahead of any pages the behaviour builds itself (eg Euclidian's pattern pages).
+            // (Inserting it in front afterwards would shift page indices already stored, eg QuickJump's.)
             uint16_t group_colour = C_WHITE;
-            if (
-                menuitems->size()>0 || 
-                (behaviour->has_parameters() && behaviour->show_dedicated_parameters_page())
-            ) {
+            int own_page = -1;
+            auto create_own_page = [&]() {
                 group_colour = behaviour->colour = menu->get_next_colour();
-
                 // todo: get the page group from the behaviour itself, so that can group multiple behaviours together
-                int page_idx = menu->add_page(behaviour->get_label(), group_colour, behaviour->is_page_scrollable(), "Behaviours");
+                own_page = menu->add_page(behaviour->get_label(), group_colour, behaviour->is_page_scrollable(), "Behaviours");
+                menu->add(new SeparatorMenuItem(behaviour->get_label()), group_colour);
+                if (routing_panel != nullptr)
+                    menu->add(routing_panel, group_colour);
+            };
+            const bool dedicated_parameters = behaviour->has_parameters() && behaviour->show_dedicated_parameters_page();
+            if (routing_panel != nullptr || dedicated_parameters)
+                create_own_page();
 
-                // Wire up matrix jump indices so the popup's "Jump to source/target page" rows work
-                if (midi_matrix_manager != nullptr) {
-                    if (behaviour->source_id >= 0)
-                        midi_matrix_manager->set_source_page_index(behaviour->source_id, page_idx);
-                    if (behaviour->target_id >= 0)
-                        midi_matrix_manager->set_target_page_index(behaviour->target_id, page_idx);
-                }
+            Serial_printf(F("\tDeviceBehaviourManager::make_menu_items: calling make_menu_items on behaviour '%s'...\n"), behaviour->get_label()); Serial_flush();
+            //debug_free_ram();
+            const unsigned int first_custom_page = menu->pages->size();
+            MenuItemList *menuitems = behaviour->make_menu_items();
+            const bool made_custom_pages = menu->pages->size() > first_custom_page;
+            Serial_printf(F("\tDeviceBehaviourManager::make_menu_items: done calling make_menu_items on behaviour '%s'\n"), behaviour->get_label()); Serial_flush();
 
-                // add a separator bar
-                SeparatorMenuItem *separator = new SeparatorMenuItem(behaviour->get_label());
-                menu->add(separator, group_colour);
+            if (own_page < 0 && menuitems->size() > 0)
+                create_own_page();      // only returned items: the page goes after any custom pages, as before
+            else if (own_page >= 0 && made_custom_pages)
+                menu->select_page(own_page);    // back to our page for the returned items and parameters
+
+            // "Go to" this behaviour (routing panels, Session...) lands on its FIRST page, unless the
+            // behaviour chose one itself by setting routing_page_index in make_menu_items().
+            // Every endpoint owned by this behaviour resolves its jump target through this.
+            if (behaviour->routing_page_index < 0) {
+                if (own_page >= 0 && (!made_custom_pages || own_page < (int)first_custom_page))
+                    behaviour->routing_page_index = own_page;
+                else if (made_custom_pages)
+                    behaviour->routing_page_index = first_custom_page;
             }
 
             if (menuitems->size()>0) {

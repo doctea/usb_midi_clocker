@@ -9,3 +9,272 @@ in the development cycle.
 
 More information about PlatformIO Unit Testing:
 - https://docs.platformio.org/page/plus/unit-testing.html
+
+Standalone USB MIDI host regressions
+
+Connection popup recorder (a host C++ compiler only, no firmware):
+
+    g++ -std=c++11 -Wall -Wextra -Werror -I include test/native/midi_connection_monitor_test.cpp -o midi_connection_monitor_test
+    ./midi_connection_monitor_test
+
+This compiles the real display-free monitor. It checks exact route filtering,
+32-event overflow, held snapshots including all 128 pitches, freeze/clear/close,
+route changes, independent serial tracing, nested dispatch scopes and target
+outcome metadata. It does not exercise the behaviour range/tuning implementation,
+screen layout or physical MIDI delivery.
+
+Connection store and settings (g++ only, no firmware):
+
+    g++ -std=c++11 -Wall -Wextra -I include test/native/midi_connection_policy_test.cpp -o midi_connection_policy_test && ./midi_connection_policy_test
+
+Checks include/midi/midi_connection_store.h: the 128-route limit, slot reuse
+and order, disallowed routes, and saving/loading a connection's settings
+(pause, channel, quantise, follow solo), including bad input.
+
+Notes held on the Harmony target (g++ and midihelpers):
+
+    g++ -std=c++17 -I include -I ../my_libraries/midihelpers/include -I ../my_libraries/midihelpers/test/native/stubs test/native/midi_held_harmony_test.cpp ../my_libraries/midihelpers/src/harmony.cpp ../my_libraries/midihelpers/src/scales.cpp -o midi_held_harmony_test && ./midi_held_harmony_test
+
+Checks include/midi/midi_held_harmony.h: snapping to the held notes, and when a
+change counts as settled.
+
+test/native/midi_connection_store_test.cpp holds the matrix-level tests (pause
+and note cleanup, save/load, routing model and lists, note diagnostics). They
+need the whole matrix manager, which only the removed JS harness could build
+(by cutting it out of the header), so they are not built at the moment.
+
+Restart serial diagnostics (Python 3 and a host C++ compiler):
+
+    python test/restart_serial_host_test.py
+
+This compiles production restart and matrix cleanup methods with Foundling's
+real serial queue and mock transports. It checks that 50-target interrupt
+cleanup leaves room for restart diagnostics, preserves cleanup calls, and keeps
+per-target logging available when the matrix debug flag is enabled. It does
+also check the serial behaviour's FC/FA/F8 submissions, first/every-24th clock
+trace, quiet debug-off path, and missing-output diagnostics. It does not
+verify physical MIDI delivery. Foundling is expected at
+../my_libraries/foundling; Windows uses MSVC (VCVARS64 can override its setup
+script), and other hosts use g++.
+
+CV output regressions (Python 3 and g++, no firmware upload):
+
+    python3 test/cvoutput_midi_host_test.py
+    python3 ../my_libraries/parameters/test_cvoutput.py
+
+The CV MIDI test compiles production routing, pool eligibility, mode changes,
+Park policy, and scene-setting callbacks against mock outputs. It checks
+On/Direct/Off, active-note cleanup, dedicated-note preservation, legacy
+Pooled=false compatibility, and scene round trips. The library test compiles
+the real DAC conversion, MIDI/lock guards, and feedback calibration state,
+including fine-step bounds, adjacent search codes, lock isolation, voltage
+readout, and modulation-only zero base. These do not measure physical CVs.
+
+From the project directory, using Node.js and g++ with UBSan support:
+
+	node test/apc_display_host_test.js
+	node test/scene_load_host_test.js
+	node test/midibass_host_test.js
+	node test/actionlist_host_test.js
+
+These compile extracted production functions with mocked USB hardware, without
+running PlatformIO or installing firmware dependencies. The display/transmit
+test expects USBHost_t36 at ../my_libraries/USBHost_t36; USBHOST_T36_DIR can
+override that location. apc_display and scene_load need Node 14 or later.
+
+Removed (2026-12, they no longer built against the current code): the
+menu_page, usb_reconnect, midi_connections, playback_tick and routing_page JS
+harnesses. They are recoverable from git history.
+
+The APC40 MKII adapter host test (test/apc40mkii_host_test.js) was removed with
+the Session prototype: it extracted code by regex and depended on Session. The
+APC40 library keeps its own C++ tests in ../my_libraries/apc40mkii/tests/. The
+old script is recoverable from the rescue/2026-11-30-before-cleanup tag.
+
+The MIDIBass test compiles the production drone/machinegun behaviour, base
+Note On, and manager bar dispatch with mock transports. It checks source-first
+and target-first registration, eight bars of sustain/release, machinegun modes
+0..4, current/drone display state, ignored-note channels, and cleanup when an
+end-bar callback is missed. It does not validate physical Neutron envelopes.
+
+Device-knob mapping (g++ only, no firmware):
+
+    g++ -std=c++11 -Wall -Wextra -I include test/native/knob_mapping_test.cpp -o knob_mapping_test && ./knob_mapping_test
+
+Checks include/session/knob_mapping.h: detents land exactly on their value,
+every other step stays reachable, and knob positions and values round-trip
+(so rings don't fight slow turns). It does not check how the APC40 feels.
+
+Lane lock button, with long presses (g++ only, no firmware):
+
+    g++ -std=c++11 -Wall -Wextra -I include test/native/lock_button_test.cpp -o lock_button_test && ./lock_button_test
+
+Checks include/session/lock_button.h: press, hold and release from each lock
+state, Shift, and freeze-only lanes. The timing itself is tested in the
+apc40mkii library (tests/apc40_tests.cpp, "long presses").
+
+Clip pads and Clip Stop (what a press does, and what happens at the bar):
+
+    g++ -std=c++11 -Wall -Wextra -I include test/native/clip_lane_test.cpp -o clip_lane_test && ./clip_lane_test
+
+Checks include/session/clip_lane.h: storing, queueing, switching, relaunching,
+holding (at the phrase), cancelling, Clip Stop, let go and deleting a playing
+clip. It does not check the snapshots themselves, the bar timing or the lights.
+
+Session clip memory pool (g++ only, no firmware):
+
+    g++ -std=c++11 -Wall -Wextra -I include test/native/clip_pool_test.cpp -o clip_pool_test && ./clip_pool_test
+
+Checks include/session/clip_pool.h: pieces handed out in order and 8-byte
+aligned, freed gaps reused (first fit), a full pool and a full table, bad or
+double frees refused, and the biggest free piece. It does not check the PSRAM
+placement or how big the pool needs to be.
+
+Lane mute and solo (which connections they silence):
+
+    g++ -std=c++11 -Wall -Wextra -I include test/native/lane_mute_test.cpp -o lane_mute_test && ./lane_mute_test
+
+Checks include/session/lane_mute.h: muting generators and destinations, solo
+keeping what feeds a soloed lane, two solos, "follow solo" for connections not
+on a lane, and mute winning over solo. It does not check the matrix or the
+lights.
+
+Solo buttons (what tapping and holding them does):
+
+    g++ -std=c++11 -Wall -Wextra -I include test/native/solo_buttons_test.cpp -o solo_buttons_test && ./solo_buttons_test
+
+Checks include/session/solo_buttons.h: a tap solos just that lane, a tap on a
+soloed lane un-solos it on release, and pressing while another is held adds or
+removes lanes. It does not check Shift (at the bar) or the lights.
+
+Launch button: Scene Launch buttons and clip pads (press, hold and release):
+
+    g++ -std=c++11 -Wall -Wextra -I include test/native/launch_button_test.cpp -o launch_button_test && ./launch_button_test
+
+Checks include/session/launch_button.h: a tap launches, or cancels something
+already queued; holding waits longer ("later"). It does not check the
+arranger's timing or the lights.
+
+Function knob (a knob built from a getter and setter, e.g. a Turing pattern's
+shuffle group):
+
+    g++ -std=c++11 -Wall -Wextra -I include -I ../my_libraries/foundling/include test/native/function_knob_test.cpp -o function_knob_test && ./function_knob_test
+
+Checks include/session/function_knob.h: reads and writes through its
+functions, keeps values in range, and a two-value knob only ever lands on
+those two values. It does not check the Turing pages themselves.
+
+Note-limit Mode knob (the shared Low · High · Mode knobs' Mode):
+
+    g++ -std=c++11 -Wall -Wextra -I include -I ../my_libraries/foundling/include -isystem ../my_libraries/midihelpers/include test/native/note_limit_modes_test.cpp -o note_limit_modes_test && ./note_limit_modes_test
+
+Checks include/session/note_limit_modes.h against a fake target: each of the
+four positions sets both ends, the knob reads back modes set elsewhere, values
+are clamped, and the flash text. It does not check the Low and High knobs
+(they need the Parameters library) or any behaviour's page.
+
+Session button menu pages:
+
+    g++ -std=c++11 -Wall -Wextra -I include test/native/menu_page_cycle_test.cpp -o menu_page_cycle_test && ./menu_page_cycle_test
+
+Checks include/session/menu_page_cycle.h: presses go through a bank's pages
+then back, Shift goes straight back, and changing bank mid-way keeps the
+place to go back to. It does not check which menu pages each behaviour
+names, or the menu itself.
+
+Old names in saved files:
+
+    g++ -std=c++11 -Wall -Wextra -I include test/native/legacy_names_test.cpp -o legacy_names_test && ./legacy_names_test
+
+Checks include/legacy_names.h's list and include/legacy_name_matcher.h: old
+output, source and pattern names become the new ones, and new names are left
+alone. It does not load a real file.
+
+Saved-projects index:
+
+    g++ -std=c++11 -Wall -Wextra -I include test/native/project_index_test.cpp -o project_index_test && ./project_index_test
+
+Checks include/project_index_core.h: the lowest free project number fills
+gaps, entries stay sorted with one per number, a full index says so,
+project<N> folder names parse, and saved dates format (with "no date" when
+the RTC wasn't set). Also names: they stay with their project, typed ones are
+tidied and cut to fit, and generated ones are at most 15 characters and not
+already used. It does not check the SD scan, name files or the real file dates.
+
+The ActionList test compiles mymenu's display-independent ActionListNavigator
+(menuitems_actionlist_core.h, expected at ../my_libraries/mymenu) and covers
+heading skip and wrap, empty lists, disabled rows, push/pop/back, select
+results, the depth limit, cursor clamping after list changes, and scrolling.
+
+USB MIDI congestion handling
+
+All MIDIDeviceBase send methods retain the direct transmit-buffer path when
+uncongested. When buffers are busy, ordinary MIDI messages use a 32-packet FIFO.
+USBHOST_MIDI_TX_QUEUE_SIZE can override that capacity via a global build flag;
+it must be consistent in the library and application translation units.
+MIDI realtime messages (clock, start, continue, stop, sensing, reset) use a
+separate 16-packet FIFO, bypass ordinary software backlog, and immediately try
+to flush partial USB packets. Each FIFO preserves its own ordering; realtime
+can interleave with SysEx. Already submitted USB packets cannot be overtaken.
+
+Completion and timer callbacks drain at most 16 messages per invocation. Sends
+never spin waiting for USB progress. Default packet storage costs 192 bytes per device,
+plus bookkeeping. Disconnect clears queued messages so they cannot reach a
+replacement device. send_now() explicitly flushes partial packets; it does not
+wait for delivery.
+
+The smaller static ordinary queue saves 4,608 bytes of RAM1 across 12 MIDI slots
+compared with the original 128-packet queues, retaining realtime capacity and
+latency behavior. The host test runs both capacities in static and allocated modes.
+The firmware's 8 KB error / 16 KB warning stack thresholds are unchanged; a
+fresh firmware link must confirm the actual remaining stack reserve.
+
+Optional startup-allocated queue storage
+
+The library defaults to inline static queue arrays; it does not require PSRAM,
+a custom linker, startup allocation, or allocator calls from standard users.
+Define USBHOST_MIDI_TX_QUEUE_ALLOCATOR to opt into pointer-backed storage, using
+the named malloc-compatible allocator. Define it globally for both the library
+and application. Call beginTransmitQueues() once per device in setup(), with
+interrupts enabled and memory initialized, before Usb.begin(); never call it
+from an interrupt. It is idempotent and returns false on allocation failure.
+Failure leaves the direct send path usable, but congested writes are counted as
+drops without dereferencing missing storage. usb_tx reports queue_ready.
+
+Each device makes one allocation for both queues and retains it for its entire
+driver lifetime, including across disconnects. Sending, completion, timers, and
+reconnecting do not allocate/free. Only pointers and bookkeeping remain inline.
+No queued data is submitted directly to USB DMA; it is copied into the existing
+USB transmit buffers, so software queues do not need DMA memory placement.
+
+pcb_studio opts into USBHOST_MIDI_TX_QUEUE_ALLOCATOR=malloc and capacity 128.
+Its linker places the normal heap in RAM2, separate from RAM1 stack, just like
+the standard Teensy 4.1 linker. Queue packet storage is 576 bytes per device
+(6,912 bytes total plus allocator overhead); the two pointers cost 8 bytes per
+device on Teensy. This preserves the larger backlog without requiring PSRAM.
+Other profiles keep the compact static default. On Teensy 4.1, extmem_malloc
+can be chosen explicitly instead for PSRAM with the core's internal-heap fallback;
+malloc was selected here to keep the frequently accessed queues in internal RAM.
+On other targets, check heap placement before assuming it frees stack space.
+
+Queues are finite: sustained overload or a stalled endpoint can still exhaust
+them. The usb_tx console command shows per-slot pending messages, pending
+realtime messages, total dropped messages, and realtime drops (a subset of total).
+Drop counts persist for the slot's driver lifetime, including across reconnects.
+Pending counts exclude packets already in the two hardware transmit buffers.
+trySendNoteOn() reports admission failure without incrementing drop counts,
+allowing the APC display to retain/coalesce pending LED state and retry.
+
+Hardware validation: test high-tempo playback, simultaneous CC/note bursts,
+APC display changes, and hub reconnects; compare usb_tx drop counters before
+and after. Host tests validate logic, not physical USB delivery latency.
+
+The project's modulation when saving, with the real saveloadlib:
+
+    L=../my_libraries/saveloadlib
+    g++ -std=gnu++17 -w -DENABLE_STORAGE -I include -I $L/test/native/stubs -I $L/include test/native/modulation_merge_test.cpp $L/test/native/saveload_test_stubs.cpp $L/src/saveloadlib.cpp $L/src/sl_file_io.cpp -o modulation_merge_test && ./modulation_merge_test
+
+Checks include/session/modulation_merge.h: settings a scene changed keep the
+project's value, the rest take what's playing, and the order stays the
+project's. Also saveloadlib's capture_changed(): it finds what differs from the
+project. It does not check which scenes count, Record, or the files.

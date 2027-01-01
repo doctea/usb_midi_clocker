@@ -1,5 +1,4 @@
-#ifndef BEHAVIOUR_CLOCKED__INCLUDED
-#define BEHAVIOUR_CLOCKED__INCLUDED
+#pragma once
 
 #include "Config.h"
 #include "behaviour_base.h"
@@ -53,7 +52,10 @@ class ClockedBehaviour : virtual public DeviceBehaviourUltimateBase {
         virtual void on_restart() override {
             if (!is_connected()) return;
 
+            Serial_printf(F("%s:\tClockedBehaviour#on_restart\n"), this->get_label());
+
             if (this->clock_enabled) {
+                Serial_printf(F("%s:\tClockedBehaviour#on_restart sending stop then start...\n"), this->get_label());
                 this->sendRealTime(midi::Stop);
                 this->sendRealTime(midi::Start);
                 this->sendNow();
@@ -242,6 +244,12 @@ class DividedClockedBehaviour : public ClockedBehaviour {
 
         virtual void on_restart() override {
             //if (this->debug) Serial.printf(F("%s: on_restart() in DividedClockedBehaviour\n"), this->get_label());
+
+            Serial_printf(
+                "%s: divided restart connected=%d enabled=%d delay=%ld divisor=%lu waiting=%d\n",
+                get_label(), is_connected(), isClockEnabled(),
+                (long)get_delay_ticks(), (unsigned long)get_divisor(), waiting);
+
             if (this->is_connected() && this->clock_enabled) {
                 this->sendRealTime((uint8_t)(midi::Stop)); //sendStop();
                 
@@ -260,15 +268,13 @@ class DividedClockedBehaviour : public ClockedBehaviour {
 
         virtual void setup_saveable_settings() override {
             // mixin: register only own settings; concrete class calls DeviceBehaviourUltimateBase::setup_saveable_settings() first
-            register_setting(new LSaveableSetting<uint32_t>("divisor",               "Clocked", &this->clock_divisor,          [=](uint32_t v) { this->set_divisor(v); },                [=]() -> uint32_t { return this->get_divisor(); }), SL_SCOPE_SCENE);
-            register_setting(new LSaveableSetting<int32_t>( "delay_ticks",           "Clocked", &this->clock_delay_ticks,      [=](int32_t v)  { this->set_delay_ticks(v); },             [=]() -> int32_t  { return this->get_delay_ticks(); }), SL_SCOPE_SCENE);
-            register_setting(new LSaveableSetting<bool>(    "auto_restart_on_change","Clocked", &this->auto_restart_on_change, [=](bool v)     { this->set_auto_restart_on_change(v); },  [=]() -> bool     { return this->should_auto_restart_on_change(); }), SL_SCOPE_SCENE);
-            register_setting(new LSaveableSetting<int8_t>(  "pause_on",              "Clocked", &this->pause_during_delay,     [=](int8_t v)   { this->set_pause_during_delay(v); },       [=]() -> int8_t   { return this->get_pause_during_delay(); }), SL_SCOPE_SCENE);
+            register_setting(new LSaveableSetting<uint32_t>("divisor",               "Clocked", &this->clock_divisor,          [=](uint32_t v) { this->set_divisor(v); },                [=]() -> uint32_t { return this->get_divisor(); }), SL_SCOPE_SCENE | SL_SCOPE_CLIP);
+            register_setting(new LSaveableSetting<int32_t>( "delay_ticks",           "Clocked", &this->clock_delay_ticks,      [=](int32_t v)  { this->set_delay_ticks(v); },             [=]() -> int32_t  { return this->get_delay_ticks(); }), SL_SCOPE_SCENE | SL_SCOPE_CLIP);
+            register_setting(new LSaveableSetting<bool>(    "auto_restart_on_change","Clocked", &this->auto_restart_on_change, [=](bool v)     { this->set_auto_restart_on_change(v); },  [=]() -> bool     { return this->should_auto_restart_on_change(); }), SL_SCOPE_SCENE | SL_SCOPE_CLIP);
+            register_setting(new LSaveableSetting<int8_t>(  "pause_on",              "Clocked", &this->pause_during_delay,     [=](int8_t v)   { this->set_pause_during_delay(v); },       [=]() -> int8_t   { return this->get_pause_during_delay(); }), SL_SCOPE_SCENE | SL_SCOPE_CLIP);
         }
 
         #ifdef ENABLE_SCREEN
             virtual MenuItemList *make_menu_items() override;
         #endif
 };
-
-#endif

@@ -1,5 +1,4 @@
-#ifndef BEHAVIOUR_BEHRINGER_EDGE__INCLUDED
-#define BEHAVIOUR_BEHRINGER_EDGE__INCLUDED
+#pragma once
 
 #include <Arduino.h>
 
@@ -70,7 +69,5 @@ class DeviceBehaviour_Bedge : virtual public DeviceBehaviourUSBBase, virtual pub
 
 //void craftsynth_setOutputWrapper(MIDIOutputWrapper *);
 extern DeviceBehaviour_Bedge *behaviour_bedge;
-
-#endif
 
 #endif

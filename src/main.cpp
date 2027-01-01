@@ -3,10 +3,24 @@
   #define F(X) X
 #endif
 
+// Experimental: do parameter updates inside very fast ISR
+// seems to improve CV input rates, although not output rates?
+// #define PARAMETERS_UPDATED_IN_ISR
+// #define TIME_BETWEEN_CV_INPUT_UPDATES 0 // in milliseconds
+
 #include <Arduino.h>
+
+#if defined(ENABLE_USB_WATCHDOG)
+  #include <Watchdog_t4.h>
+  static WDT_T4<WDT1> runtime_watchdog;
+#endif
 
 #include "BootConfig.h"
 #include "Config.h"
+#ifdef ENABLE_SESSION
+  #include "session/session_lanes.h"
+#endif
+#include "transport_state.h"
 
 #if defined(GDB_DEBUG) or defined(USB_MIDI16_DUAL_SERIAL)
   #include "TeensyDebug.h"
@@ -14,6 +28,17 @@
 #endif
 
 #include "ram_stuff.h"
+
+#ifdef MENU_ITEM_ARENA
+  #include <menu_arena.h>
+  #ifndef MENU_ITEM_ARENA_POOL_SIZE
+    #define MENU_ITEM_ARENA_POOL_SIZE 762144
+  #endif
+#endif
+
+#ifndef VLPP_POOL_SIZE
+  #define VLPP_POOL_SIZE 65536
+#endif
 
 #include "debug.h"
 #ifdef ENABLE_STORAGE
@@ -26,6 +51,7 @@
   #include "menu.h"
   #include "mymenu/menu_debug.h"
   #include "mymenu/menu_system_settings.h"
+  #include "menu_messages.h"
 #endif
 #ifdef ENABLE_REMOTE_VIEWER
   #include "remote_viewer_serial.h"
@@ -42,10 +68,14 @@
     #include "cv_output.h"
 #endif
 
+#include "mymenu/menu_bpm.h"
+
 //#define DEBUG_TICKS
 //#define DEBUG_SEQUENCER
 
 //void on_restart();
+TransportState transport_state;
+
 void do_tick(uint32_t ticks);
 
 #ifdef USE_UCLOCK
@@ -76,6 +106,12 @@ void do_tick(uint32_t ticks);
 #ifdef ENABLE_USB
   #include "usb/multi_usb_handlers.h"
 #endif
+void report_restart_timing();   // usb/multi_usb_handlers.cpp, in every build
+#if defined(ENABLE_USB) && USBHOST_T36_ENABLE_DIAGNOSTICS
+  #define RECORD_USB_PHASE(phase) USBHost::setDiagnosticPhase(USBHost::DiagnosticPhase::phase)
+#else
+  #define RECORD_USB_PHASE(phase) do {} while (0)
+#endif
 #ifdef ENABLE_USBSERIAL
   #include "usb/multi_usbserial_handlers.h"
 #endif
@@ -90,11 +126,16 @@ void do_tick(uint32_t ticks);
 #include "ParameterManager.h"
 
 #include "behaviours/behaviour_manager.h"
+#if defined(ENABLE_APCMINI) && defined(ENABLE_APCMINI_DISPLAY)
+  #include "midi/midi_apcmini_display.h"
+#endif
 
 #include "input_keyboard.h"
 #include "input_ali_controller.h"
 
 #include "profiler.h"
+#include "desktop_hooks.h"
+#include "starter_defaults.h"
 
 #include "__version.h"
 
@@ -111,20 +152,47 @@ void do_tick(uint32_t ticks);
   #define DEBUG_MAIN_PRINTLN(X) {}
 #endif
 
+// Helper function required by TimeLib to sync with the hardware RTC
+time_t getTeensy3Time() {
+  return Teensy3Clock.get();
+}
+
 #ifdef ENABLE_TAPTEMPO
   // todo: probably move this elsewhere?  maybe into the midihelpers library to be a 'default tapper'?
   #include "taptempo.h"
   TapTempoTracker *tapper = new TapTempoTracker();
+
+  static void sync_internal_clock_to_tap(uint32_t observed_at_us, float estimated_bpm) {
+    if (clock_mode != CLOCK_INTERNAL)
+      return;
+    if (estimated_bpm >= BPM_MINIMUM && estimated_bpm <= BPM_MAXIMUM)
+      set_bpm(estimated_bpm);
+    uClock.syncInternalClockToBeat(observed_at_us);
+  }
 #endif
 
 IntervalTimer myTimer;
 void checkClock();
-bool has_cv_clock_ticked();
+bool take_cv_clock_tick(uint32_t &observed_at_us);
 
+#ifdef PARAMETERS_UPDATED_IN_ISR
+  IntervalTimer parameter_timer;
+  void parameter_repeating_callback() {
+    //if (started) {
+        parameter_manager->throttled_update_cv_input__all(TIME_BETWEEN_CV_INPUT_UPDATES, false, false);
+        Serial_println(F("just did parameter_manager->throttled_update_cv_input__all"));
+    //}
+  }
+#endif
 
 // Buffer in EXTMEM (one slow PSRAM malloc); metadata in fast DTCM
-EXTMEM static char vlpp_pool[65536];           // tune this size
+EXTMEM static char vlpp_pool[VLPP_POOL_SIZE];           // tune this size
 static VLPP_ArenaBase vlpp_arena_obj(vlpp_pool, sizeof(vlpp_pool));
+
+#ifdef MENU_ITEM_ARENA
+EXTMEM static char menu_item_pool[MENU_ITEM_ARENA_POOL_SIZE];
+static MenuItemArena menu_item_arena_obj(menu_item_pool, sizeof(menu_item_pool));
+#endif
 
 // Extracted from setup() into its own FLASHMEM function so that its call sites
 // (and the constructors they pull in) do not contribute to setup()'s register-pressure
@@ -136,10 +204,18 @@ FLASHMEM __attribute__((noinline)) static void setup_parameter_inputs_phase() {
     setup_cv_input();
     Debug_printf(F("after setup_cv_input(), free RAM is %u\n"), freeRam());
   #endif
+
   #ifdef ENABLE_PARAMETERS
-    tft_print((char*)"..setup parameters..\n");
+    tft_print((char*)"..setup parameter inputs..\n");
+    setup_parameter_inputs();
+    #ifdef DESKTOP_SIM
+      desktop_setup_parameter_inputs();	// the browser's knobs (include/desktop_hooks.h)
+    #endif
     setup_parameters();
     Debug_printf(F("after setup_parameters(), free RAM is %u\n"), freeRam());
+  #endif
+  #if defined(ENABLE_PARAMETERS) && defined(ENABLE_CV_INPUT)
+    report_cv_input_summary();
   #endif
   /*#ifdef ENABLE_CV_OUTPUT
       setup_cv_output();
@@ -150,9 +226,17 @@ FLASHMEM __attribute__((noinline)) static void setup_parameter_inputs_phase() {
   #endif
 
   #ifdef ENABLE_CV_OUTPUT
+    Wire.begin();
+    // Wire.setClock(100000); // Set I2C clock to 100 khz for CV output devices
+    parameter_manager->probe_i2c_devices(I2CProbeRole::CVOutput);
+    report_i2c_probe(I2CProbeRole::CVOutput);
+
     tft_print((char*)"..setup cv output..\n");
     setup_cv_output_parameter_inputs();
     Debug_printf(F("after setup_cv_output_parameter_inputs(), free RAM is %u\n"), freeRam());
+
+    tft_print((char*)"..strobing CV outputs..\n");
+    strobe_cv_outputs();
   #endif
   #if defined(ENABLE_SCREEN) && defined(ENABLE_PARAMETERS)
     tft_print((char*)"..setup parameter menu..\n");
@@ -167,16 +251,33 @@ FLASHMEM __attribute__((noinline)) static void setup_parameter_inputs_phase() {
 void setup() {
   setup_psram_overclock();
 
+  #ifdef MENU_ITEM_ARENA
+    menu_item_set_arena(&menu_item_arena_obj);
+    menu_item_arena_obj.begin_allocations();
+  #endif
+
   #if defined(GDB_DEBUG) or defined(USB_MIDI16_DUAL_SERIAL)
     debug.begin(SerialUSB1);
   #endif
 
   Serial.begin(115200);
   Serial.setTimeout(0);
+  Serial_printf(
+    "Reset source: SRC_SRSR=%08lX, USB watchdog=%s\n",
+    (unsigned long)SRC_SRSR,
+    #if defined(ENABLE_USB_WATCHDOG)
+      "enabled"
+    #else
+      "disabled"
+    #endif
+  );
+  Serial_flush();
+  #ifdef ENABLE_SERIAL_OUTPUT_QUEUE
+    foundling::serial_output().begin();
+  #endif
   #ifdef WAIT_FOR_SERIAL
     //tft_print("\nWaiting for serial connection..");
     while (!Serial);
-    //tft_print("Connected serial!\n");
     Serial_println(F("Connected serial!")); Serial_flush();
   #endif
 
@@ -185,21 +286,23 @@ void setup() {
   // "frame depth" = _estack - SP   = bytes already consumed by setup()'s prologue (runtime).
   // If static free is low the build script (scripts/check_stack.py) should already have warned;
   // this line ensures the number is always visible in the serial log for post-mortem analysis.
+  #ifdef __arm__
   {
     extern unsigned long _estack, _ebss;
     uint32_t _sp;
     asm volatile("mov %0, sp" : "=r"(_sp));
     uint32_t static_free  = (uint32_t)&_estack - (uint32_t)&_ebss;
     uint32_t frame_depth  = (uint32_t)&_estack - _sp;
-    Serial.printf("Stack: %u bytes static free, setup() frame depth %u bytes\n",
+    Serial_printf("Stack: %u bytes static free, setup() frame depth %u bytes\n",
                   static_free, frame_depth);
     if (static_free < 8192)
-      Serial.printf("*** WARNING: only %u bytes of stack available - likely to crash! ***\n",
+      Serial_printf("*** WARNING: only %u bytes of stack available - likely to crash! ***\n",
                     static_free);
     else if (static_free < 16384)
-      Serial.printf("*** CAUTION: stack headroom is low (%u bytes) ***\n", static_free);
-    Serial.flush();
+      Serial_printf("*** CAUTION: stack headroom is low (%u bytes) ***\n", static_free);
+    Serial_flush();
   }
+  #endif
   
   if (CrashReport) {
     #ifdef WAIT_FOR_SERIAL
@@ -220,23 +323,13 @@ void setup() {
     dump_crashreport_log();
   #endif
 
-
   uint32_t start_millis = millis();
 
   Serial_printf(F("At start of setup(), free RAM is %u\n"), freeRam()); Serial_flush();
-
-
-  // this crashes when run from here...?  but kinda need it activated before setup_behaviour_manager() so that we can load cvoutputparameter calibration?
-  // TODO: so: we need to be able to run something like "post-setup initialisation" on parameters at the end of setup, after everything else is set 
-  //    this would load calibration for cvoutputparameters; and maybe also set up the default connections for parameters; and maybe also send the initial values to the cv outputs
-  //    ..maybe we can do this at the end of setup_parameters()?
-  //    1:30am WAIT WUT its actually loading the calibration values for the cvoutputparameters successfully now?!
-  //    next day: wasn't working again so implemented load_all_parameters() in parameter_manager
-  /*tft_print((char*)"..storage..\n");
-  storage::setup_sd();
-  Serial_printf(F("after setup_sd(), free RAM is %u\n"), freeRam());
-  */
   
+  // Tell TimeLib to sync its software clock with the Teensy hardware RTC
+  setSyncProvider(getTeensy3Time);
+
   vlpp_set_arena(&vlpp_arena_obj);   // call BEFORE sl_setup_all() / menus / etc.
 
   conductor = new Conductor();
@@ -296,7 +389,24 @@ void setup() {
 
   tft_print((char*)"..storage..\n");
   storage::setup_sd();
+  #if defined(ENABLE_USB) && USBHOST_T36_ENABLE_DIAGNOSTICS
+    USBHost::beginDiagnosticProgress();
+    bool usb_watchdog_reset = false;
+    #if defined(ENABLE_USB_WATCHDOG)
+      usb_watchdog_reset = runtime_watchdog.expired();
+    #endif
+    if (storage::log_usb_diagnostics_after_reset(usb_watchdog_reset)) {
+      Serial_println("Previous USB diagnostics appended to usb_debug.log");
+    }
+  #endif
   Debug_printf(F("after setup_sd(), free RAM is %u\n"), freeRam());
+
+  project_index.rescan();
+  Serial_printf(
+    F("Project index: %u saved projects found in %lu us\n"),
+    project_index.count(),
+    (unsigned long)project_index.last_scan_micros
+  );
 
   tft_print((char*)"..setup project..\n");
   project->setup_project();
@@ -314,29 +424,33 @@ void setup() {
   #ifdef ENABLE_STORAGE
     tft_print((char*)"...setup save tree...\n"); Serial_flush();
     debug_free_ram();
+    const uint32_t saveload_setup_start = millis();
     setup_saveloadlib();
+    Serial_printf(F("Session startup: saveload setup %ums\n"),
+        (unsigned)(millis() - saveload_setup_start));
     parameter_manager->save_system_settings_callback = []() -> bool {
       return storage::save_system_settings();
     };
     parameter_manager->load_system_settings_callback = []() -> bool {
       return storage::load_system_settings();
     };
+    const uint32_t system_settings_start = millis();
     storage::load_system_settings();
+    Serial_printf(F("Session startup: system settings %ums\n"),
+        (unsigned)(millis() - system_settings_start));
     debug_free_ram();
     //tft_print((char*)"Finished setting up saveloadlib!"); Serial.flush();
   #endif
 
-  /*
-  #ifdef ENABLE_SEQUENCER
-    tft_print((char*)"..Sequencer..\n");
-    init_sequence();
-    Debug_printf(F("after init_sequence(), free RAM is %u\n"), freeRam());
-  #endif
-  */
-
   #ifdef USE_UCLOCK
     tft_print((char*)"Initialising uClock..\n");
     setup_uclock(do_tick);
+    #ifdef ENABLE_TAPTEMPO
+      tapper->set_tap_observation_callback(sync_internal_clock_to_tap);
+    #endif
+    uClock.setOnOutputPPQNEnd([](uint32_t) {
+      gate_manager->update();
+    });
   #else
     tft_print((char*)"..Cheap clock..\n");
     setup_cheapclock();
@@ -371,7 +485,10 @@ void setup() {
     //tft_clear();
 
     Serial_println(F("About to init menu..")); Serial_flush();
+    const uint32_t menu_start = millis();
     menu->start();
+    Serial_printf(F("Session startup: menu start %ums\n"),
+        (unsigned)(millis() - menu_start));
     Debug_printf(F("after menu->start(), free RAM is %u\n"), freeRam());
     //tft_start();
 
@@ -397,7 +514,7 @@ void setup() {
 
   
   // After setup, check usage:
-  Serial.printf("vlpp arena: %u / %u bytes\n",
+  Serial_printf("vlpp arena: %u / %u bytes\n",
                 vlpp_arena_obj.bytes_used(), vlpp_arena_obj.capacity);
 
 
@@ -408,7 +525,15 @@ void setup() {
   // Re-apply project at end of setup: this runs load + behaviour notification
   // after all major systems are initialized, so migration/save-back paths can
   // execute with a fully ready save tree.
-  project->setProjectNumber(project->current_project_number);
+  #ifdef ENABLE_SD
+    // everything but the system settings as it is now, before any project has loaded: a new song starts from it
+    capture_project_baseline();
+  #endif
+
+  const uint32_t project_load_start = millis();
+  project->loadProjectNumber(project->current_project_number);
+  Serial_printf(F("Session startup: project load %ums\n"),
+      (unsigned)(millis() - project_load_start));
 
   #ifdef USE_UCLOCK
     Serial_println("Starting uClock..."); Serial_flush();
@@ -434,22 +559,114 @@ void setup() {
   tft_print(String(millis()-start_millis-2500).c_str());
   tft_print("ms\n");
 
+  #ifdef ENABLE_SCREEN
+    char startup[20];
+    snprintf(startup, sizeof(startup), "Startup took %lums", (uint32_t)millis()-start_millis-2500);
+    messages_log_add(startup);
+
+    message_flash(startup, "Startup", GREEN);
+  #endif
+
   Serial_println("Finished setup()!");
 
   #ifdef ENABLE_CLOCK_INPUT_CV
-    set_check_cv_clock_ticked_callback(has_cv_clock_ticked);
     myTimer.begin(checkClock, 250); 
   #endif
 
+  #ifdef PARAMETERS_UPDATED_IN_ISR
+    parameter_timer.begin(parameter_repeating_callback, 250); //TIME_BETWEEN_CV_INPUT_UPDATES/1000.0);
+  #endif
+
+  #ifdef ENABLE_STARTER_DEFAULTS
+    apply_starter_defaults_if_fresh();	// include/starter_defaults.h
+  #endif
+
+  #if defined(ENABLE_USB_WATCHDOG)
+    WDT_timings_t watchdog_config;
+    watchdog_config.timeout = 8;
+    runtime_watchdog.begin(watchdog_config);
+  #endif
+
+  #ifdef MENU_ITEM_ARENA
+    menu_item_arena_obj.close_allocations();
+    Serial_printf("MenuItem arena: %lu/%lu bytes used, peak %lu, %lu allocations, %lu heap fallbacks (%lu bytes)\n",
+                  (unsigned long)menu_item_arena_obj.bytes_used(),
+                  (unsigned long)menu_item_arena_obj.bytes_capacity(),
+                  (unsigned long)menu_item_arena_obj.peak_bytes_used(),
+                  (unsigned long)menu_item_arena_obj.allocation_count(),
+                  (unsigned long)menu_item_arena_obj.heap_fallback_count(),
+                  (unsigned long)menu_item_arena_obj.heap_fallback_bytes());
+  #endif
+
+  // passes true so that value is recounted
+  Serial_printf("Free extRAM at boot: %i bytes\n", freeExtRam(true));
 }
 
 //long loop_counter = 0;
+
+#if defined(USE_UCLOCK) && defined(UCLOCK_ENABLE_TRACE)
+bool uclock_trace_output_enabled = false;
+
+static const char *uclock_trace_event_name(uint8_t type) {
+  using TraceType = umodular::clock::uClockClass;
+  switch (type) {
+    case TraceType::TRACE_START: return "start";
+    case TraceType::TRACE_EXTERNAL_PULSE: return "external_pulse";
+    case TraceType::TRACE_EXTERNAL_TIMING_DELTA: return "external_timing_delta";
+    case TraceType::TRACE_PHASE_ERROR: return "phase_error";
+    case TraceType::TRACE_PHASE_LOCK: return "phase_lock";
+    case TraceType::TRACE_TEMPO_CHANGE: return "tempo_change";
+    case TraceType::TRACE_STEP_FIRE: return "step_fire";
+    case TraceType::TRACE_STEP_PHASE_DIVERGED: return "step_phase_diverged";
+    case TraceType::TRACE_SHUFFLE_CHANGE: return "shuffle_change";
+    case TraceType::TRACE_SHUFFLE_STATE: return "shuffle_state";
+    case TraceType::TRACE_INTERNAL_REENTRY: return "internal_reentry";
+    case TraceType::TRACE_EXTERNAL_REENTRY: return "external_reentry";
+    case TraceType::TRACE_EXTERNAL_STALLED: return "external_stalled";
+    case TraceType::TRACE_EXTERNAL_RESUMED: return "external_resumed";
+    case TraceType::TRACE_EXTERNAL_CATCH_UP: return "external_catch_up";
+    case TraceType::TRACE_INVALID_STATE: return "invalid_state";
+    default: return "unknown";
+  }
+}
+
+static void drain_uclock_trace() {
+  if (!uclock_trace_output_enabled)
+    return;
+
+  umodular::clock::uClockClass::TraceEvent event;
+  for (uint8_t count = 0; count < 8 && uClock.popTraceEvent(event); count++) {
+    Serial_printf(
+      "UCLOCK,%lu,%s,tick=%lu,int=%lu,ext=%lu,track=%u,step=%lu,mc=%u,ms=%u,sh=%d,target=%d,value=%ld,state=%u,depth=%u,dropped=%lu\n",
+      (unsigned long)event.timestamp_us,
+      uclock_trace_event_name(event.type),
+      (unsigned long)event.tick,
+      (unsigned long)event.int_clock_tick,
+      (unsigned long)event.ext_clock_tick,
+      (unsigned int)event.track,
+      (unsigned long)event.step,
+      (unsigned int)event.mod_clock_counter,
+      (unsigned int)event.mod_step_counter,
+      (int)event.shuffle_value,
+      (int)event.shuffle_target,
+      (long)event.value,
+      (unsigned int)event.clock_state,
+      (unsigned int)event.handler_depth,
+      (unsigned long)uClock.getTraceDroppedCount());
+  }
+}
+#endif
 
 
 // -----------------------------------------------------------------------------
 // 
 // -----------------------------------------------------------------------------
 void loop() {
+  report_restart_timing();    // usb/multi_usb_handlers.h: how long the last restart held up the clock
+  RECORD_USB_PHASE(SerialIO);
+  #ifdef ENABLE_SERIAL_OUTPUT_QUEUE
+    foundling::serial_output().drain();
+  #endif
   //ATOMIC_BLOCK(ATOMIC_RESTORESTATE)
   {
     if (Serial.getReadError() || Serial.getWriteError()) {
@@ -461,21 +678,28 @@ void loop() {
   }
 
   #ifdef ENABLE_REMOTE_VIEWER
-  read_viewer_serial();
+    read_viewer_serial();
   #endif
   update_serial();
 
+  #if defined(USE_UCLOCK) && defined(UCLOCK_ENABLE_TRACE)
+    drain_uclock_trace();
+  #endif
+  RECORD_USB_PHASE(Loop);
+
   #if defined(ENABLE_TYPING_KEYBOARD) or defined(ENABLE_CONTROLLER_KEYBOARD)
-  if (debug_stress_scene_load && ticks % 6 == 1)  {
-    OnPress(':');
-    OnPress('L');
-    OnPress('J');
-    OnPress('K');
-    OnPress('L');
-    OnPress('J');
-    OnPress('K');
-    OnPress(':');
-  }
+    if (debug_stress_scene_load && ticks % 6 == 1)  {
+      RECORD_USB_PHASE(MenuInputs);
+      OnPress(':');
+      OnPress('L');
+      OnPress('J');
+      OnPress('K');
+      OnPress('L');
+      OnPress('J');
+      OnPress('K');
+      OnPress(':');
+      RECORD_USB_PHASE(Loop);
+    }
   #endif
 
   //#ifdef ENABLE_PROFILER
@@ -497,19 +721,43 @@ void loop() {
 
   #ifdef ENABLE_USB
     if (debug_flag) { Serial_println(F("about to Usb.Task()")); Serial_flush(); }
+    RECORD_USB_PHASE(USBTask);
     ATOMIC_BLOCK(ATOMIC_RESTORESTATE) 
     {
       Usb.Task();
     }
+    RECORD_USB_PHASE(Loop);
     if (debug_flag) { Serial_println(F("just did Usb.Task()")); Serial_flush(); }
   #endif
   //static unsigned long last_ticked_at_micros = 0;
 
+  #ifdef ENABLE_PC_USB_MIDI
+    // Bound device-MIDI latency before the expensive UI/CV/behaviour work.
+    RECORD_USB_PHASE(PCUSBRead);
+    read_usb_from_computer();
+    RECORD_USB_PHASE(Loop);
+  #endif
+
+  RECORD_USB_PHASE(ClockUpdate);
   bool ticked = false;
   //ATOMIC_BLOCK(ATOMIC_RESTORESTATE)
   {
+    #ifdef ENABLE_CLOCK_INPUT_CV
+      uint32_t cv_clock_observed_at_us = 0;
+      bool cv_clock_received = false;
+      RECORD_USB_PHASE(CVClock);
+      ATOMIC_BLOCK(ATOMIC_RESTORESTATE) {
+        cv_clock_received = take_cv_clock_tick(cv_clock_observed_at_us);
+      }
+      if (cv_clock_received)
+        clock_receive_external_pulse_at(CLOCK_EXTERNAL_CV, cv_clock_observed_at_us);
+      RECORD_USB_PHASE(ClockUpdate);
+    #endif
+
     if (debug_flag) { Serial_println(F("about to update_clock_ticks")); Serial_flush(); }
+    RECORD_USB_PHASE(ClockTicks);
     ticked = update_clock_ticks();
+    RECORD_USB_PHASE(ClockUpdate);
     if (debug_flag) { Serial_println(F("just did update_clock_ticks")); Serial_flush(); }
 
     #ifdef USE_UCLOCK
@@ -527,26 +775,47 @@ void loop() {
     #ifdef ENABLE_SCREEN
       if (playing && ticked) {
           if (debug_flag) { Serial_println(F("about to menu->update_ticks")); Serial_flush(); }
+          RECORD_USB_PHASE(MenuTicks);
           menu->update_ticks(ticks);
+          RECORD_USB_PHASE(ClockUpdate);
           if (debug_flag) { Serial_println(F("just did menu->update_ticks")); Serial_flush(); }
       }
     #endif
   }
-  
+  RECORD_USB_PHASE(Loop);
+
+  // a project queued for the next phrase: prepares one clip per pass, or switches when it's time.
+  // Before the queued snapshot load, so a snapshot queued at the phrase goes to the new project.
+  project->loop_queued_load();
+
+  int queued_scene_project = 0;
+  uint8_t queued_scene_number = 0;
+  if (storage::take_queued_scene_load(queued_scene_project, queued_scene_number)
+      && queued_scene_project == project->current_project_number) {
+    project->load_scene(queued_scene_number);
+  }
+  #ifdef ENABLE_SESSION
+    session_loop();
+  #endif
+
   if (!playing || (clock_mode!=CLOCK_INTERNAL || ticked) || (micros() + average_loop_micros) < (last_ticked_at_micros + micros_per_tick)) {
     // hmm actually if we just ticked then we potentially have MORE time to work with than if we havent just ticked..!
     #ifdef ENABLE_SCREEN
       ///Serial_println("going into menu->display and then pausing 1000ms: "); Serial_flush();
       static unsigned long last_drawn;
-      bool screen_was_drawn = false;      //ATOMIC_BLOCK(ATOMIC_RESTORESTATE) 
+      // bool screen_was_drawn = false;      //ATOMIC_BLOCK(ATOMIC_RESTORESTATE) 
       {
         if (debug_flag) { Serial_println(F("about to menu->update_inputs")); Serial_flush(); }
         #ifdef ENABLE_REMOTE_VIEWER
+        RECORD_USB_PHASE(ViewerCommands);
         dispatch_viewer_commands();
+        RECORD_USB_PHASE(Loop);
         #endif
         static bool first_run = true;
         if (!first_run) {
+          RECORD_USB_PHASE(MenuInputs);
           menu->update_inputs();
+          RECORD_USB_PHASE(Loop);
         }
         first_run = false;
         if (debug_flag) { Serial_println(F("just did menu->update_inputs")); Serial_flush(); }
@@ -557,24 +826,29 @@ void loop() {
         if (debug_flag) menu->debug = true;
         //ATOMIC_BLOCK(ATOMIC_RESTORESTATE) 
         {
+          RECORD_USB_PHASE(MenuDisplay);
           menu->display(); //update(ticks);
+          RECORD_USB_PHASE(Loop);
           if (debug_flag) { Serial_println(F("just did menu->display")); Serial_flush(); }
           //Serial_printf("display() took %ums..", millis()-before_display);
           last_drawn = millis();
-          screen_was_drawn = true;
+          // screen_was_drawn = true;
         }
       }
       //delay(1000); Serial_println("exiting sleep after menu->display"); Serial_flush();
     #endif
 
-    //#ifdef ENABLE_CV_INPUT
+
+    #ifndef PARAMETERS_UPDATED_IN_ISR
       //ATOMIC_BLOCK(ATOMIC_RESTORESTATE)
       {
         //if (!screen_was_drawn) {
           //__disable_irq();
           //parameter_manager->throttled_update_cv_inputs(TIME_BETWEEN_CV_INPUT_UPDATES);
           if (debug_flag) { Serial_println(F("about to parameter_manager->throttled_update_cv_input__all")); Serial_flush(); }
+          RECORD_USB_PHASE(CVInputs);
           parameter_manager->throttled_update_cv_input__all(TIME_BETWEEN_CV_INPUT_UPDATES, false, false);
+          RECORD_USB_PHASE(Loop);
           if (debug_flag) { Serial_println(F("just did parameter_manager->throttled_update_cv_input__all")); Serial_flush(); }
           //__enable_irq();                              
         //}
@@ -582,7 +856,7 @@ void loop() {
           //parameter_manager->update_mixers();
         }
       }
-    //#endif
+    #endif
   }
 
   // only update from main loop if we're paused, so that we can still see effect of manual updating of gates etc
@@ -590,28 +864,46 @@ void loop() {
   {
     if (!playing) {
       if (debug_flag) { Serial_println(F("about to gate_manager->update();")); Serial_flush(); }
+      RECORD_USB_PHASE(GateUpdate);
       gate_manager->update(); 
+      RECORD_USB_PHASE(Loop);
       if (debug_flag) { Serial_println(F("just did gate_manager->update();")); Serial_flush(); }
     }
   }
 
+  // sounding notes follow the notes held on the matrix's Harmony target
+  if (midi_matrix_manager != nullptr)
+    midi_matrix_manager->update_held_harmony();
+
   ATOMIC_BLOCK(ATOMIC_RESTORESTATE) 
   {
     if (debug_flag) { Serial_println(F("about to behaviour_manager->do_reads()..")); Serial_flush(); }
+    RECORD_USB_PHASE(BehaviourReads);
     behaviour_manager->do_reads();
+    RECORD_USB_PHASE(Loop);
     if (debug_flag) { Serial_println(F("just did behaviour_manager->do_reads()")); Serial_flush(); }
   }
 
   ATOMIC_BLOCK(ATOMIC_RESTORESTATE)
   { 
     if (debug_flag) { Serial_println(F("about to behaviour_manager->do_loops()..")); Serial_flush(); }
+    RECORD_USB_PHASE(BehaviourLoops);
     behaviour_manager->do_loops();
+    RECORD_USB_PHASE(Loop);
     if (debug_flag) { Serial_println(F("just did behaviour_manager->do_loops()")); Serial_flush(); }
   }
 
+  #if defined(ENABLE_APCMINI) && defined(ENABLE_APCMINI_DISPLAY)
+    RECORD_USB_PHASE(APCDisplay);
+    apcdisplay_flush_pending();
+    RECORD_USB_PHASE(Loop);
+  #endif
+
   #ifdef ENABLE_TAPTEMPO
     // do tap tempo update 
+    RECORD_USB_PHASE(TapTempo);
     tapper->clock_tempo_update();
+    RECORD_USB_PHASE(Loop);
     //if (ticked)
     //  tapper->tick(ticks);
   #endif
@@ -620,11 +912,15 @@ void loop() {
     //ATOMIC_BLOCK(ATOMIC_RESTORESTATE)
     {
       if (debug_flag) { Serial_println(F("about to update_usb_midi_device_connections();..")); Serial_flush(); }
+      RECORD_USB_PHASE(MIDIReconnect);
       update_usb_midi_device_connections();
+      RECORD_USB_PHASE(Loop);
       if (debug_flag) { Serial_println(F("just did update_usb_midi_device_connections();..")); Serial_flush(); }
       #ifdef ENABLE_USBSERIAL
         if (debug_flag) { Serial_println(F("about to update_usbserial_device_connections();..")); Serial_flush(); }
+        RECORD_USB_PHASE(SerialReconnect);
         update_usbserial_device_connections();
+        RECORD_USB_PHASE(Loop);
         if (debug_flag) { Serial_println(F("just did update_usbserial_device_connections();..")); Serial_flush(); }
       #endif 
       //Serial_println("finished calling update_usb_xxx_device_connections.."); Serial_flush();
@@ -632,9 +928,12 @@ void loop() {
     }
 
     //ATOMIC_BLOCK(ATOMIC_RESTORESTATE) 
-    {      
+    {
       if (debug_flag) { Serial_println(F("about to read_usb_from_computer();..")); Serial_flush(); }
-      read_usb_from_computer();   // this is what sets should tick flag so should do this as early as possible before main loop start (or as late as possible in previous loop)
+      // we do this again here because it reduces latency; i have AI's assurance that it should not cause any problems (lol)
+      RECORD_USB_PHASE(PCUSBRead);
+      read_usb_from_computer();
+      RECORD_USB_PHASE(Loop);
       if (debug_flag) { Serial_println(F("just did read_usb_from_computer();..")); Serial_flush(); }
     }
   #endif
@@ -642,7 +941,9 @@ void loop() {
   #if defined(ENABLE_TYPING_KEYBOARD) or defined(ENABLE_CONTROLLER_KEYBOARD)
     // process any events that are waiting from the usb keyboard handler
     if (debug_flag) { Serial_println(F("about to process_key_buffer();..")); Serial_flush(); }
+    RECORD_USB_PHASE(Keyboard);
     process_key_buffer();
+    RECORD_USB_PHASE(Loop);
     if (debug_flag) { Serial_println(F("just did process_key_buffer();..")); Serial_flush(); }
   #endif
 
@@ -659,6 +960,11 @@ void loop() {
     average_loop_micros = micros() - start_loop_micros_stamp;
   #endif
   if(debug_flag) { Serial_println(F("reached end of loop()!")); Serial_flush(); }
+
+  RECORD_USB_PHASE(LoopComplete);
+  #if defined(ENABLE_USB_WATCHDOG)
+    runtime_watchdog.feed();
+  #endif
 }
 
 // (should be) called inside interrupt
@@ -666,7 +972,7 @@ void do_tick(uint32_t in_ticks) {
   uint32_t start_time = micros();
   //ATOMIC_BLOCK(ATOMIC_RESTORESTATE) {
 
-  bool debug = debug_flag;
+  // bool debug = debug_flag;
   /*#ifdef DEBUG_TICKS
       unsigned int delta = millis()-last_ticked_at_micros;
 
@@ -689,11 +995,16 @@ void do_tick(uint32_t in_ticks) {
   if (last_processed_tick == in_ticks) {
     //if (debug) { 
       Serial_println(F("do_tick(): already done this tick, returning")); Serial_flush(); 
+      Serial_printf("do_tick(): already processed tick %u, returning\n", in_ticks);
     //}
     return;   // already did this tick
   }
 
   ::ticks = in_ticks;
+
+  // static uint32_t last_ticked_at_millis = millis();
+  // // Serial.printf("- do_tick(): received tick %u at %u\t(interval was %u)\n", in_ticks, millis(), millis() - last_ticked_at_millis);
+  // last_ticked_at_millis = millis();
 
   // original restart check+code went here? -- seems like better timing with bamble etc when call this here
   if (is_restart_on_next_bar() && is_bpm_on_bar(ticks)) {
@@ -707,6 +1018,10 @@ void do_tick(uint32_t in_ticks) {
     // it will be set to 0 there — naturally blocking the redundant uClock do_tick(0).
     in_ticks = ::ticks;
   }
+
+  // if (is_bpm_on_sixteenth(ticks)) {
+  //   Serial.printf("\n--- step %u \t(tick %u) ---\n", BPM_CURRENT_STEP_OF_PHRASE, ticks);
+  // }
 
   if (is_bpm_on_phrase(ticks)) {
     DEBUG_MAIN_PRINTLN(F("do_tick(): about to project.on_phrase()"));
@@ -722,6 +1037,9 @@ void do_tick(uint32_t in_ticks) {
     DEBUG_MAIN_PRINTLN(F("do_tick(): just did behaviour_manager->do_bar()"));
   } else if (is_bpm_on_phrase(ticks+1)) {
     behaviour_manager->do_end_phrase_pre_clock(BPM_CURRENT_PHRASE);
+  }
+  if (is_bpm_on_phrase(ticks + PROJECT_SWITCH_TICKS_EARLY)) {
+    project->on_phrase_ending_tick();     // only raises a flag: the main loop switches a queued project
   }
 
   DEBUG_MAIN_PRINTLN(F("do_tick(): about to behaviour_manager->do_pre_clock()"));
@@ -752,13 +1070,9 @@ void do_tick(uint32_t in_ticks) {
     drums_loop_track.process_tick(ticks);
   #endif
 
-  DEBUG_MAIN_PRINTLN(F("in do_tick() about to behaviour_manager->send_clocks()")); Serial_flush();
+  DEBUG_MAIN_PRINTLN(F("in do_tick() about to behaviour_manager->send_clocks()"));
   behaviour_manager->send_clocks();
-  DEBUG_MAIN_PRINTLN(F("in do_tick() just did behaviour_manager->send_clocks()")); Serial_flush();
-
-  DEBUG_MAIN_PRINTLN(F("in do_tick() about to gate_manager->update()")); Serial_flush();
-  gate_manager->update(); 
-  DEBUG_MAIN_PRINTLN(F("in do_tick() just did gate_manager->update()")); Serial_flush();
+  DEBUG_MAIN_PRINTLN(F("in do_tick() just did behaviour_manager->send_clocks()"));
 
   // done doesn't end properly for usb behaviours if do_end_bar here!
 
@@ -774,10 +1088,10 @@ void do_tick(uint32_t in_ticks) {
     }
   #endif*/
 
-  DEBUG_MAIN_PRINTLN(F("in do_tick() about to behaviour_manager->do_ticks()")); Serial_flush();
+  DEBUG_MAIN_PRINTLN(F("in do_tick() about to behaviour_manager->do_ticks()"));
   parameter_manager->tick_sh();
   behaviour_manager->do_ticks(in_ticks);
-  DEBUG_MAIN_PRINTLN(F("in do_tick() just did behaviour_manager->do_ticks()")); Serial_flush();
+  DEBUG_MAIN_PRINTLN(F("in do_tick() just did behaviour_manager->do_ticks()"));
 
   //parameter_manager->update_mixers();
 

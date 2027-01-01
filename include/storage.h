@@ -13,10 +13,15 @@ namespace storage {
 
   #define FILEPATH_PROJECT_FOLDER_FORMAT    "project%i"
   #define FILEPATH_SCENE_FORMAT           "project%i/sequences/sequence%i.txt"
+  #define FILEPATH_SCENE_FOLDER_FORMAT    "project%i/sequences"
+  #define FILEPATH_LOOP_FOLDER_FORMAT     "project%i/loops"
   #define FILEPATH_SECTION_FORMAT           "project%i/sections/section%i.txt"
   #define FILEPATH_PLAYLIST_FORMAT          "project%i/playlist.txt"
   #define FILEPATH_PROJECT_SETTINGS_FORMAT  "project%i/project.txt"
+  #define FILEPATH_PROJECT_NAME_FORMAT      "project%i/name.txt"
   #define FILEPATH_LOOP_FORMAT              "project%i/loops/loop%i.txt"
+  #define FILEPATH_CLIPS_FOLDER_FORMAT      "project%i/clips"
+  #define FILEPATH_CLIP_FORMAT              "project%i/clips/lane%u-clip%u.txt"   // lane and clip from 1
   #define FILEPATH_SYSTEM_SETTINGS          "system.txt"
   #define FILEPATH_CALIBRATION_FORMAT       "calibration_voltage_source_%i.txt"
 
@@ -120,7 +125,7 @@ namespace storage {
   // File format produced: "scene~key=value" lines (new format).
   // Old flat "key=value" lines are still accepted on load for backward compatibility.
   //
-  // Quick scene switching (future): pre-load scenes as in-RAM LinkedList<String>
+  // Quick scene switching (future): pre-load scenes as in-RAM GenericList<String>
   // or shadow savestate instances at project-open time; apply_scene() then replays
   // them through load_line() with no SD I/O required.
   //
@@ -162,6 +167,8 @@ namespace storage {
 
   bool save_scene(int project_number, uint8_t preset_number, savestate *input, bool debug = false);
   bool load_scene(int project_number, uint8_t preset_number, savestate *input, bool debug = false);
+  void queue_scene_load(int project_number, uint8_t scene_number);
+  bool take_queued_scene_load(int& project_number, uint8_t& scene_number);
   bool save_system_settings(bool debug = false);
   bool load_system_settings(bool debug = false);
   FLASHMEM void setup_sd();
@@ -170,6 +177,11 @@ namespace storage {
   FLASHMEM void dump_crashreport_log();
   FLASHMEM void clear_crashreport_log();
   FLASHMEM void force_crash();
+  #ifdef ENABLE_USB
+    FLASHMEM bool log_usb_diagnostics_after_reset(bool watchdog_reset);
+    FLASHMEM void dump_usb_diagnostic_log();
+    FLASHMEM void clear_usb_diagnostic_log();
+  #endif
 
   void make_project_folders(int project_number);
 

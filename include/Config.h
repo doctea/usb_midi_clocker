@@ -1,5 +1,7 @@
 #pragma once
 
+#include <shared_debug.h>
+
 ///// DEBUG options
 /////////////////// now moved to BootConfig.h  #define WAIT_FOR_SERIAL         // wait for serial terminal before starting setup -- for debugging startup
 //#define DEBUG_LOOP_LOADER     // debug LOOPER file loading
@@ -25,6 +27,10 @@
 
 #ifdef ENABLE_ARRANGER
     #define ENABLE_PROGRESSION
+#endif
+// Session lanes/clips (docs/rescue/05-session-v1.md); lane assignments are saved with the project
+#if defined(ENABLE_STORAGE) && !defined(DISABLE_SESSION)
+    #define ENABLE_SESSION
 #endif
 #if defined(ENABLE_PROGRESSION) && defined(ENABLE_SCALES)
     #define ENABLE_APCMINI_PROGRESSIONS
@@ -75,7 +81,7 @@
         #define MENU_MS_BETWEEN_REDRAW  75
     #elif defined(TFT_ILI9341_T3N)
         #define DisplayTranslator_Configured DisplayTranslator_ILI9341_T3N
-        #define MENU_MS_BETWEEN_REDRAW  20
+        #define MENU_MS_BETWEEN_REDRAW  10
     #endif
 #endif
 
@@ -103,7 +109,15 @@
     #endif
 #endif
 
-#define ENABLE_USB          // USB host behaviours
+#if !defined(DESKTOP_SIM) || defined(ENABLE_WEB_USB)
+	// USB host behaviours. The desktop sim has no USB host; the browser build (ENABLE_WEB_USB)
+	// plugs Web MIDI ports into its USB slots, so the devices' behaviours work there too.
+	#define ENABLE_USB
+#endif
+#if defined(ENABLE_USB) || defined(DESKTOP_SIM)
+	#define ENABLE_PC_USB_MIDI          // MIDI to/from the computer (usbMIDI; the sim maps it to Windows MIDI ports)
+	#define ENABLE_PC_MIDI_BEHAVIOUR    // "PC MIDI" behaviour: clock and configurable CCs out to the computer
+#endif
 #define ENABLE_CV_GATE_OUTPUT    // clock and sequencer outputs
 
 #ifdef ENABLE_USB
@@ -112,9 +126,11 @@
 
     // enable a USB AliExpress keyboard eg https://www.aliexpress.com/item/1005006353228764.html
     // todo: automatic detection of appropriate device
-    #define ENABLE_CONTROLLER_KEYBOARD
+    #ifndef DESKTOP_SIM     // the browser build's USB is MIDI devices only
+        #define ENABLE_CONTROLLER_KEYBOARD
+    #endif
 
-    #if defined(PCB_STUDIO)
+    #if defined(PCB_STUDIO) && !defined(DESKTOP_SIM)
         // enable USB devices that present as serial interfaces but support MIDI
         #define ENABLE_USBSERIAL
         #ifdef ENABLE_USBSERIAL
@@ -124,23 +140,20 @@
 #endif
 
 #define ENABLE_TURINGMACHINE
+#define ENABLE_ACID
 #define ENABLE_FLEXIARP
 
 // enable MIDI looping for MPK49
 #ifdef PCB_STUDIO
     #define ENABLE_LOOPER
     #define ENABLE_LOOPER_PIANOROLL // enable piano roll looper display
-    #define ENABLE_WORKSHOP_COMPUTER
+    #ifdef ENABLE_USB
+        #define ENABLE_WORKSHOP_COMPUTER    // a USB device
+    #endif
 #endif
 
 // enable MIDI looping for drumkit - experimental
 //#define ENABLE_DRUM_LOOPER
-
-// enable Neutron behaviour
-#ifdef PCB_STUDIO
-    //#define ENABLE_NEUTRON    // now done in ConfigMidi.h
-    #define DEFAULT_NEUTRON_OCTAVE 3    // set to -1 for 'disabled'
-#endif
 
 #ifdef PCB_GO
     #define ENABLE_TD3    
@@ -164,10 +177,6 @@
     #define ENABLE_MIDIMUSO_4MV MIDI4
 #endif
 
-// so i can see how this is working while devving the cv output stuff
-// TODO: disable this when not needed
-//#define ENABLE_MIDIMUSO_4MV MIDI4
-
 // serial MIDI devices
 // these are now defined in ConfigMidi.h instead
 
@@ -175,9 +184,15 @@
     #define ENABLE_APCMINI
     #define ENABLE_APCMINI_DISPLAY
 
+    #ifdef PCB_STUDIO
+        #define ENABLE_APC40MKII
+        #define ENABLE_APCKEY25
+    #endif
+
     #define ENABLE_BEATSTEP
     //#define ENABLE_BEATSTEP_2       // experimental support for having two beatsteps attached
     #define ENABLE_BEATSTEP_SYSEX   // extra beatstep functionality
+    //#define ENABLE_BEATSTEP_STOCK_FIRMWARE   // also control stock (or pre-v10 patched) BeatStep firmware: settings, memory recall and step edits by SysEx, and the "Quantise" hold until the phrase end. off: those need the patched firmware
     ////#define ENABLE_BAMBLE
     ////#define ENABLE_BAMBLE_INPUT   // for collecting input from bambleweeny
     ////#define ENABLE_BAMBLE_OUTPUT  // for sending on the bamble ch1-4

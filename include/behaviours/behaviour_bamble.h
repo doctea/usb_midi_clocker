@@ -289,11 +289,11 @@ class DeviceBehaviour_Bamble : virtual public DeviceBehaviourUSBBase, public Div
         virtual void self_register_midi_matrix_targets(MIDIMatrixManager *midi_matrix_manager) {
             // register multiple inputs / outputs
 
-            midi_matrix_manager->register_target(make_midioutputwrapper((const char*)"USB : Bamble : ch 1", this, 1));
-            midi_matrix_manager->register_target(make_midioutputwrapper((const char*)"USB : Bamble : ch 2", this, 2));
-            midi_matrix_manager->register_target(make_midioutputwrapper((const char*)"USB : Bamble : ch 3", this, 3));
-            midi_matrix_manager->register_target(make_midioutputwrapper((const char*)"USB : Bamble : ch 4", this, 4));
-            midi_matrix_manager->register_target(make_midioutputwrapper((const char*)"USB : Bamble : drums",this, 10));
+            midi_matrix_manager->register_target(make_midioutputwrapper((const char*)"USB : Bamble : ch 1", this, 1), "USB : Bamble : ch 1", nullptr, "ch1");
+            midi_matrix_manager->register_target(make_midioutputwrapper((const char*)"USB : Bamble : ch 2", this, 2), "USB : Bamble : ch 2", nullptr, "ch2");
+            midi_matrix_manager->register_target(make_midioutputwrapper((const char*)"USB : Bamble : ch 3", this, 3), "USB : Bamble : ch 3", nullptr, "ch3");
+            midi_matrix_manager->register_target(make_midioutputwrapper((const char*)"USB : Bamble : ch 4", this, 4), "USB : Bamble : ch 4", nullptr, "ch4");
+            midi_matrix_manager->register_target(make_midioutputwrapper((const char*)"USB : Bamble : drums",this, 10), "USB : Bamble : drums", nullptr, "drums");
         }
 
         //FLASHMEM // error: virtual MenuItemList* DeviceBehaviour_Bamble::make_menu_items() causes a section type conflict with virtual void DeviceBehaviour_Bamble::add_adhsr_parameters(const char*, int, int)
@@ -337,11 +337,11 @@ class DeviceBehaviour_Bamble : virtual public DeviceBehaviourUSBBase, public Div
 
         #ifdef ENABLE_BAMBLE_INPUT
             virtual void self_register_midi_matrix_sources(MIDIMatrixManager *midi_matrix_manager) {
-                this->source_ids[0] = midi_matrix_manager->register_source(this, "bamble_input_ch1");
-                this->source_ids[1] = midi_matrix_manager->register_source(this, "bamble_input_ch2");
-                this->source_ids[2] = midi_matrix_manager->register_source(this, "bamble_input_ch3");
-                this->source_ids[3] = midi_matrix_manager->register_source(this, "bamble_input_ch4");
-                this->source_ids[4] = midi_matrix_manager->register_source(this, "bamble_input_ch16");
+                this->source_ids[0] = midi_matrix_manager->register_source(this, "bamble_input_ch1", 1, "In ch1");
+                this->source_ids[1] = midi_matrix_manager->register_source(this, "bamble_input_ch2", 2, "In ch2");
+                this->source_ids[2] = midi_matrix_manager->register_source(this, "bamble_input_ch3", 3, "In ch3");
+                this->source_ids[3] = midi_matrix_manager->register_source(this, "bamble_input_ch4", 4, "In ch4");
+                this->source_ids[4] = midi_matrix_manager->register_source(this, "bamble_input_ch16", 16, "In ch16");
             }
 
             // special version that uses source_ids array based on incoming channel to route
@@ -447,36 +447,20 @@ class DeviceBehaviour_Bamble : virtual public DeviceBehaviourUSBBase, public Div
             DeviceBehaviourUltimateBase::setup_saveable_settings();
             DividedClockedBehaviour::setup_saveable_settings();
 
-            register_setting(new SaveableSetting<DeviceBehaviour_Bamble, int8_t>  ("euclidian_mode",       "Euclidian", this, &this->demo_mode,                      nullptr, nullptr, &DeviceBehaviour_Bamble::setDemoMode,                    &DeviceBehaviour_Bamble::getDemoMode), SL_SCOPE_SCENE);
-            register_setting(new SaveableSetting<DeviceBehaviour_Bamble, bool>    ("fills_mode",           "Euclidian", this, &this->fills_mode,                      nullptr, nullptr, &DeviceBehaviour_Bamble::setFillsMode,                   &DeviceBehaviour_Bamble::getFillsMode), SL_SCOPE_SCENE);
-            register_setting(new SaveableSetting<DeviceBehaviour_Bamble, float>   ("density",              "Euclidian", this, &this->density,                         nullptr, nullptr, &DeviceBehaviour_Bamble::setDensity,                     &DeviceBehaviour_Bamble::getDensity), SL_SCOPE_SCENE);
-            register_setting(new SaveableSetting<DeviceBehaviour_Bamble, int8_t>  ("mutate_low",           "Mutate",    this, &this->minimum_pattern,                nullptr, nullptr, &DeviceBehaviour_Bamble::setMinimumPattern,              &DeviceBehaviour_Bamble::getMinimumPattern), SL_SCOPE_SCENE);
-            register_setting(new SaveableSetting<DeviceBehaviour_Bamble, int8_t>  ("mutate_high",          "Mutate",    this, &this->maximum_pattern,                nullptr, nullptr, &DeviceBehaviour_Bamble::setMaximumPattern,              &DeviceBehaviour_Bamble::getMaximumPattern), SL_SCOPE_SCENE);
-            register_setting(new SaveableSetting<DeviceBehaviour_Bamble, uint16_t>("mutate_seed_modifier", "Mutate",    this, &this->euclidian_seed_modifier,         nullptr, nullptr, &DeviceBehaviour_Bamble::setEuclidianSeedModifier,      &DeviceBehaviour_Bamble::getEuclidianSeedModifier), SL_SCOPE_SCENE);
-            register_setting(new SaveableSetting<DeviceBehaviour_Bamble, bool>    ("reset_before_mutate",  "Mutate",    this, &this->euclidian_reset_before_mutate, nullptr, nullptr, &DeviceBehaviour_Bamble::setEuclidianResetBeforeMutate, &DeviceBehaviour_Bamble::getEuclidianResetBeforeMutate), SL_SCOPE_SCENE);
-            register_setting(new SaveableSetting<DeviceBehaviour_Bamble, bool>    ("seed_use_phrase",      "Mutate",    this, &this->euclidian_seed_use_phrase,      nullptr, nullptr, &DeviceBehaviour_Bamble::setEuclidianSeedUsePhrase,     &DeviceBehaviour_Bamble::getEuclidianSeedUsePhrase), SL_SCOPE_SCENE);
+            register_setting(new SaveableSetting<DeviceBehaviour_Bamble, int8_t>  ("euclidian_mode",       "Euclidian", this, &this->demo_mode,                      nullptr, nullptr, &DeviceBehaviour_Bamble::setDemoMode,                    &DeviceBehaviour_Bamble::getDemoMode), SL_SCOPE_SCENE | SL_SCOPE_CLIP);
+            register_setting(new SaveableSetting<DeviceBehaviour_Bamble, bool>    ("fills_mode",           "Euclidian", this, &this->fills_mode,                      nullptr, nullptr, &DeviceBehaviour_Bamble::setFillsMode,                   &DeviceBehaviour_Bamble::getFillsMode), SL_SCOPE_SCENE | SL_SCOPE_CLIP);
+            register_setting(new SaveableSetting<DeviceBehaviour_Bamble, float>   ("density",              "Euclidian", this, &this->density,                         nullptr, nullptr, &DeviceBehaviour_Bamble::setDensity,                     &DeviceBehaviour_Bamble::getDensity), SL_SCOPE_SCENE | SL_SCOPE_CLIP);
+            register_setting(new SaveableSetting<DeviceBehaviour_Bamble, int8_t>  ("mutate_low",           "Mutate",    this, &this->minimum_pattern,                nullptr, nullptr, &DeviceBehaviour_Bamble::setMinimumPattern,              &DeviceBehaviour_Bamble::getMinimumPattern), SL_SCOPE_SCENE | SL_SCOPE_CLIP);
+            register_setting(new SaveableSetting<DeviceBehaviour_Bamble, int8_t>  ("mutate_high",          "Mutate",    this, &this->maximum_pattern,                nullptr, nullptr, &DeviceBehaviour_Bamble::setMaximumPattern,              &DeviceBehaviour_Bamble::getMaximumPattern), SL_SCOPE_SCENE | SL_SCOPE_CLIP);
+            register_setting(new SaveableSetting<DeviceBehaviour_Bamble, uint16_t>("mutate_seed_modifier", "Mutate",    this, &this->euclidian_seed_modifier,         nullptr, nullptr, &DeviceBehaviour_Bamble::setEuclidianSeedModifier,      &DeviceBehaviour_Bamble::getEuclidianSeedModifier), SL_SCOPE_SCENE | SL_SCOPE_CLIP);
+            register_setting(new SaveableSetting<DeviceBehaviour_Bamble, bool>    ("reset_before_mutate",  "Mutate",    this, &this->euclidian_reset_before_mutate, nullptr, nullptr, &DeviceBehaviour_Bamble::setEuclidianResetBeforeMutate, &DeviceBehaviour_Bamble::getEuclidianResetBeforeMutate), SL_SCOPE_SCENE | SL_SCOPE_CLIP);
+            register_setting(new SaveableSetting<DeviceBehaviour_Bamble, bool>    ("seed_use_phrase",      "Mutate",    this, &this->euclidian_seed_use_phrase,      nullptr, nullptr, &DeviceBehaviour_Bamble::setEuclidianSeedUsePhrase,     &DeviceBehaviour_Bamble::getEuclidianSeedUsePhrase), SL_SCOPE_SCENE | SL_SCOPE_CLIP);
 
             const unsigned int size = NUM_EUCLIDIAN_PATTERNS;
             for (unsigned int i = 0 ; i < size ; i++) {
-                register_setting(new SaveableParameterPatternEnabled(this, i), SL_SCOPE_SCENE);
+                register_setting(new SaveableParameterPatternEnabled(this, i), SL_SCOPE_SCENE | SL_SCOPE_CLIP);
             }
         }
-
-        /*virtual void save_pattern_add_lines(LinkedList<String> *lines) override {
-            DeviceBehaviourUltimateBase::save_pattern_add_lines(lines);
-            //DividedClockedBehaviour::save_pattern_add_lines(lines);
-
-            // save out the 'saveable parameters'
-            //this->save_sequence_add_lines_saveable_parameters(lines);
-
-            const int size = NUM_EUCLIDIAN_PATTERNS;
-            for (int i = 0 ; i < size ; i++) {
-                lines->add(
-                    String(F("pattern_enable_")) + String(i) + String('=') + 
-                    String(this->patterns[i].current_state?F("enabled"):F("disabled"))
-                );
-            }
-        }*/
 
         /*virtual bool load_parse_key_value(String key, String value) override {
             if (key.startsWith(F("pattern_enable_"))) {

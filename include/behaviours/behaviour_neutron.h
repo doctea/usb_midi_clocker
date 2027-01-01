@@ -17,7 +17,6 @@ class DeviceBehaviour_Neutron : virtual public DeviceBehaviourSerialBase, virtua
     using DeviceBehaviourSerialBase::receives_midi_notes;
     using DeviceBehaviourSerialBase::transmits_midi_notes;
     //using ClockedBehaviour::transmits_midi_notes;
-    //using MIDIBassBehaviour::on_bar;
 
     using MIDIBassBehaviour::sendNoteOff;
     using MIDIBassBehaviour::sendNoteOn;
@@ -26,6 +25,10 @@ class DeviceBehaviour_Neutron : virtual public DeviceBehaviourSerialBase, virtua
     public:
         virtual const char *get_label() override {
             return (char*)"Neutron";
+        }
+        // Session: can go on a lane (session/session_lanes.h)
+        virtual LaneRole get_lane_role() override {
+            return LaneRole::Destination;
         }
 
         virtual bool transmits_midi_notes() override { return true; }
@@ -40,7 +43,6 @@ class DeviceBehaviour_Neutron : virtual public DeviceBehaviourSerialBase, virtua
         }
 
         virtual void on_bar(int bar) override {
-            MIDIBassBehaviour::on_bar(bar);
             ClockedBehaviour::on_bar(bar);
         }
 

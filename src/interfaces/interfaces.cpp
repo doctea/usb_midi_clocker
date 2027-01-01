@@ -17,7 +17,7 @@ GateManager *gate_manager = new GateManager();
     //#define DUPLICATE_CLOCKS
 
     void setup_gate_manager() {
-        Serial.println("setup_gate_manager..");
+        Serial_println("setup_gate_manager..");
 
         SPI1.setMISO(MCP23S17_SPI_MISO);
         SPI1.setMOSI(MCP23S17_SPI_MOSI);
@@ -33,7 +33,7 @@ GateManager *gate_manager = new GateManager();
         #else
             MCP23S17BankInterface *mcp_interface = new MCP23S17BankInterface("MCP1", MCP23S17_SPI_CS1_PIN, 0, &SPI1);
         #endif
-        Serial.println("\tdid mcp_interface");
+        Serial_println("\tdid mcp_interface");
         byte num_gates = 8;
         /*  // for some reason, these are all coming out funny on the current pcb revision, so here is the empirical mappings to use
             0 -> 0 -> 7
@@ -95,13 +95,13 @@ GateManager *gate_manager = new GateManager();
             //, 0, num_gates, false));
         #endif
         
-        Serial.println("returning from setup_gate_manager().");
-        Serial.flush();
+        Serial_println("returning from setup_gate_manager().");
+        Serial_flush();
 
     }
 #else
     void setup_gate_manager() {
-        Serial.println("setup_gate_manager: No gates enabled (no ENABLE_GATES_GPIO or ENABLE_GATES_MCP23S17)");
+        Serial_println("setup_gate_manager: No gates enabled (no ENABLE_GATES_GPIO or ENABLE_GATES_MCP23S17)");
     }
 #endif
 
@@ -109,10 +109,12 @@ GateManager *gate_manager = new GateManager();
 #include "clock.h"
 #include <uClock.h>
 volatile bool cv_clock_ticked_flag;
+volatile uint32_t cv_clock_ticked_at_us;
 bool has_gone_off = true;
 
-bool has_cv_clock_ticked() {
+bool take_cv_clock_tick(uint32_t &observed_at_us) {
     if (cv_clock_ticked_flag) {
+        observed_at_us = cv_clock_ticked_at_us;
         cv_clock_ticked_flag = false;
         return true;
     }
@@ -122,12 +124,14 @@ bool has_cv_clock_ticked() {
 void checkClock() {
     MCP23S17SharedInputBankInterface *mcp_interface = (MCP23S17SharedInputBankInterface*)gate_manager->banks[BANK_EXTRA_2];
     if (clock_mode==CLOCK_EXTERNAL_CV && mcp_interface->check_gate(7) && has_gone_off) {
-        Serial.println("cv clock ticked!");
-        cv_clock_ticked_flag = true;
+        if (cv_clock_ticked_flag) {
+            clock_report_external_event_overflow();
+        } else {
+            cv_clock_ticked_at_us = micros();
+            cv_clock_ticked_flag = true;
+        }
         has_gone_off = false;
-        uClock.clockMe();
     } else if (clock_mode==CLOCK_EXTERNAL_CV && !mcp_interface->check_gate(7) && !has_gone_off) {
-        cv_clock_ticked_flag = false;
         has_gone_off = true;
     }
 }
@@ -171,26 +175,33 @@ void set_sequence_gate(int gate_number, bool state) {
             }
     };
 
-    const char *gate_labels[16] = {
-        " 1", " 2", " 3", " 4", " 5", " 6", " 7", " 8", " 9", "10", "11", "12", "13", "14", "15", "16"
+    const char *gate_labels[32] = {
+        " 1", " 2", " 3", " 4", " 5", " 6", " 7", " 8", " 9", "10", "11", "12", "13", "14", "15", "16",
+        "17", "18", "19", "20", "21", "22", "23", "24", "25", "26", "27", "28", "29", "30", "31", "32"
     };
 
     #include "mymenu/menu_gatedisplay.h"
     void GateManager::create_controls(Menu *menu) {
-        menu->select_page_for_name("Sequencer");   // since we only call create_controls later in the setup process, we need to move back to the second page ('Sequencer') to add these items
+        menu->select_page_by_name("Sequencer");   // since we only call create_controls later in the setup process, we need to move back to the second page ('Sequencer') to add these items
         menu->add(new GatesDisplay("Gates"));
 
         byte gate_count = 0;
 
-        Serial.println("GateManager::create_controls("); Serial_flush();
+        Serial_println("GateManager::create_controls("); Serial_flush();
         debug_free_ram();
         
         char label[MENU_C_MAX];
         for (int bank = 0 ; bank < this->num_banks ; bank++) {
             snprintf(label, MENU_C_MAX, "Bank %i: %s", bank, bank==BANK_CLOCK ? "Clocks" : "Sequences");
-            ObjectMultiToggleControl *gate_toggles = new ObjectMultiToggleControl(label, true);
-
-            Serial.printf("Creating gate toggles for bank %i (%s)\n", bank, label); Serial_flush();
+            Serial_printf("Creating gate toggles for bank %i (%s), size=%u\n", bank, label,
+                static_cast<unsigned>(sizeof(ObjectMultiToggleControl))); Serial_flush();
+            ObjectMultiToggleControl *gate_toggles = new (std::nothrow) ObjectMultiToggleControl(label, true);
+            if (gate_toggles == nullptr) {
+                Serial_printf("GateManager: allocation failed for bank %i\n", bank); Serial_flush();
+                debug_free_ram();
+                return;
+            }
+            Serial_printf("Gate toggle control allocated at %p\n", static_cast<void *>(gate_toggles)); Serial_flush();
             for (int gate = 0 ; gate < this->banks[bank]->num_gates ; gate++) {
                 //snprintf(label, MENU_C_MAX, "G%2i", gate);
                 gate_toggles->addItem(new GateMultiToggleItem(gate_labels[gate_count++], bank, gate));

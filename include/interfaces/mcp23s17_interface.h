@@ -1,5 +1,6 @@
 #ifdef ENABLE_GATES_MCP23S17
 
+#include <shared_debug.h>
 #include "interfaces.h"
 #include "MCP23S17.h"   //RobTillaart/MCP23S17
 #include "SPI.h"
@@ -23,7 +24,7 @@ class MCP23S17BankInterface : public BankInterface {
         bool dirty = false;
 
         MCP23S17BankInterface(const char *label, int cs_pin = MCP23S17_SPI_CS1_PIN, int address = 0, SPIClass *spi = &SPI1, int num_gates = 16) {
-            Serial.println("MCP23S17BankInterface() constructor");
+            Serial_println("MCP23S17BankInterface() constructor");
             this->label = label;
             //SPI1.setCS(MCP23S17_SPI_CS1_PIN);
             this->num_gates = num_gates;
@@ -33,15 +34,15 @@ class MCP23S17BankInterface : public BankInterface {
             mcp = new MCP23S17(cs_pin, address, spi);
             mcp->setSPIspeed(10000000);
             
-            Serial.println("\tconstructed!... calling begin()");
+            Serial_println("\tconstructed!... calling begin()");
             if (!mcp->begin()) {
-                Serial.println("\tbegin() return false!");
+                Serial_println("\tbegin() return false!");
             }
-            Serial.println("\tdid begin()!");
+            Serial_println("\tdid begin()!");
             for(int i = 0 ; i < num_gates ; i++) {
-                Serial.printf("\tSetting up pin %i!..\n", i);
+                Serial_printf("\tSetting up pin %i!..\n", i);
                 if (!mcp->pinMode1(i, OUTPUT)) {
-                    Serial.printf("MCP23s17BankInterface: Error setting pinMode %i\n", i);
+                    Serial_printf("MCP23s17BankInterface: Error setting pinMode %i\n", i);
                 }
                 set_gate(i, false);
             }
@@ -55,8 +56,8 @@ class MCP23S17BankInterface : public BankInterface {
                 }
             }
 
-            Serial.println("finished constructor");
-            Serial.printf("!!! last error from mcp = %x\n", mcp->lastError());
+            Serial_println("finished constructor");
+            Serial_printf("!!! last error from mcp = %x\n", mcp->lastError());
         }
 
         virtual void set_gate(int gate_number, bool state) override {
@@ -66,11 +67,16 @@ class MCP23S17BankInterface : public BankInterface {
                 return;            
             }
             if (!combine_writes) {
-                mcp->write1(gate_number, state);
+                ATOMIC_BLOCK(ATOMIC_RESTORESTATE) {
+                    mcp->write1(gate_number, state);
+                    this->current_states[gate_number] = state;
+                }
             } else {
-                dirty = true;
+                ATOMIC_BLOCK(ATOMIC_RESTORESTATE) {
+                    this->current_states[gate_number] = state;
+                    dirty = true;
+                }
             }
-            this->current_states[gate_number] = state;
 
             // for debug, output inversed gates on shifted up gate numbers
             /*if (gate_number<4) {
@@ -91,18 +97,18 @@ class MCP23S17BankInterface : public BankInterface {
             if (!combine_writes)
                 return;
 
-            if (!dirty) 
-                return;
+            ATOMIC_BLOCK(ATOMIC_RESTORESTATE) {
+                if (!dirty)
+                    return;
 
-            uint_fast16_t v = 0;
-            for (uint_fast8_t i = 0 ; i < num_gates ; i++) {
-                if (current_states[(num_gates-1)-i])
-                    v += (1 << (i));
+                uint_fast16_t v = 0;
+                for (uint_fast8_t i = 0 ; i < num_gates ; i++) {
+                    if (current_states[(num_gates-1)-i])
+                        v += (1 << (i));
+                }
+                mcp->write16(v);
+                dirty = false;
             }
-
-            mcp->write16(v);
-
-            dirty = false;
         }
 };
 
@@ -115,7 +121,7 @@ class MCP23S17SharedInputBankInterface : public BankInterface {
 
         MCP23S17SharedInputBankInterface(const char *label, MCP23S17BankInterface *parent, int *remap_pins, int start_gate, int num_gates) {
             this->label = label;
-            Serial.println("MCP23S17SharedInputBankInterface() constructor");
+            Serial_println("MCP23S17SharedInputBankInterface() constructor");
 
             this->remap_pins = (int*)CALLOC_FUNC(num_gates, sizeof(int));
             for (uint_least8_t i = 0 ; i < num_gates ; i++) {
@@ -127,16 +133,16 @@ class MCP23S17SharedInputBankInterface : public BankInterface {
             this->num_gates = num_gates;
             
             for(int i = 0 ; i < num_gates ; i++) {
-                Serial.printf("\tSetting up pin %i!..\n", i);
+                Serial_printf("\tSetting up pin %i!..\n", i);
                 if (parent->mcp->pinMode1(start_gate+this->remap_pins[i], INPUT)) {
                     parent->mcp->setPullup(start_gate+this->remap_pins[i], true);
                 } else {
-                    Serial.printf("MCP23s17BankInterface: Error setting pinMode %i\n", i);
+                    Serial_printf("MCP23s17BankInterface: Error setting pinMode %i\n", i);
                 }
-                Serial.flush();
+                Serial_flush();
             }
-            Serial.flush();
-            Serial.println("finished constructor");
+            Serial_flush();
+            Serial_println("finished constructor");
         }
 
         virtual void set_gate(int gate_number, bool state) override {
@@ -144,7 +150,10 @@ class MCP23S17SharedInputBankInterface : public BankInterface {
         }
         virtual bool check_gate(int gate_number) override {
             //return this->current_states[gate_number];
-            bool v = mcp->read1(start_gate + this->remap_pins[gate_number]);
+            bool v = false;
+            ATOMIC_BLOCK(ATOMIC_RESTORESTATE) {
+                v = mcp->read1(start_gate + this->remap_pins[gate_number]);
+            }
             if (v) {
                 //Serial.printf("MCP23S17SharedInputBankInterface::check_gate(%i) = %i\n", gate_number, v);
             } else {
@@ -170,7 +179,7 @@ class MCP23S17InputBankInterface : public BankInterface {
 
         MCP23S17InputBankInterface(const char *label, int cs_pin = MCP23S17_SPI_CS1_PIN, int address = 0, SPIClass *spi = &SPI1) {
             this->label = label;
-            Serial.println("MCP23S17InputBankInterface() constructor");
+            Serial_println("MCP23S17InputBankInterface() constructor");
             /*SPI1.setCS(38);
             SPI1.setMISO(39);
             SPI1.setMOSI(26);
@@ -182,18 +191,18 @@ class MCP23S17InputBankInterface : public BankInterface {
             this->current_states = (bool*)CALLOC_FUNC(num_gates, sizeof(bool));
 
             mcp = new MCP23S17(cs_pin, address, spi);
-            Serial.println("\tconstructed!... calling begin()");
+            Serial_println("\tconstructed!... calling begin()");
             if (!mcp->begin()) {
-                Serial.println("\tbegin() return false!");
+                Serial_println("\tbegin() return false!");
             }
-            Serial.println("\tdid begin()!");
+            Serial_println("\tdid begin()!");
             for(int i = 0 ; i < num_gates ; i++) {
-                Serial.printf("\tSetting up pin %i!..\n", i);
+                Serial_printf("\tSetting up pin %i!..\n", i);
                 if (mcp->pinMode1(i, OUTPUT))
                     mcp->write1(i, false);
                 //mcp->setPullup(i, false);
                 if (!mcp->pinMode1(i, INPUT)) {
-                    Serial.printf("\tMCP23s17BankInterface: Error setting pinMode %i\n", i);
+                    Serial_printf("\tMCP23s17BankInterface: Error setting pinMode %i\n", i);
                 }
 
                 //set_gate(i, false);
@@ -207,8 +216,8 @@ class MCP23S17InputBankInterface : public BankInterface {
                 }
             }*/
 
-            Serial.println("finished constructor");
-            Serial.printf("!!! last error from mcp = %x\n", mcp->lastError());
+            Serial_println("finished constructor");
+            Serial_printf("!!! last error from mcp = %x\n", mcp->lastError());
         }
 
         virtual void set_gate(int gate_number, bool state) override {

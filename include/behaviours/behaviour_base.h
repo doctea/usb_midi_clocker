@@ -1,13 +1,13 @@
 #pragma once
 
 #include <Arduino.h>
+#include <shared_debug.h>
 
 #include <MIDI.h>
 #include <USBHost_t36.h>
 
-#include "LinkedList.h"
-
 #include "midi/midi_mapper_matrix_types.h"
+#include "midi/midi_note_diagnostics.h"
 
 #include "notetracker.h"
 #include "Drums.h"
@@ -22,12 +22,15 @@
 
 #include "file_manager/file_manager_interfaces.h"
 
+#define MAX_BEHAVIOUR_LABEL 40
+
 #ifdef ENABLE_SCREEN
     #include "mymenu/menuitems_harmony.h"
 #endif
 
 class MenuItem;
 class ArrangementTrackBase;
+struct page_t;
 
 using namespace midi;
 
@@ -45,14 +48,19 @@ enum class PitchBendSupport : uint8_t {
     MODULATED
 };
 
+struct LaneKnobPage;    // session/lane_knobs.h
+
+#include "session/lane_lock_state.h"    // LaneLock, LaneRole
+
 // enum NOTE_MODE moved to midihelpers and renamed NOTE_LIMIT_MODE
 
 class DeviceBehaviourUltimateBase :
-        public virtual IMIDIProxiedCCTarget, 
-        public virtual IMIDINoteAndCCTarget, 
-        public virtual IMIDIPitchBendTarget,
-        public virtual SHDynamic<4, 4> 
-    {
+    public virtual IMIDIProxiedCCTarget, 
+    public virtual IMIDINoteAndCCTarget, 
+    public virtual IMIDIPitchBendTarget,
+    public virtual SHDynamic<4, 4>,
+    public MIDIEndpointOwner
+{
     public:
 
     bool debug = false;
@@ -70,6 +78,8 @@ class DeviceBehaviourUltimateBase :
     int8_t TUNING_OFFSET = 0;
     //MIDIOutputWrapper *wrapper = nullptr;
 
+    // Tracks only notes sent directly by this behaviour. Matrix-routed notes are
+    // paired per source-target connection by MIDIMatrixManager instead.
     NoteTracker note_tracker;
 
     DeviceBehaviourUltimateBase() = default;
@@ -167,26 +177,7 @@ class DeviceBehaviourUltimateBase :
     #endif
 
     bool note_limit_parameters_setup = false;
-    virtual void ensure_note_limit_parameters() {
-        if (note_limit_parameters_setup) return;
-        note_limit_parameters_setup = true;
-
-        parameters->add(new ProxyNoteParameter<int8_t>(
-            "Lowest note",
-            &this->lowest_note,
-            &this->effective_lowest_note,
-            MIDI_MIN_NOTE,
-            MIDI_MAX_NOTE
-        ));
-
-        parameters->add(new ProxyNoteParameter<int8_t>(
-            "Highest note",
-            &this->highest_note,
-            &this->effective_highest_note,
-            MIDI_MIN_NOTE,
-            MIDI_MAX_NOTE
-        ));
-    };
+    virtual void ensure_note_limit_parameters();
 
     // input/output indicator
     bool indicator_done = false;
@@ -210,6 +201,31 @@ class DeviceBehaviourUltimateBase :
         return false;
     }
 
+    // 0-based serial MIDI port numbers whose jacks this behaviour occupies; -1 = none
+    virtual int8_t get_serial_midi_input_port() { return -1; }
+    virtual int8_t get_serial_midi_output_port() { return -1; }
+
+    // MIDIEndpointOwner
+    virtual const char *get_endpoint_owner_label() override {
+        return this->get_label();
+    }
+    #ifdef ENABLE_SCREEN
+        virtual uint16_t get_endpoint_owner_colour() override {
+            return this->colour;
+        }
+    #endif
+    virtual bool is_endpoint_owner_online() override {
+        switch (this->getType()) {
+            case BehaviourType::usb:
+            case BehaviourType::serial:
+            case BehaviourType::usbserial:
+            case BehaviourType::usbserialmidi:
+                return this->is_connected();
+            default:
+                return true;
+        }
+    }
+
     virtual void read() {};
     // called every loop
     virtual void loop(uint32_t ticks) {};
@@ -219,6 +235,8 @@ class DeviceBehaviourUltimateBase :
     virtual void send_clock(uint32_t ticks) {};
     // called every tick, after clocks sent
     virtual void on_tick(uint32_t ticks) {};
+    // Prepare every receiver before any bar callback can generate routed notes.
+    virtual void on_bar_prepare(int bar_number) {};
     // called when new bar starts
     virtual void on_bar(int bar_number) {};
     virtual void on_end_bar(int bar_number) {};
@@ -235,34 +253,48 @@ class DeviceBehaviourUltimateBase :
     virtual void receive_note_off(uint8_t inChannel, uint8_t inNumber, uint8_t inVelocity);
     virtual void receive_control_change(uint8_t inChannel, uint8_t inNumber, uint8_t inValue);
     virtual void receive_pitch_bend(uint8_t inChannel, int16_t bend);
-
+    
+    virtual void release_outputs() {};
+    
     virtual void init() {};
 
     #ifdef ENABLE_SCALES
-        virtual int requantise_all_notes();
+        // Called after the global harmony changes. Note quantisation belongs to matrix connection
+        // policies, so only behaviours that generate notes from the harmony need to act here.
+        virtual void on_harmony_changed() {}
     #endif
 
+    // Re-applies note limits to notes this behaviour generated itself and is still holding.
+    virtual int reapply_local_note_limits();
+
     // abstracted note_tracker access so that we can override to eg track multiple channels separately if we need to
-    virtual bool note_tracker_foreach_note(NoteTracker::foreach_func_def func) {
-        return note_tracker.foreach_note(func);
+    virtual bool note_tracker_foreach_note(NoteTracker::foreach_func_def func, NoteTracker *tracker = nullptr) {
+        if (tracker == nullptr) tracker = &note_tracker;
+        return tracker->foreach_note(func);
     }
-    virtual int8_t note_tracker_get_transposed_note_for(int8_t note) {
-        return note_tracker.get_transposed_note_for(note);
+    virtual int8_t note_tracker_get_transposed_note_for(int8_t note, NoteTracker *tracker = nullptr) {
+        if (tracker == nullptr) tracker = &note_tracker;
+        return tracker->get_transposed_note_for(note);
     }
-    virtual bool is_note_held(int8_t note, int8_t channel) {
-        return note_tracker.is_note_held(note);
+    virtual bool is_note_held(int8_t note, int8_t channel, NoteTracker *tracker = nullptr) {
+        if (tracker == nullptr) tracker = &note_tracker;
+        return tracker->is_note_held(note);
     }
-    virtual bool note_tracker_held_note_on(int8_t note, int8_t transposed_note, int8_t channel) {
-        return note_tracker.held_note_on(note, transposed_note);
+    virtual void note_tracker_held_note_on(int8_t note, int8_t transposed_note, int8_t channel, NoteTracker *tracker = nullptr) {
+        if (tracker == nullptr) tracker = &note_tracker;
+        tracker->press(note, transposed_note);
     }
-    virtual bool note_tracker_held_note_off(int8_t note, int8_t channel) {
-        return note_tracker.held_note_off(note);
+    virtual void note_tracker_held_note_off(int8_t note, int8_t channel, NoteTracker *tracker = nullptr) {
+        if (tracker == nullptr) tracker = &note_tracker;
+        tracker->release(note);
     }
-    virtual int8_t note_tracker_count_held() {
-        return note_tracker.count_held();
+    virtual int8_t note_tracker_count_held(NoteTracker *tracker = nullptr) {
+        if (tracker == nullptr) tracker = &note_tracker;
+        return tracker->count_held();
     }
-    virtual const char *note_tracker_get_held_notes_c() {
-        return note_tracker.get_held_notes_c();
+    virtual const char *note_tracker_get_held_notes_c(NoteTracker *tracker = nullptr) {
+        if (tracker == nullptr) tracker = &note_tracker;
+        return tracker->get_held_notes_c();
     }
 
     virtual void killCurrentNote() {
@@ -276,7 +308,7 @@ class DeviceBehaviourUltimateBase :
             //this->actualSendNoteOff(note, MIDI_MIN_VELOCITY, this->current_channel);
             if (debug) Serial_printf("%20s: killCurrentNote() killing TRACKED note %i (%s) on channel %i\n", this->get_label(), note, get_note_name_c(note), this->current_channel);
             this->sendNoteOff(note, MIDI_MIN_VELOCITY, this->current_channel);
-            //note_tracker.held_note_off(note);
+            //note_tracker.release(note);
         });
         if (current_transposed_note!=NOTE_OFF) {
             if (debug) Serial_printf("%20s: killCurrentNote() still have current_transposed_note=%i (%s) on channel %i\n", this->get_label(), current_transposed_note, get_note_name_c(current_transposed_note), this->current_channel);
@@ -293,6 +325,60 @@ class DeviceBehaviourUltimateBase :
     virtual void sendNoteOffRaw(uint8_t note, uint8_t velocity, uint8_t channel) {
         this->actualSendNoteOff(note, velocity, channel);
     }
+
+    // This is call-stack state, not held-note state: it is nonzero only while a
+    // matrix wrapper is synchronously delivering a note through virtual methods.
+    uint8_t routed_note_dispatch_depth = 0;
+	MIDINoteTraceContext *routed_note_trace_context = nullptr;
+
+    class RoutedNoteDispatchScope {
+        DeviceBehaviourUltimateBase &behaviour;
+
+    public:
+        RoutedNoteDispatchScope(DeviceBehaviourUltimateBase &behaviour) : behaviour(behaviour) {
+            ++behaviour.routed_note_dispatch_depth;
+        }
+        ~RoutedNoteDispatchScope() {
+            --behaviour.routed_note_dispatch_depth;
+        }
+    };
+
+    bool is_processing_routed_note() const {
+        return routed_note_dispatch_depth > 0;
+    }
+
+    virtual routed_note_output_t resolve_routed_note_output(uint8_t note, uint8_t channel) {
+        routed_note_output_t result;
+        result.channel = channel;
+        result.pitch = apply_note_limits(
+            note, this->getLowestNoteMode(), this->getHighestNoteMode(),
+            get_effective_lowest_note(), get_effective_highest_note()
+        );
+        if (!is_valid_note(result.pitch))
+            return result;
+        result.pitch += this->TUNING_OFFSET;
+        result.emitted = is_valid_note(result.pitch);
+        return result;
+    }
+
+    virtual void send_resolved_routed_note_on(uint8_t note, uint8_t velocity, uint8_t channel) {
+        this->actualSendNoteOn(note, velocity, channel);
+    }
+    virtual void send_resolved_routed_note_off(uint8_t note, uint8_t velocity, uint8_t channel) {
+        this->actualSendNoteOff(note, velocity, channel);
+    }
+
+    // A behaviour-backed matrix target must still pass through virtual sendNote*
+    // overrides (voice allocation, trigger channels, etc.). The scope tells the
+    // base implementation not to track that delivery a second time.
+    virtual void sendRoutedNoteOn(uint8_t note, uint8_t velocity, uint8_t channel) {
+        RoutedNoteDispatchScope scope(*this);
+        this->sendNoteOn(note, velocity, channel);
+    }
+    virtual void sendRoutedNoteOff(uint8_t note, uint8_t velocity, uint8_t channel) {
+        RoutedNoteDispatchScope scope(*this);
+        this->sendNoteOff(note, velocity, channel);
+    }
     // tell the device to play a note on
     virtual void sendNoteOn(uint8_t note, uint8_t velocity, uint8_t channel) override;
     // tell the device to play a note off; handles quantisation and note tracking so that the correct note gets turned off even if quantisation would normally change it, and so that held notes get tracked properly
@@ -304,9 +390,45 @@ class DeviceBehaviourUltimateBase :
         // do nothing if passed an invalid note
         if (!is_valid_note(note)) return;
 
-        // quantised_note should be the value that this desired note was last played as; 
-        // so we can make it stop by sending the note off for that value, even if quantisation would normally
-        // prevent it.
+        // The matrix ledger has already selected and remembered the routed pitch.
+        // Apply only target-local transforms here; ordinary local notes use the
+        // behaviour NoteTracker path below.
+        if (is_processing_routed_note()) {
+            int8_t output_note = apply_note_limits(note, this->getLowestNoteMode(), this->getHighestNoteMode(), get_effective_lowest_note(), get_effective_highest_note());
+			if (!is_valid_note(output_note)) {
+				if (routed_note_trace_context != nullptr)
+					routed_note_trace_context->record_target(
+						MIDINoteTraceKind::TARGET_RANGE_DROP,
+						note,
+						output_note,
+						-1,
+						channel,
+						millis()
+					);
+                return;
+			}
+			const int8_t range_pitch = output_note;
+            output_note += this->TUNING_OFFSET;
+			if (routed_note_trace_context != nullptr) {
+				auto kind = MIDINoteTraceKind::TARGET_TUNING_DROP;
+				if (is_valid_note(output_note))
+					kind = MIDINoteTraceKind::TARGET_OFF;
+				routed_note_trace_context->record_target(
+					kind,
+					note,
+					range_pitch,
+					output_note,
+					channel,
+					millis()
+				);
+			}
+            if (is_valid_note(output_note))
+                this->actualSendNoteOff(output_note, velocity, channel);
+            return;
+        }
+
+        // Direct behaviour send: release the pitch remembered at the matching
+        // local Note On rather than recalculating against current harmony.
         int8_t quantised_note = note_tracker_get_transposed_note_for(note);
         if (debug) Serial_printf("\t\t note_tracker.get_transposed_note_for(%i) = %i (%s)\n", note, quantised_note, get_note_name_c(quantised_note));
 
@@ -394,6 +516,38 @@ class DeviceBehaviourUltimateBase :
         }
     }
 
+    // Session lanes: a behaviour that returns Generator or Destination can be put on a lane.
+    virtual LaneRole get_lane_role() { return LaneRole::None; }
+
+    // Session lane lock: behaviours whose generated material can be held in place override these.
+    // By default there is nothing to lock, so the lane's Record Arm stays dark.
+    virtual bool supports_lane_lock() { return false; }                 // can freeze
+    virtual bool supports_lane_lock_without_freeze() { return false; }  // can also lock (LaneLock::Locked)
+    virtual LaneLock get_lane_lock() { return LaneLock::Unlocked; }
+    virtual void set_lane_lock(LaneLock lock) { (void)lock; }
+
+    // Session clips (session/session_clips.h) apply a clip between these two calls. Behaviours with a
+    // lane lock unlock for the apply and lock again afterwards, so the clip is heard and the lane stays
+    // locked or frozen on it.
+    virtual void begin_clip_launch() {}
+    virtual void end_clip_launch() {}
+
+    // Session lane device-knob pages (session/lane_knobs.h): none by default.
+    virtual uint8_t get_lane_knob_page_count() { return 0; }
+    virtual bool get_lane_knob_page(uint8_t index, LaneKnobPage &page) { (void)index; (void)page; return false; }
+    #ifdef ENABLE_SCREEN
+        // The menu pages with the settings knob page `index` edits, in order, for the Session button
+        // (repeated presses go through them). Fills `pages` and returns how many; 0 = the behaviour's
+        // own page (routing_page_index).
+        static constexpr uint8_t max_lane_knob_menu_pages = 4;
+        virtual uint8_t get_lane_knob_menu_pages(uint8_t index, page_t **pages, uint8_t capacity) {
+            (void)index;
+            (void)pages;
+            (void)capacity;
+            return 0;
+        }
+    #endif
+
     // ---- saveloadlib-based settings (replaces old SaveableParameters system) ----
     // get_path_segment() returns the behaviour's label as its tree segment.
     // Called by sl_setup_all() via virtual dispatch after full construction.
@@ -407,16 +561,16 @@ class DeviceBehaviourUltimateBase :
         if (this->transmits_midi_notes()) {
             register_setting(new LSaveableSetting<int8_t>("lowest_note",       "Note restriction", nullptr,
                 [this](int8_t v) { this->setLowestNote(v); },
-                [this]() -> int8_t { return this->getLowestNote(); }), SL_SCOPE_SCENE);
+                [this]() -> int8_t { return this->getLowestNote(); }), SL_SCOPE_SCENE | SL_SCOPE_CLIP);
             register_setting(new LSaveableSetting<int8_t>("highest_note",      "Note restriction", nullptr,
                 [this](int8_t v) { this->setHighestNote(v); },
-                [this]() -> int8_t { return this->getHighestNote(); }), SL_SCOPE_SCENE);
+                [this]() -> int8_t { return this->getHighestNote(); }), SL_SCOPE_SCENE | SL_SCOPE_CLIP);
             register_setting(new LSaveableSetting<NOTE_LIMIT_MODE>("lowest_note_mode",  "Note restriction", nullptr,
                 [this](NOTE_LIMIT_MODE v) { this->setLowestNoteMode(v); },
-                [this]() -> NOTE_LIMIT_MODE { return this->getLowestNoteMode(); }), SL_SCOPE_SCENE);
+                [this]() -> NOTE_LIMIT_MODE { return this->getLowestNoteMode(); }), SL_SCOPE_SCENE | SL_SCOPE_CLIP);
             register_setting(new LSaveableSetting<NOTE_LIMIT_MODE>("highest_note_mode", "Note restriction", nullptr,
                 [this](NOTE_LIMIT_MODE v) { this->setHighestNoteMode(v); },
-                [this]() -> NOTE_LIMIT_MODE { return this->getHighestNoteMode(); }), SL_SCOPE_SCENE);
+                [this]() -> NOTE_LIMIT_MODE { return this->getHighestNoteMode(); }), SL_SCOPE_SCENE | SL_SCOPE_CLIP);
         }
 
         // Register FloatParameters as children so their save/load is handled by the tree
@@ -469,18 +623,20 @@ class DeviceBehaviourUltimateBase :
     int8_t effective_lowest_note = 0; // the actual lowest note being applied after taking into account things like force octave
     int8_t effective_highest_note = MIDI_MAX_NOTE; // the actual highest note being
 
+    virtual void begin_note_limit_change() {
+        begin_midi_matrix_target_transform_change(this);
+    }
+    virtual void end_note_limit_change() {
+        end_midi_matrix_target_transform_change(this);
+        DeviceBehaviourUltimateBase::reapply_local_note_limits();
+    }
+
     virtual void setLowestNote(int8_t note) {
         // don't allow highest note to be set higher than highest note
         if (note > this->getHighestNote())
             note = this->getHighestNote();
         if (!is_valid_note(note)) 
             note = MIDI_MIN_NOTE;
-        // if the currently playing note doesn't fit within the new bounds, kill it
-        //if (is_valid_note(this->current_transposed_note) && this->current_transposed_note < note)
-        //if (note > getLowestNote()) // if new lower-note-limit is higher than existing lower-note-limit, force kill of note
-        // TODO: hmmm so, restricting this kill command as in the above two commented-out lines results in stuck notes on Neutron -- weird, why?
-            this->killCurrentNote();
-            //this->sendNoteOff(this->current_transposed_note, 0, 0);
         this->lowest_note = note;
     }
     virtual int8_t getLowestNote() {
@@ -491,10 +647,11 @@ class DeviceBehaviourUltimateBase :
     }
     // mode from NOTE_LIMIT_MODE enum (IGNORE or TRANSPOSE)
     virtual void setLowestNoteMode(NOTE_LIMIT_MODE mode) {
-        if (is_valid_note(this->current_transposed_note) && this->current_transposed_note < this->getLowestNote())
-            this->killCurrentNote();
-            //this->sendNoteOff(this->current_transposed_note, 0, 0);
+        if (this->lowest_note_mode == mode)
+            return;
+        this->begin_note_limit_change();
         this->lowest_note_mode = mode;
+        this->end_note_limit_change();
     }
 
     virtual void setHighestNote(int8_t note) {
@@ -503,12 +660,6 @@ class DeviceBehaviourUltimateBase :
             note = this->getLowestNote();
         if (!is_valid_note(note)) 
             note = MIDI_MAX_NOTE;
-        // if the currently playing note doesn't fit within the new bounds, kill it
-        //if (is_valid_note(this->current_transposed_note) && this->current_transposed_note > note)
-        //if (note < getHighestNote()) // if new higher-note-limit is lower than existing higher-note-limit, force kill of note
-        // TODO: hmmm so, restricting this kill command as in the above two commented-out lines results in stuck notes on Neutron -- weird, why?
-            this->killCurrentNote();
-            //this->sendNoteOff(this->current_transposed_note, MIDI_MIN_VELOCITY, this->current_channel);
         this->highest_note = note;
     }
     virtual int8_t getHighestNote() {
@@ -519,10 +670,11 @@ class DeviceBehaviourUltimateBase :
     }
     // mode from NOTE_LIMIT_MODE enum (IGNORE or TRANSPOSE)
     virtual void setHighestNoteMode(NOTE_LIMIT_MODE mode) {
-        if (is_valid_note(this->current_transposed_note) && this->current_transposed_note > this->getHighestNote())
-            this->killCurrentNote();
-            //this->sendNoteOff(this->current_transposed_note, 0, 0);
+        if (this->highest_note_mode == mode)
+            return;
+        this->begin_note_limit_change();
         this->highest_note_mode = mode;
+        this->end_note_limit_change();
     }
 
     virtual int8_t get_effective_lowest_note() {
@@ -612,6 +764,38 @@ class DeviceBehaviourUltimateBase :
     // }
 
     
+};
+
+class BehaviourNoteLimitParameter : public ProxyNoteParameter<int8_t> {
+    DeviceBehaviourUltimateBase *behaviour;
+
+public:
+    BehaviourNoteLimitParameter(const char *label, DeviceBehaviourUltimateBase *behaviour,
+                                int8_t *source, int8_t *target)
+        : ProxyNoteParameter<int8_t>(label, source, target, MIDI_MIN_NOTE, MIDI_MAX_NOTE),
+          behaviour(behaviour) {}
+
+    virtual void setTargetValueFromData(int8_t value, bool force = false) override {
+        if (*this->target == value) {
+            ProxyNoteParameter<int8_t>::setTargetValueFromData(value, force);
+            return;
+        }
+        behaviour->begin_note_limit_change();
+        ProxyNoteParameter<int8_t>::setTargetValueFromData(value, force);
+        behaviour->end_note_limit_change();
+    }
+
+    virtual void updateValueFromData(int8_t value) override {
+        if (*this->source == value && *this->target == value)
+            return;
+        behaviour->begin_note_limit_change();
+        ProxyNoteParameter<int8_t>::updateValueFromData(value);
+        behaviour->end_note_limit_change();
+    }
+
+    virtual void updateValueFromNormal(float value) override {
+        this->updateValueFromData(this->normalToData(value));
+    }
 };
 
 

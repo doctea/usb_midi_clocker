@@ -38,7 +38,7 @@ int ProgressionPinnedMenuItem::display(Coord pos, bool selected, bool opened) {
     else if (get_apc_gate_page()==SEQUENCES)
         tft->printf("Seq");
     else if (get_apc_gate_page()==SCENES)
-        tft->printf("Pat");
+        tft->printf("Snp");
     #ifdef ENABLE_APCMINI_PROGRESSIONS
         else if (get_apc_gate_page()==PROGRESSIONS)
             tft->printf("Prg");
@@ -87,6 +87,38 @@ int ProgressionPinnedMenuItem::display(Coord pos, bool selected, bool opened) {
         tft->println("---");
     }
     // todo: show current lock status
+
+
+    // show the current chord playing
+    scale_identity_t current_scale = conductor->global_scale_identity;
+    // chord_identity_t current_chord = arranger->get_current_chord();
+    chord_identity_t current_chord = conductor->global_chord_identity;
+    // empty when no chord is set, which leaves the chord notes below blank
+    const chord_notes_t chord_notes = conductor->get_harmony().chord_notes();
+    tft->printf("% 8s ", get_chord_name(current_scale, current_chord));
+    
+    // show the notes from the current chord
+    tft->setTextSize(0);
+    int16_t position_x = tft->getCursorX();
+    
+    tft->printf(
+        "%-4s %-4s", 
+        current_scale.get_degree_roman(current_chord),
+        current_chord.get_inversion_label()
+    );
+
+    tft->println();
+    tft->setCursor(position_x, tft->getCursorY());
+    for (size_t i = 0 ; i < PITCHES_PER_CHORD ; i++) {
+        const int note = chord_notes.notes[i];
+        if (note >= 0) {
+            tft->printf("%-2s ", get_note_name_c(note, 1, false));
+        } else {
+            tft->printf("   ");
+        }
+    }
+    tft->setTextSize(0);
+    tft->println();
 
     y = tft->getCursorY() - 4;
     return y;

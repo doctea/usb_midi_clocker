@@ -1,5 +1,6 @@
 #pragma once
 
+#include <shared_debug.h>
 #include "behaviours/behaviour_base.h"
 #include "behaviours/behaviour_base_usb.h"
 #include "behaviours/behaviour_base_serial.h"
@@ -9,9 +10,11 @@
 
 #include "usb/multi_usb_handlers.h"
 
-#include "mymenu.h"
+#include <GenericList.h>
 
-#include <LinkedList.h>
+#ifdef ENABLE_SCREEN
+    #include "mymenu.h"
+#endif
 
 #ifdef IRQ_PROTECT_USB_CHANGES
     #include <util/atomic.h>
@@ -24,14 +27,14 @@ class DeviceBehaviourManager : public SHDynamic<48, 0> {
         static DeviceBehaviourManager* getInstance();
 
         // all of the registered behaviours
-        LinkedList<DeviceBehaviourUltimateBase *> *behaviours = nullptr;
+        GenericList<DeviceBehaviourUltimateBase *> *behaviours = nullptr;
 
         // registered behaviours separated by type, so that we can treat them differently for connection and listing purposes
-        LinkedList<DeviceBehaviourUSBBase *> *behaviours_usb = nullptr;
-        LinkedList<DeviceBehaviourSerialBase *> *behaviours_serial = nullptr;
-        LinkedList<DeviceBehaviourUltimateBase *> *behaviours_virtual = nullptr;
+        GenericList<DeviceBehaviourUSBBase *> *behaviours_usb = nullptr;
+        GenericList<DeviceBehaviourSerialBase *> *behaviours_serial = nullptr;
+        GenericList<DeviceBehaviourUltimateBase *> *behaviours_virtual = nullptr;
         #ifdef ENABLE_USBSERIAL
-            LinkedList<DeviceBehaviourUSBSerialBase *> *behaviours_usbserial = nullptr;
+            GenericList<DeviceBehaviourUSBSerialBase *> *behaviours_usbserial = nullptr;
         #endif
 
         virtual void setup_saveable_settings() override {
@@ -41,53 +44,74 @@ class DeviceBehaviourManager : public SHDynamic<48, 0> {
             }
         }
 
-        void registerBehaviour(DeviceBehaviourUSBBase *behaviour) {
+        int start_sort_at = 0;
+        template<typename T>
+        void registerSorted(T *behaviour, GenericList<T*> *list, bool sort = true) {
+            if (behaviour == nullptr) {
+                Debug_println(F("registerSorted passed a nullptr!")); Serial_flush();
+                return;
+            }
+            if (!sort) {
+                list->add(start_sort_at, behaviour);
+                start_sort_at++;
+                return;
+            }
+            // Insert in sorted order based on some criteria, e.g., label
+            uint16_t position = 0;
+            for (auto* b : *list) {
+                if (sort && position < start_sort_at) {
+                    ++position;
+                    continue;
+                }
+                if (strcmp(behaviour->get_label(), b->get_label()) < 0) {
+                    break;
+                }
+                ++position;
+            }
+            list->add(position, behaviour);
+        }
+
+        void registerBehaviour(DeviceBehaviourUSBBase *behaviour, bool sort = true) {
             if (behaviour==nullptr) {
                 Debug_println(F("registerBehaviour<DeviceBehaviourUSBBase> passed a nullptr!")); Serial_flush();
                 return;
             }
-            this->behaviours_usb->add(behaviour);
-            this->behaviours->add(behaviour);
+            this->registerSorted<DeviceBehaviourUSBBase>(behaviour, this->behaviours_usb, sort);
+            this->registerSorted<DeviceBehaviourUltimateBase>(behaviour, this->behaviours, sort);
         }
-        void registerBehaviour(DeviceBehaviourSerialBase *behaviour) {
+        void registerBehaviour(DeviceBehaviourSerialBase *behaviour, bool sort = true) {
             if (behaviour==nullptr) {
-                Serial.println(F("registerBehaviour<DeviceBehaviourSerialBase> passed a nullptr!")); Serial_flush();
+                Debug_println(F("registerBehaviour<DeviceBehaviourSerialBase> passed a nullptr!")); Serial_flush();
                 return;
             }
-            Debug_printf(F("registerBehaviour<DeviceBehaviourSerialBase> for %ith item passed %p\n"), behaviours->size(), behaviour); Serial_flush();
-            this->behaviours_serial->add(behaviour);
+            Debug_printf(F("registerBehaviour<DeviceBehaviourSerialBase> for %ith item passed %p\n"), behaviours_serial->size(), behaviour); Serial_flush();
+            this->registerSorted<DeviceBehaviourSerialBase>(behaviour, this->behaviours_serial, sort);
             Debug_println(F("Added item to behaviours_serial."));
-            this->behaviours->add(behaviour);
+            this->registerSorted<DeviceBehaviourUltimateBase>(behaviour, this->behaviours, sort);
             Debug_println(F("Added item to behaviours."));
         }
         #ifdef ENABLE_USBSERIAL
-            void registerBehaviour(DeviceBehaviourUSBSerialBase *behaviour) {
+            void registerBehaviour(DeviceBehaviourUSBSerialBase *behaviour, bool sort = true) {
                 if (behaviour==nullptr) {
-                    Debug_println(F("registerBehaviour<DeviceBehaviourUSBBase> passed a nullptr!")); Serial_flush();
+                    Debug_println(F("registerBehaviour<DeviceBehaviourUSBSerialBase> passed a nullptr!")); Serial_flush();
                     return;
                 }
-                this->behaviours_usbserial->add(behaviour);
-                this->behaviours->add(behaviour);
+                this->registerSorted<DeviceBehaviourUSBSerialBase>(behaviour, this->behaviours_usbserial, sort);
+                this->registerSorted<DeviceBehaviourUltimateBase>(behaviour, this->behaviours, sort);
             }
         #endif
-        void registerBehaviour(DeviceBehaviourUltimateBase *behaviour) {
+        void registerBehaviour(DeviceBehaviourUltimateBase *behaviour, bool sort = true) {
             if (behaviour==nullptr) {
                 Debug_println(F("registerBehaviour<DeviceBehaviourUltimateBase> passed a nullptr!")); Serial_flush();
                 return;
             }
             Debug_printf(F("registerBehaviour<DeviceBehaviourUltimateBase> for %ith item passed %p\n"), behaviours->size(), behaviour); Serial_flush();
-            this->behaviours_virtual->add(behaviour);
-            this->behaviours->add(behaviour);
+            this->registerSorted<DeviceBehaviourUltimateBase>(behaviour, this->behaviours_virtual, sort);
+            this->registerSorted<DeviceBehaviourUltimateBase>(behaviour, this->behaviours, sort);
         }
 
         #ifdef ENABLE_USB
             bool attempt_usb_device_connect(uint8_t idx, uint32_t packed_id) {
-                #ifdef IRQ_PROTECT_USB_CHANGES
-                    //bool irqs_enabled = __irq_enabled();
-                    //__disable_irq();
-                    ATOMIC_BLOCK(ATOMIC_RESTORESTATE) {
-                #endif
-
                 // loop over the registered behaviours and if the correct one is found, set it up
                 // todo: replace with hashmap lookup?
                 unsigned int i = 0;
@@ -104,10 +128,6 @@ class DeviceBehaviourManager : public SHDynamic<48, 0> {
                     ++i;
                 }
                 Debug_printf(F("Didn't find a behaviour for usbmidi device #%u with %08X!\n"), idx, packed_id);
-                #ifdef IRQ_PROTECT_USB_CHANGES
-                    }
-                    //if (irqs_enabled) __enable_irq();
-                #endif
 
                 return false;
             }
@@ -115,11 +135,7 @@ class DeviceBehaviourManager : public SHDynamic<48, 0> {
 
         #ifdef ENABLE_USBSERIAL
             bool attempt_usbserial_device_connect(uint8_t idx, uint32_t packed_id) {
-                #ifdef IRQ_PROTECT_USB_CHANGES
-                    //bool irqs_enabled = __irq_enabled();
-                    //__disable_irq();
-                    ATOMIC_BLOCK(ATOMIC_RESTORESTATE) {
-                #endif
+                // must run with IRQs enabled: connect_device() calls USBSerial begin(), which waits on the USB ISR
                 Serial_printf(F("attempt_usbserial_device_connect(idx=%i, packed_id=%08x)...\n"), idx, packed_id); Serial_flush();
                 // loop over the registered behaviours and if the correct one is found, set it up
                 unsigned int i = 0;
@@ -145,10 +161,6 @@ class DeviceBehaviourManager : public SHDynamic<48, 0> {
                     }
                     ++i;
                 }
-                #ifdef IRQ_PROTECT_USB_CHANGES
-                    }
-                    //if (irqs_enabled) __enable_irq();
-                #endif
                 Serial_printf(F("Didn't find a behaviour for usbserial device #%u with %08X (%s)!\n"), idx, packed_id, usb_serial_slots[idx].usbdevice->product()); Serial_flush();
                 return false;
             }
@@ -234,6 +246,9 @@ class DeviceBehaviourManager : public SHDynamic<48, 0> {
 
         void do_bar(int bar) {
             for (auto* b : *behaviours) {
+                b->on_bar_prepare(bar);
+            }
+            for (auto* b : *behaviours) {
                 b->on_bar(bar);
             }
         }
@@ -295,6 +310,13 @@ class DeviceBehaviourManager : public SHDynamic<48, 0> {
             }
         }
 
+        void release_outputs() {
+            for (auto* behaviour : *behaviours) {
+                if (behaviour != nullptr)
+                    behaviour->release_outputs();
+            }
+        }
+
         #ifdef ENABLE_SCREEN
             //FLASHMEM 
             void create_all_behaviour_menu_items(Menu *menu);
@@ -325,28 +347,12 @@ class DeviceBehaviourManager : public SHDynamic<48, 0> {
         }
 
         #ifdef ENABLE_SCALES
-            //PROGMEM
-            void requantise_all_notes() {
-                uint32_t time = millis();
-                const uint_fast8_t size = behaviours->size();
-                int8_t requantised_notes = 0;
-                if (debug) { 
-                    Serial_printf("requantise_all_notes() processing %i behaviours...\n", size); Serial_flush(); 
-                }
-                uint_fast8_t i = 0;
+            // Connection policies quantise routed notes; this only lets behaviours that
+            // generate notes from the harmony (eg Progression) re-issue them.
+            void notify_harmony_changed() {
                 for (auto* device : *behaviours) {
-                    uint32_t behaviour_time = micros();
-                    int8_t notes = device->requantise_all_notes();
-                    if (notes>0) {
-                        requantised_notes += notes;
-                    }
-                    if ((debug && micros()-behaviour_time>0) || device->debug) {
-                        Serial_printf("\trequantised %i notes from behaviour %i %s\n", notes, i, device->get_label()); Serial_flush();
-                        Serial_printf("\trequantise_all_notes() took %i us for behaviour %i (%s) to process %i notes\n", micros()-behaviour_time, i, device->get_label(), notes); Serial_flush();
-                    }
-                    ++i;
+                    device->on_harmony_changed();
                 }
-                if (debug) { Serial_printf("..requantise_all_notes took %i ms to process %i behaviours with %i notes.\n", millis()-time, size, requantised_notes); Serial_flush(); }
             }
         #endif
 
@@ -362,14 +368,14 @@ class DeviceBehaviourManager : public SHDynamic<48, 0> {
             set_path_segment("behaviours");
 
             #ifdef ENABLE_USB
-                this->behaviours_usb = new LinkedList<DeviceBehaviourUSBBase*>();
+                this->behaviours_usb = new GenericList<DeviceBehaviourUSBBase*>();
             #endif
-            this->behaviours_serial = new LinkedList<DeviceBehaviourSerialBase*>();
-            this->behaviours_virtual = new LinkedList<DeviceBehaviourUltimateBase*>();
+            this->behaviours_serial = new GenericList<DeviceBehaviourSerialBase*>();
+            this->behaviours_virtual = new GenericList<DeviceBehaviourUltimateBase*>();
             #ifdef ENABLE_USBSERIAL
-                this->behaviours_usbserial = new LinkedList<DeviceBehaviourUSBSerialBase*>();
+                this->behaviours_usbserial = new GenericList<DeviceBehaviourUSBSerialBase*>();
             #endif
-            this->behaviours = new LinkedList<DeviceBehaviourUltimateBase*>();
+            this->behaviours = new GenericList<DeviceBehaviourUltimateBase*>();
         }
         DeviceBehaviourManager(const DeviceBehaviourManager&);
         DeviceBehaviourManager& operator=(const DeviceBehaviourManager&);

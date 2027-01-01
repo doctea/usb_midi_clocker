@@ -1,7 +1,7 @@
 #pragma once
 
 #include <Arduino.h>
-#include "Config.h" 
+#include "Config.h"
 
 #ifdef ENABLE_TURINGMACHINE
 
@@ -15,181 +15,389 @@
 #include "outputs/output.h"
 
 #include "midi/midi_mapper_matrix_manager.h"
+#include "session/lane_lock.h"
+#include "session/lane_knobs.h"
+#include "session/parameter_knob.h"
+#include "session/function_knob.h"
+#include "session/note_limit_knobs.h"
 
 #ifdef USE_UCLOCK
-    #include "uclock.h"
-#endif
-
-#ifdef ENABLE_SHUFFLE
-    void turingmachine_shuffled_callback(uint32_t step, uint8_t track);
+	#include "uClock.h"
 #endif
 
 const int NUM_TURINGMACHINE_PATTERNS = 4;
 
 class VirtualBehaviour_TuringMachine : virtual public DeviceBehaviourUltimateBase {
-  SimpleSequencer *sequencer = nullptr;
-  MIDIOutputProcessor *output_processor = nullptr;
+	SimpleSequencer* sequencer = nullptr;
+	MIDIOutputProcessor* output_processor = nullptr;
+	MIDINoteOutput* outputs[NUM_TURINGMACHINE_PATTERNS] = {};
 
-  public:
-    // for storing the next 3 source_ids (first is regular source_id variable in DeviceBehaviourUltimateBase) for the 4 TuringMachine patterns
-    source_id_t source_ids[NUM_TURINGMACHINE_PATTERNS-1] = { -1, -1, -1 };
+public:
+	// for storing the next 3 source_ids (first is regular source_id variable in DeviceBehaviourUltimateBase) for the 4 TuringMachine patterns
+	source_id_t source_ids[NUM_TURINGMACHINE_PATTERNS-1] = { -1, -1, -1 };
+	// "TM All": every channel's notes as well, to route them all with one connection
+	source_id_t all_source_id = -1;
 
-    VirtualBehaviour_TuringMachine() : DeviceBehaviourUltimateBase () {
-        this->output_processor = new MIDIOutputProcessor(this);
-        this->sequencer = new SimpleSequencer(output_processor->get_available_outputs());
-       
-        // Create TuringMachine pattern(s)
-        for (int i = 0 ; i < NUM_TURINGMACHINE_PATTERNS ; i++) {
-            char name[10];
-            snprintf(name, 10, "TM %i", i+1);
-            TuringMachinePattern *tm_pattern = new TuringMachinePattern(
-                output_processor->get_available_outputs(),
-                name,
-                "Seqs"
-            );
-            char pattern_name[32];
-            snprintf(pattern_name, 32, "TM Pattern %i", i+1);
-            tm_pattern->set_path_segment(pattern_name);
-            tm_pattern->set_steps(16);
-            this->sequencer->add_pattern(tm_pattern);
-        }
+	VirtualBehaviour_TuringMachine() : DeviceBehaviourUltimateBase () {
+		this->output_processor = new MIDIOutputProcessor(this);
+		this->sequencer = new SimpleSequencer(output_processor->get_available_outputs());
 
-        // Add output nodes for multi-source routing via MIDI channels
-        for (int i = 0 ; i < NUM_TURINGMACHINE_PATTERNS ; i++) {
-            char label[32];
-            snprintf(label, 32, "TuringMachine_%i", i+1);
-            this->output_processor->addNode(new MIDINoteOutput(label, this, i+1));
-        }
+		// Create TuringMachine pattern(s)
+		for (int i = 0 ; i < NUM_TURINGMACHINE_PATTERNS ; i++) {
+			char name[10];
+			snprintf(name, 10, "TM %i", i+1);
+			TuringMachinePattern* tm_pattern = new TuringMachinePattern(
+				output_processor->get_available_outputs(),
+				name,
+				"Seqs"
+			);
+			char pattern_name[32];
+			snprintf(pattern_name, 32, "TM Pattern %i", i+1);
+			tm_pattern->set_path_segment(pattern_name);
+			tm_pattern->set_steps(16);
+			this->sequencer->add_pattern(tm_pattern);
+		}
 
-        output_processor->configure_sequencer(sequencer);
-        // Note: SimpleSequencer doesn't have initialise_patterns() or reset_patterns()
-        // Those methods are specific to EuclidianSequencer
-        output_processor->setup_parameters();
+		// Add output nodes for multi-source routing via MIDI channels
+		for (int i = 0 ; i < NUM_TURINGMACHINE_PATTERNS ; i++) {
+			char label[32];
+			snprintf(label, 32, "TM Out %c", 'A' + i);
+			this->outputs[i] = new MIDINoteOutput(label, this, i+1);
+			this->output_processor->addNode(this->outputs[i]);
+		}
 
-        for (int i = 0 ; i < NUM_TURINGMACHINE_PATTERNS ; i++) {
-            // Add each TuringMachinePattern to the ParameterManager's available inputs for parameter mapping
-            parameter_manager->addInput((TuringMachinePattern*)this->sequencer->get_pattern(i));
-        }
+		output_processor->configure_sequencer(sequencer);
+		// Note: SimpleSequencer doesn't have initialise_patterns() or reset_patterns()
+		// Those methods are specific to EuclidianSequencer
+		output_processor->setup_parameters();
 
-        #ifdef USE_UCLOCK
-            #ifdef ENABLE_SHUFFLE
-                uClock.setOnStep(turingmachine_shuffled_callback, 1);  // 1 shuffle track for TuringMachine
-            #endif
-        #endif
-    }
+		for (int i = 0 ; i < NUM_TURINGMACHINE_PATTERNS ; i++) {
+			// Add each TuringMachinePattern to the ParameterManager's available inputs for parameter mapping
+			parameter_manager->addInput(this->get_turing_pattern(i));
+		}
+	}
 
-    virtual const char *get_label() override {
-        return (const char*)"Turing Machine";
-    }
+	TuringMachinePattern* get_turing_pattern(uint8_t index) {
+		return static_cast<TuringMachinePattern*>(this->sequencer->get_pattern(index));
+	}
 
-    virtual int getType() override {
-        return BehaviourType::virt;
-    }
+	virtual const char* get_label() override {
+		return (const char*)"Turing Machine";
+	}
+	// Session: can go on a lane (session/session_lanes.h)
+	virtual LaneRole get_lane_role() override {
+		return LaneRole::Generator;
+	}
 
-    virtual bool transmits_midi_notes() override { return true; }
+	virtual int getType() override {
+		return BehaviourType::virt;
+	}
 
-    #ifdef ENABLE_SHUFFLE
-        virtual void on_step_shuffled(uint8_t track, uint32_t step) {
-            if (this->debug) Serial.printf(F("behaviour_turingmachine#on_step_shuffled(%i, %i)\n"), track, step);
-            sequencer->on_step_shuffled(track, step);
-        }
-    #endif
+	virtual bool transmits_midi_notes() override { return true; }
 
-    virtual void on_tick(uint32_t ticks) override {
-        if (sequencer->is_running()) 
-            sequencer->on_tick(ticks);
-        if (output_processor->is_enabled())
-            output_processor->process();
-    };
+	// Session lane lock: freeze locks all patterns at once (a locked Turing pattern stops changing its notes,
+	// and holds its steps and duration). There is no seed to lock, so Lock means Freeze here.
+	virtual bool supports_lane_lock() override { return true; }
+	virtual LaneLock get_lane_lock() override { return lane_lock_get(this->sequencer); }
+	virtual void set_lane_lock(LaneLock lock) override {
+		if (lock == LaneLock::Locked)
+			lock = LaneLock::Frozen;
+		lane_lock_set(this->sequencer, lock);
+	}
 
-    virtual void loop(uint32_t ticks) override {
-        output_processor->loop();
-        sequencer->on_loop(ticks);
-    }
+	// Session clips: a clip holds the settings and the notes (the patterns' events). The lane is
+	// unfrozen while a clip is applied, so it's heard, then frozen again on the clip's notes.
+	LaneLock lock_before_clip = LaneLock::Unlocked;
 
-    // virtual void actualSendNoteOn(uint8_t note, uint8_t velocity, uint8_t channel) override {
-    //     if (this->debug) Serial.printf(F("behaviour_turingmachine#actualSendNoteOn(\tchannel %i,\tnote %i,\tvelocity %i) with source_id %i\n"), channel, note, velocity, source_id);
-    //     midi_matrix_manager->processNoteOn(this->source_id, note, velocity);
-    // }
+	virtual void begin_clip_launch() override {
+		this->lock_before_clip = this->get_lane_lock();
+		if (this->lock_before_clip != LaneLock::Unlocked)
+			this->set_lane_lock(LaneLock::Unlocked);
+	}
 
-    // virtual void sendNoteOn(uint8_t note, uint8_t velocity, uint8_t channel) override {
-    //     if (this->debug) Serial.printf(F("behaviour_turingmachine#sendNoteOn(\tchannel %i,\tnote %i,\tvelocity %i) with source_id %i\n"), channel, note, velocity, source_id);
-        
-    virtual void actualSendNoteOn(uint8_t note, uint8_t velocity, uint8_t channel) override {
-        // Route to appropriate matrix source based on channel
-        if (channel>1 && channel <= NUM_TURINGMACHINE_PATTERNS) {
-            midi_matrix_manager->processNoteOn(this->source_ids[channel - 2], note, velocity);
-        } else {
-            midi_matrix_manager->processNoteOn(this->source_id, note, velocity);
-        }
-    }
+	virtual void end_clip_launch() override {
+		if (this->lock_before_clip != LaneLock::Unlocked)
+			this->set_lane_lock(this->lock_before_clip);
+	}
 
-    // virtual void sendNoteOff(uint8_t note, uint8_t velocity, uint8_t channel) override {
-    virtual void actualSendNoteOff(uint8_t note, uint8_t velocity, uint8_t channel) override {
-        if (this->debug) Serial.printf(F("behaviour_turingmachine#sendNoteOff(\tchannel %i,\tnote %i,\tvelocity %i) with source_id %i\n"), channel, note, velocity, source_id);
-        
-        // Route to appropriate matrix source based on channel
-        if (channel>1 && channel <= NUM_TURINGMACHINE_PATTERNS) {
-            midi_matrix_manager->processNoteOff(this->source_ids[channel - 2], note, velocity);
-        } else {
-            midi_matrix_manager->processNoteOff(this->source_id, note, velocity);
-        }
-    }
+	virtual void on_tick(uint32_t ticks) override {
+		if (sequencer->is_running())
+			sequencer->on_tick(ticks);
+		if (output_processor->is_enabled())
+			output_processor->process();
+	};
 
-    bool already_initialised = false;
-    virtual ParameterList *initialise_parameters() override {
-        Serial.printf("%s#initialise_parameters()...", this->get_label());
-        if (already_initialised && this->parameters!=nullptr)
-            return this->parameters;
+	virtual void loop(uint32_t ticks) override {
+		output_processor->loop();
+		sequencer->on_loop(ticks);
+	}
 
-        DeviceBehaviourUltimateBase::initialise_parameters();
+	virtual void release_outputs() override {
+		sequencer->release_outputs();
+	}
 
-        // Fetch parameters from each pattern and add to behaviour's parameter list
-        for (unsigned int i = 0 ; i < sequencer->get_number_patterns() ; i++) {
-            ParameterList *pattern_parameters = sequencer->get_pattern(i)->getParameters(i);
-            if (pattern_parameters != nullptr) {
-                for (auto* p : *pattern_parameters) {
-                    this->parameters->add(p);
-                }
-            }
-        }
+	// virtual void actualSendNoteOn(uint8_t note, uint8_t velocity, uint8_t channel) override {
+	//     if (this->debug) Serial.printf(F("behaviour_turingmachine#actualSendNoteOn(\tchannel %i,\tnote %i,\tvelocity %i) with source_id %i\n"), channel, note, velocity, source_id);
+	//     midi_matrix_manager->processNoteOn(this->source_id, note, velocity);
+	// }
 
-        output_processor->setup_parameters();
+	// virtual void sendNoteOn(uint8_t note, uint8_t velocity, uint8_t channel) override {
+	//     if (this->debug) Serial.printf(F("behaviour_turingmachine#sendNoteOn(\tchannel %i,\tnote %i,\tvelocity %i) with source_id %i\n"), channel, note, velocity, source_id);
+	    
+	virtual void actualSendNoteOn(uint8_t note, uint8_t velocity, uint8_t channel) override {
+		// Route to appropriate matrix source based on channel
+		if (channel>1 && channel <= NUM_TURINGMACHINE_PATTERNS) {
+			midi_matrix_manager->processNoteOn(this->source_ids[channel - 2], note, velocity);
+		} else {
+			midi_matrix_manager->processNoteOn(this->source_id, note, velocity);
+		}
+		if (this->all_source_id >= 0)
+			midi_matrix_manager->processNoteOn(this->all_source_id, note, velocity);
+	}
 
-        already_initialised = true;
+	// virtual void sendNoteOff(uint8_t note, uint8_t velocity, uint8_t channel) override {
+	virtual void actualSendNoteOff(uint8_t note, uint8_t velocity, uint8_t channel) override {
+		if (this->debug) Serial_printf(F("behaviour_turingmachine#sendNoteOff(\tchannel %i,\tnote %i,\tvelocity %i) with source_id %i\n"), channel, note, velocity, source_id);
 
-        return parameters;
-    }
+		// Route to appropriate matrix source based on channel
+		if (channel>1 && channel <= NUM_TURINGMACHINE_PATTERNS) {
+			midi_matrix_manager->processNoteOff(this->source_ids[channel - 2], note, velocity);
+		} else {
+			midi_matrix_manager->processNoteOff(this->source_id, note, velocity);
+		}
+		if (this->all_source_id >= 0)
+			midi_matrix_manager->processNoteOff(this->all_source_id, note, velocity);
+	}
 
-    #ifdef ENABLE_SCREEN
-        virtual MenuItemList *make_menu_items() override {
-            MenuItemList *menuitems = DeviceBehaviourUltimateBase::make_menu_items();
+	bool already_initialised = false;
+	virtual ParameterList* initialise_parameters() override {
+		Serial_printf("%s#initialise_parameters()...", this->get_label());
+		if (already_initialised && this->parameters!=nullptr)
+			return this->parameters;
 
-            this->sequencer->make_menu_items(
-                menu,
-                0xFF,   // TODO: make proper CombinePageOption for TuringMachine
-                "TuringMachine"                  
-            );
-            this->output_processor->create_menu_items(true, "TuringMachine outputs", "TuringMachine");
+		DeviceBehaviourUltimateBase::initialise_parameters();
 
-            return menuitems;
-        }
+		// Pattern parameters stay owned by their patterns (saved via the sequencer subtree), as with FlexiArp;
+		// getParameters() is still called so they get registered with parameter_manager.
+		for (unsigned int i = 0 ; i < sequencer->get_number_patterns() ; i++) {
+			sequencer->get_pattern(i)->getParameters(i);
+		}
 
-        virtual bool show_dedicated_parameters_page() {
-            return false;
-        }
-    #endif
+		output_processor->setup_parameters();
 
-    virtual void setup_saveable_settings() override {
-        DeviceBehaviourUltimateBase::setup_saveable_settings();
-        // Register sequencer as a child; sl_setup_all will call sequencer->setup_saveable_settings()
-        register_child(this->sequencer);
-        register_child(this->output_processor);
-    }
+		already_initialised = true;
+
+		return parameters;
+	}
+
+	#ifdef ENABLE_SCREEN
+		virtual MenuItemList* make_menu_items() override {
+			MenuItemList* menuitems = DeviceBehaviourUltimateBase::make_menu_items();
+
+			this->sequencer->make_menu_items(
+				menu,
+				0xFF,   // TODO: make proper CombinePageOption for TuringMachine (its different from Euclidians)
+				"TuringMachine"
+			);
+			this->output_processor->create_menu_items(true, "TuringMachine outputs", "TuringMachine");
+
+			return menuitems;
+		}
+
+		virtual bool show_dedicated_parameters_page() {
+			return false;
+		}
+	#endif
+
+	virtual void setup_saveable_settings() override {
+		DeviceBehaviourUltimateBase::setup_saveable_settings();
+		// Register sequencer as a child; sl_setup_all will call sequencer->setup_saveable_settings()
+		register_child(this->sequencer);
+		register_child(this->output_processor);
+	}
+
+	#ifdef ENABLE_PARAMETERS
+		// Session device-knob pages: one per TM channel (see docs/session-knobs.md). Top row: its
+		// pattern; bottom row: its output. The rest are free, e.g. for a combined output later.
+		virtual uint8_t get_lane_knob_page_count() override {
+			return NUM_TURINGMACHINE_PATTERNS;
+		}
+
+		virtual bool get_lane_knob_page(uint8_t index, LaneKnobPage& page) override {
+			if (index >= this->get_lane_knob_page_count())
+				return false;
+			this->build_lane_knobs();
+			page = LaneKnobPage();
+			page.name = this->pattern_names[index];
+
+			this->place_pattern_row(index, &page.knobs[0]);
+			this->place_output_row(index, &page.knobs[LaneKnobPage::knobs_per_row]);
+
+			#ifdef ENABLE_SCREEN
+				// flash the whole page in the pattern's colour, as in its menu pages
+				TuringMachinePattern* pattern = this->get_turing_pattern(index);
+				if (pattern != nullptr) {
+					for (uint8_t knob = 0; knob < LaneKnobPage::knob_count; ++knob)
+						page.knobs[knob].set_colour(pattern->get_colour());
+				}
+			#endif
+			return true;
+		}
+
+		#ifdef ENABLE_SCREEN
+			// the channel's pattern page, then its output page
+			virtual uint8_t get_lane_knob_menu_pages(uint8_t index, page_t** pages, uint8_t capacity) override {
+				if (index >= NUM_TURINGMACHINE_PATTERNS)
+					return 0;
+
+				uint8_t count = 0;
+				TuringMachinePattern* pattern = this->get_turing_pattern(index);
+				// the pattern's page, not its parameter input's (it is both, and each has a menu_page)
+				if (
+					count < capacity
+					&& pattern != nullptr
+					&& pattern->BasePattern::menu_page != nullptr
+				)
+					pages[count++] = pattern->BasePattern::menu_page;
+
+				MIDINoteOutput* output = this->outputs[index];
+				if (
+					count < capacity
+					&& output != nullptr
+					&& output->menu_page != nullptr
+				)
+					pages[count++] = output->menu_page;
+
+				return count;
+			}
+		#endif
+
+	private:
+		struct PatternKnobs {
+			ParameterKnob* probability = nullptr;
+			ParameterKnob* steps = nullptr;
+			ParameterKnob* duration = nullptr;
+			ParameterKnob* mutation_lock_amount = nullptr;
+		};
+
+		struct OutputKnobs {
+			NoteLimitKnobs limits;
+			FunctionKnob* octave = nullptr;
+		};
+
+		PatternKnobs lane_pattern_knobs[NUM_TURINGMACHINE_PATTERNS];
+		OutputKnobs lane_output_knobs[NUM_TURINGMACHINE_PATTERNS];
+		char pattern_names[NUM_TURINGMACHINE_PATTERNS][8] = {};		// "TM 1": shown when a knob turns
+		char output_names[NUM_TURINGMACHINE_PATTERNS][8] = {};		// "Out A"
+		bool lane_knobs_built = false;
+
+		// A pattern's Parameter, e.g. "steps" finds "TM 1 steps" for the first pattern.
+		FloatParameter* find_pattern_parameter(uint8_t index, const char* parameter_name) {
+			TuringMachinePattern* pattern = this->get_turing_pattern(index);
+			if (pattern == nullptr)
+				return nullptr;
+			ParameterList* parameters = pattern->getParameters(index);
+			return find_parameter(parameters, pattern->make_parameter_label(parameter_name, index));
+		}
+
+		ParameterKnob* make_knob(
+			FloatParameter* parameter,
+			const char* label,
+			const char* owner_label,
+			bool whole_numbers
+		) {
+			if (parameter == nullptr)
+				return nullptr;
+			ParameterKnob* knob = new ParameterKnob(parameter, label, owner_label);
+			if (whole_numbers)
+				knob->value_step = whole_number_step(parameter);
+			return knob;
+		}
+
+		// Parameters exist once setup is done, so the knobs are made on first use.
+		void build_lane_knobs() {
+			if (this->lane_knobs_built)
+				return;
+			this->lane_knobs_built = true;
+
+			for (uint8_t index = 0; index < NUM_TURINGMACHINE_PATTERNS; ++index) {
+				snprintf(this->pattern_names[index], sizeof(this->pattern_names[index]), "TM %u", static_cast<unsigned>(index + 1));
+				snprintf(this->output_names[index], sizeof(this->output_names[index]), "Out %c", 'A' + index);
+				this->build_pattern_knobs(index);
+				this->build_output_knobs(index);
+			}
+		}
+
+		void build_pattern_knobs(uint8_t index) {
+			PatternKnobs& knobs = this->lane_pattern_knobs[index];
+			const char* owner = this->pattern_names[index];
+			knobs.probability = this->make_knob(this->find_pattern_parameter(index, "probability"), "Probability", owner, false);
+			knobs.steps = this->make_knob(this->find_pattern_parameter(index, "steps"), "Steps", owner, true);
+			knobs.duration = this->make_knob(this->find_pattern_parameter(index, "duration"), "Duration", owner, true);
+			knobs.mutation_lock_amount = this->make_knob(
+				this->find_pattern_parameter(index, "mutlock amt"),
+				"Mutation lock amount",
+				owner,
+				true
+			);
+		}
+
+		void build_output_knobs(uint8_t index) {
+			MIDINoteOutput* output = this->outputs[index];
+			if (output == nullptr)
+				return;
+			OutputKnobs& knobs = this->lane_output_knobs[index];
+			const char* owner = this->output_names[index];
+
+			knobs.limits.build(output, output->get_parameters(), owner);
+
+			knobs.octave = new FunctionKnob(
+				"Octave",
+				owner,
+				[](void* context) -> double {
+					return static_cast<MIDINoteOutput*>(context)->get_octave();
+				},
+				[](void* context, double value) {
+					static_cast<MIDINoteOutput*>(context)->set_octave(static_cast<int_fast8_t>(value + 0.5));
+				},
+				output,
+				0,
+				10
+			);
+		}
+
+		static void place_knob(LaneKnob& slot, DirectControlHost* host, const DirectControl* control, const char* short_label) {
+			if (
+				host == nullptr
+				|| control == nullptr
+			)
+				return;
+			slot = LaneKnob(host, control, short_label);
+		}
+
+		// a pattern's row: probability, steps, duration, mutation lock amount
+		void place_pattern_row(uint8_t index, LaneKnob* row) {
+			PatternKnobs& knobs = this->lane_pattern_knobs[index];
+			place_knob(row[0], knobs.probability, knobs.probability, "Prob");
+			place_knob(row[1], knobs.steps, knobs.steps, "Stps");
+			place_knob(row[2], knobs.duration, knobs.duration, "Dur");
+			place_knob(row[3], knobs.mutation_lock_amount, knobs.mutation_lock_amount, "MLAm");
+		}
+
+		// an output's row: the note-limit knobs, then octave.
+		// Freezing the lane holds the patterns, not the outputs, so these are never held by it.
+		void place_output_row(uint8_t index, LaneKnob* row) {
+			OutputKnobs& knobs = this->lane_output_knobs[index];
+			knobs.limits.place(row);
+			place_knob(row[3], knobs.octave, knobs.octave, "Oct");
+			row[3].frozen_with_lane = false;
+		}
+	#endif
+
 
 };
 
 
-extern VirtualBehaviour_TuringMachine *behaviour_turingmachine;
+extern VirtualBehaviour_TuringMachine* behaviour_turingmachine;
 
 #endif

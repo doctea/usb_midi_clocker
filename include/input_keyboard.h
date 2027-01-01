@@ -36,6 +36,11 @@
     #define KEYD_HASH      92
     #define KEYD_BACKSPACE 127
 
+    // Queue codes for menu-panel gestures, so press/release reach the menu in order.
+    // A release is queued as (key | KEY_RELEASED_FLAG); Back's long press as KEYD_MENU_BACK_LONG.
+    #define KEY_RELEASED_FLAG    0x40000
+    #define KEYD_MENU_BACK_LONG  0x40001
+
     #define MOD_LCTRL      1
     #define MOD_LSHIFT     2
     #define MOD_LALT       4
@@ -67,7 +72,21 @@
     // for handling keyrepeat
     keypress_t currently_held;
     volatile bool held = false;
-    uint32_t last_retriggered = 0;  
+    uint32_t last_retriggered = 0;
+
+    #ifdef ENABLE_SCREEN
+        #include "menu_button_hold.h"
+        // Back keys behave like the panel's Back button: short press on release, long press
+        // (QuickJump) once while held.
+        MenuBackHoldTracker keyboard_back;
+    #endif
+    static bool is_menu_back_key(int key) {
+        return key == KEYD_BACKSPACE || key == KEYD_ESC || key == KEYD_LEFT;
+    }
+    // encoder-push equivalents: press and release are both delivered (hold+turn gestures)
+    static bool is_menu_push_key(int key) {
+        return key == KEYD_ENTER || key == KEYD_RIGHT;
+    }
 
     void OnPress(int key) {
         ATOMIC_BLOCK(ATOMIC_RESTORESTATE) {
@@ -115,13 +134,27 @@
                         }
                     }
                 default:
+                    #ifdef ENABLE_SCREEN
+                        if (is_menu_back_key(key)) {
+                            // acted on at release (short) or while held (long)
+                            keyboard_back.press(millis());
+                            held = false;
+                            break;
+                        }
+                    #endif
                     //Serial.println("received key?");
                     keyboard_queue->push({key, keyboard1.getModifiers()});
 
-                    currently_held.key = key;
-                    currently_held.modifiers = keyboard1.getModifiers();
-                    held = true;
-                    last_retriggered = millis();
+                    // auto-repeat only for the turn keys / ordinary keys, never for
+                    // the panel buttons (the hardware buttons don't repeat)
+                    if (!is_menu_push_key(key) && key != KEYD_HASH) {
+                        currently_held.key = key;
+                        currently_held.modifiers = keyboard1.getModifiers();
+                        held = true;
+                        last_retriggered = millis();
+                    } else {
+                        held = false;
+                    }
                     break;
             }
 
@@ -134,7 +167,20 @@
     }*/
 
     void OnRelease(int key) {
-        held = false;
+        ATOMIC_BLOCK(ATOMIC_RESTORESTATE) {
+            held = false;
+            #ifdef ENABLE_SCREEN
+                if (is_menu_push_key(key)) {
+                    keyboard_queue->push({KEYD_ENTER | KEY_RELEASED_FLAG, keyboard1.getModifiers()});
+                } else if (is_menu_back_key(key)) {
+                    const MenuBackHoldTracker::Release release = keyboard_back.release(millis());
+                    if (release == MenuBackHoldTracker::RELEASE_SHORT)
+                        keyboard_queue->push({KEYD_BACKSPACE, keyboard1.getModifiers()});
+                    else if (release == MenuBackHoldTracker::RELEASE_LONG)
+                        keyboard_queue->push({KEYD_MENU_BACK_LONG, keyboard1.getModifiers()});
+                }
+            #endif
+        }
     }
 
     /*void OnRawPress(uint8_t keycode) {
@@ -156,8 +202,10 @@
             case KEYD_ESC       :
             case KEYD_LEFT      : 
             case KEYD_BACKSPACE : Serial_println(F("LEFT"));           menu->button_back(); break;
-            case KEYD_RIGHT     : Serial_println(F("RIGHT")); 
-            case KEYD_ENTER     : Serial_println(F("selecting"));      menu->button_select(); menu->button_select_released(); break;
+            case KEYD_RIGHT     : Serial_println(F("RIGHT"));
+            case KEYD_ENTER     : Serial_println(F("selecting"));      menu->button_select(); break;
+            case KEYD_ENTER | KEY_RELEASED_FLAG : menu->button_select_released(); break;
+            case KEYD_MENU_BACK_LONG : Serial_println(F("back held"));  menu->button_back_hold(); break;
             case KEYD_HASH      : Serial_println(F("right-button"));   menu->button_right(); break;
             case KEYD_TAB       :
                 // switch menu page
@@ -264,6 +312,10 @@
 
     void process_key_buffer() {
         ATOMIC_BLOCK(ATOMIC_RESTORESTATE) {
+            #ifdef ENABLE_SCREEN
+                if (keyboard_back.poll(millis()))
+                    keyboard_queue->push({KEYD_MENU_BACK_LONG, keyboard1.getModifiers()});
+            #endif
             while (keyboard_queue->isReady()) { // was if
                 keypress_t *current = keyboard_queue->pop();
                 process_key(current->key, current->modifiers);       

@@ -71,16 +71,6 @@ extern bool debug_flag;
     MenuItemList *DeviceBehaviour_CVInput::make_menu_items() {
         //Serial.println(F("DeviceBehaviour_CVInput::make_menu_items() start")); Serial_flush();
         MenuItemList *menuitems = DeviceBehaviourUltimateBase::make_menu_items();
-        //SubMenuItemBar *bar = new SubMenuItemBar((String(this->get_label()) + String(" CV Pitch")).c_str());
-        /*
-                const char *label, 
-                TargetClass *target_object, 
-                void(TargetClass::*setter_func)(BaseParameterInput*), 
-                BaseParameterInput *initial_parameter_input,
-                LinkedList<BaseParameterInput*> *available_parameter_inputs,
-        */
-        //Serial.println(F("DeviceBehaviour_CVInput::make_menu_items() setting up ParameterInputSelectorControl")); Serial_flush();
-        //ParameterInputSelectorControl<DeviceBehaviour_CVInput> *pitch_parameter_selector 
 
         SubMenuItemBar *bar = new SubMenuItemBar("Inputs");
 

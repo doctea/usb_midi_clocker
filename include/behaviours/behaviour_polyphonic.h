@@ -28,12 +28,18 @@ class PolyphonicBehaviour : virtual public DeviceBehaviourUltimateBase {
 
     bool allow_voice_for_auto[max_voice_count] = { true, true, true, true };
 
+    virtual bool is_voice_allowed_for_auto(int8_t index) const {
+        return index >= 0 && index < max_voice_count && allow_voice_for_auto[index];
+    }
+
+    // todo: this is actually an 'auto-assign voice' channel, not a 'round robin'; 
+    // todo: so we should rename it, and also add a real round-robin channel mechanism
     const int8_t CHANNEL_ROUND_ROBIN = max_voice_count + 1;
 
     int8_t find_slot_for(int8_t note) {
         int8_t note_slot = -1;
         for (int_fast8_t i = 0 ; i < max_voice_count ; i++) {
-            if (!allow_voice_for_auto[i])
+            if (!is_voice_allowed_for_auto(i))
                 continue;
             if (voices[i]==note) {
                 note_slot = i;
@@ -41,6 +47,16 @@ class PolyphonicBehaviour : virtual public DeviceBehaviourUltimateBase {
             }
         }
         return note_slot;
+    }
+
+    virtual routed_note_output_t resolve_routed_note_output(uint8_t note, uint8_t channel) override {
+        if (channel == CHANNEL_ROUND_ROBIN) {
+            int8_t note_slot = this->find_slot_for(note);
+            if (note_slot < 0)
+                return routed_note_output_t{};
+            channel = note_slot + 1;
+        }
+        return DeviceBehaviourUltimateBase::resolve_routed_note_output(note, channel);
     }
 
     virtual void killCurrentNote() override {
@@ -100,16 +116,14 @@ class PolyphonicBehaviour : virtual public DeviceBehaviourUltimateBase {
 
     virtual void setup_saveable_settings() override {
         // mixin: register only own settings; concrete class calls DeviceBehaviourUltimateBase::setup_saveable_settings() first
-        register_setting(new VarSetting<bool>("Output 1", "Allowed by Auto", &this->allow_voice_for_auto[0]), SL_SCOPE_SCENE);
-        register_setting(new VarSetting<bool>("Output 2", "Allowed by Auto", &this->allow_voice_for_auto[1]), SL_SCOPE_SCENE);
-        register_setting(new VarSetting<bool>("Output 3", "Allowed by Auto", &this->allow_voice_for_auto[2]), SL_SCOPE_SCENE);
-        register_setting(new VarSetting<bool>("Output 4", "Allowed by Auto", &this->allow_voice_for_auto[3]), SL_SCOPE_SCENE);
+        register_setting(new VarSetting<bool>("Output 1", "Allowed by Auto", &this->allow_voice_for_auto[0]), SL_SCOPE_PROJECT | SL_SCOPE_SCENE);
+        register_setting(new VarSetting<bool>("Output 2", "Allowed by Auto", &this->allow_voice_for_auto[1]), SL_SCOPE_PROJECT | SL_SCOPE_SCENE);
+        register_setting(new VarSetting<bool>("Output 3", "Allowed by Auto", &this->allow_voice_for_auto[2]), SL_SCOPE_PROJECT | SL_SCOPE_SCENE);
+        register_setting(new VarSetting<bool>("Output 4", "Allowed by Auto", &this->allow_voice_for_auto[3]), SL_SCOPE_PROJECT | SL_SCOPE_SCENE);
     }
 
     #ifdef ENABLE_SCREEN
         FLASHMEM
-        //virtual LinkedList<MenuItem *> *make_menu_items() override;
-
         virtual MenuItemList *make_menu_items() override {
             MenuItemList *menuitems = DeviceBehaviourUltimateBase::make_menu_items();
 

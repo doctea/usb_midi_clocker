@@ -15,15 +15,4 @@
     DeviceBehaviour_CVOutput<DAC8574> *behaviour_cvoutput_3 = nullptr; //
 #endif
 
-
-/*template<class DACClass>
-MenuItemList *DeviceBehaviour_CVOutput<DACClass>::make_menu_items() {
-    LinkedList<MenuItem *> *menuitems = DeviceBehaviourUltimateBase::make_menu_items();
-
-    PolyphonicBehaviour::make_menu_items();
-
-    return menuitems;
-}*/
-
-
 #endif

@@ -17,7 +17,7 @@ usb_midi_device[3] is 09E8:0028 aka AKAI PROFESSIONAL,LP:APC MINI
 usb_midi_device[4] is 09E8:006B aka Akai:Akai MPK49
 */
 
-// Increase to add more simultaneous USB MIDI host devices (each costs ~1.8 KB RAM1).
+// Increase to add more simultaneous USB MIDI host devices (each costs ~2.0 KB RAM1 with default TX queues).
 // Decrease to reclaim RAM1. Device objects midi01..midiNN must match this count
 // in src/usb/multi_usb_handlers.cpp.
 #define NUM_USB_MIDI_DEVICES 12
@@ -25,9 +25,17 @@ usb_midi_device[4] is 09E8:006B aka Akai:Akai MPK49
 // assign device to port and set appropriate handlers
 void setup_usb_midi_device(uint8_t idx, uint32_t packed_id);
 void update_usb_midi_device_connections();
+void dump_usb_diagnostics();
 //void read_midi_usb_devices();
 
 void global_on_restart();
+// prints how long the last restart took, from the main loop (multi_usb_handlers.cpp)
+void report_restart_timing();
+// turns that report on or off (off at startup)
+void set_restart_timing_report(bool on);
+bool is_restart_timing_report();
+void global_on_stop();
+void global_on_external_clock_stall(bool stalled);
 //FLASHMEM  // // error: void setup_multi_usb() causes a section type conflict with virtual void DeviceBehaviourUltimateBase::setup_callbacks()
 void setup_multi_usb();
 

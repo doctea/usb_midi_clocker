@@ -2,7 +2,7 @@
 
 // Per-channel sub-menu for DeviceBehaviour_CVOutput.
 // Each instance shows all per-channel controls for one CV output channel:
-//   Pooled toggle, Gate toggle, current note display, per-channel note limits,
+//   MIDI mode, Gate toggle, current note display, per-channel note limits,
 //   Slew toggle, Slew rate, CV polarity/invert settings, and modulation (LowMemory controls).
 //
 // Shared lowmemory controls (parameter_amount_controls + slot_rows) must be initialised
@@ -14,11 +14,12 @@
 #include "submenuitem.h"
 #include "submenuitem_bar.h"
 #include "menuitems_lambda.h"
+#include "menuitems_lambda_selector.h"
 
 #include "mymenu/menuitems_scale.h"
 #include "mymenu/menuitem_notelimit.h"
 #include "mymenu/menuitems_harmony.h"
-#include "mymenu_items/ParameterMenuItems_lowmemory.h"
+#include "mymenu_items/ParameterMenuItems_lowmemory.h"   // ensure_shared_lowmemory_controls()
 
 #include "midi_helpers.h"
 #include "parameters/CVOutputParameter.h"
@@ -53,22 +54,6 @@ public:
     }
 };
 
-// Ensure shared lowmemory controls (parameter_amount_controls + slot_rows) exist.
-// Safe to call multiple times; creates missing controls on first call only.
-// Does NOT add them to any menu — the caller does that per-channel.
-inline void ensure_shared_lowmemory_controls() {
-    if (lowmemory_controls.parameter_amount_controls == nullptr)
-        lowmemory_controls.parameter_amount_controls = new ParameterMenuItem("Amounts", &lowmemory_controls.parameter, false);
-
-    for (uint_fast8_t i = 0; i < MAX_SLOT_CONNECTIONS; i++) {
-        if (lowmemory_controls.slot_rows[i] == nullptr) {
-            char slot_label[8];
-            snprintf(slot_label, sizeof(slot_label), "Slt%i", (int)(i + 1));
-            lowmemory_controls.slot_rows[i] = new ParameterModSlotRow(slot_label, &lowmemory_controls.parameter, i);
-        }
-    }
-}
-
 template<class DACClass>
 class CVOutputChannelSubMenuItem : public SubMenuItem {
     public:
@@ -76,6 +61,7 @@ class CVOutputChannelSubMenuItem : public SubMenuItem {
             const char *label,
             CVOutputParameter<DACClass> *output,
             bool *pool_flag,
+            vl::Func<void(uint8_t)> set_midi_mode,
             int8_t *last_note,
             int8_t *lowest_note,
             int8_t *highest_note,
@@ -84,16 +70,19 @@ class CVOutputChannelSubMenuItem : public SubMenuItem {
             ParameterList *per_channel_params,
             int8_t *effective_lowest_note,
             int8_t *effective_highest_note,
+            DeviceBehaviourUltimateBase *behaviour,
             float  *slew_base_normal, 
             bool show_header = true,
             bool scrollable = true
         ) : SubMenuItem(label, show_header, scrollable),
             output_(output), pool_flag_(pool_flag), last_note_(last_note),
+            set_midi_mode_(set_midi_mode),
             lowest_note_(lowest_note), highest_note_(highest_note),
             lowest_mode_(lowest_mode), highest_mode_(highest_mode),
             per_channel_params_(per_channel_params),
             effective_lowest_note_(effective_lowest_note),
             effective_highest_note_(effective_highest_note),
+            behaviour_(behaviour),
             slew_base_normal_(slew_base_normal)
         {
             build_items();
@@ -131,6 +120,7 @@ class CVOutputChannelSubMenuItem : public SubMenuItem {
         CVOutputParameter<DACClass> *output_   = nullptr;
         bool            *pool_flag_    = nullptr;
         int8_t          *last_note_    = nullptr;
+        vl::Func<void(uint8_t)> set_midi_mode_;
         int8_t          *lowest_note_  = nullptr;
         int8_t          *highest_note_ = nullptr;
         NOTE_LIMIT_MODE *lowest_mode_  = nullptr;
@@ -138,6 +128,7 @@ class CVOutputChannelSubMenuItem : public SubMenuItem {
         ParameterList   *per_channel_params_   = nullptr;
         int8_t          *effective_lowest_note_  = nullptr;
         int8_t          *effective_highest_note_ = nullptr;
+        DeviceBehaviourUltimateBase *behaviour_ = nullptr;
         float           *slew_base_normal_       = nullptr;
         SubMenuItemBar  *summary_bar_  = nullptr;
 
@@ -163,8 +154,11 @@ class CVOutputChannelSubMenuItem : public SubMenuItem {
 
             // Col 2: pool membership
             summary_bar_->add(new CallbackMenuItem("Pool",
-                [=]() -> const char* { return (pool_flag_ && *pool_flag_) ? "On" : "Off"; },
-                [=]() -> uint16_t    { return (pool_flag_ && *pool_flag_) ? GREEN : GREY;  }
+                [=]() -> const char* {
+                    if (!output_->midi_notes_enabled) return "Off";
+                    return (pool_flag_ && *pool_flag_) ? "On" : "Direct";
+                },
+                [=]() -> uint16_t { return output_->midi_notes_enabled ? GREEN : GREY; }
             ));
 
             // Col 3: gate output
@@ -248,11 +242,18 @@ class CVOutputChannelSubMenuItem : public SubMenuItem {
         void build_items() {
             SubMenuItemBar *settings_bar = new SubMenuItemBar("Settings");
 
-            // 1. Pool membership toggle ("Pooled" = included in auto-voice assign)
-            settings_bar->add(new LambdaToggleControl("Pooled",
-                [=](bool v) { *pool_flag_ = v; },
-                [=]() -> bool { return *pool_flag_; }
-            ));
+            auto *midi_mode = new LambdaSelectorControl<uint8_t>("Pooled",
+                [=](uint8_t v) { set_midi_mode_(v); },
+                [=]() -> uint8_t {
+                    return !output_->midi_notes_enabled ? 0 : (*pool_flag_ ? 2 : 1);
+                },
+                nullptr,
+                true
+            );
+            midi_mode->add_available_value(0, "Off");
+            midi_mode->add_available_value(1, "Direct");
+            midi_mode->add_available_value(2, "On");
+            settings_bar->add(midi_mode);
 
             // 2. Gate output toggle
             settings_bar->add(new LambdaToggleControl("Gate",
@@ -269,11 +270,26 @@ class CVOutputChannelSubMenuItem : public SubMenuItem {
             #endif
 
             // -- Slew - combine with the Settings bar
-            // 5. Slew enable toggle
-            settings_bar->add(new LambdaToggleControl("Slew",
-                [=](bool v) { output_->slew_enabled = v; },
-                [=]() -> bool  { return output_->slew_enabled; }
-            ));
+            // 5. Slew: off, on for every change, or only between overlapping (legato) notes, as a 303's slide does
+            auto *slew_mode = new LambdaSelectorControl<uint8_t>("Slew",
+                [=](uint8_t v) {
+                    output_->slew_enabled = v != 0;
+                    output_->slew_only_legato = v == 2;
+                },
+                [=]() -> uint8_t {
+                    if (!output_->slew_enabled)
+                        return 0;
+                    if (output_->slew_only_legato)
+                        return 2;
+                    return 1;
+                },
+                nullptr,
+                true
+            );
+            slew_mode->add_available_value(0, "Off");
+            slew_mode->add_available_value(1, "On");
+            slew_mode->add_available_value(2, "Leg");
+            settings_bar->add(slew_mode);
 
             // 6. Slew rate
             settings_bar->add(new LambdaNumberControl<float>(
@@ -294,7 +310,12 @@ class CVOutputChannelSubMenuItem : public SubMenuItem {
             SubMenuItemBar *limits_bar = new SubMenuItemBar("Limits");
             limits_bar->add(new LambdaScaleNoteMenuItem<int8_t>(
                 "Lo",
-                [=](int8_t v) { *lowest_note_ = v; if (effective_lowest_note_) *effective_lowest_note_ = v; },
+                [=](int8_t v) {
+                    behaviour_->begin_note_limit_change();
+                    *lowest_note_ = v;
+                    if (effective_lowest_note_) *effective_lowest_note_ = v;
+                    behaviour_->end_note_limit_change();
+                },
                 [=]() -> int8_t { return *lowest_note_; },
                 nullptr,
                 (int8_t)MIDI_MIN_NOTE, (int8_t)MIDI_MAX_NOTE,
@@ -302,7 +323,12 @@ class CVOutputChannelSubMenuItem : public SubMenuItem {
             ));
             limits_bar->add(new LambdaScaleNoteMenuItem<int8_t>(
                 "Hi",
-                [=](int8_t v) { *highest_note_ = v; if (effective_highest_note_) *effective_highest_note_ = v; },
+                [=](int8_t v) {
+                    behaviour_->begin_note_limit_change();
+                    *highest_note_ = v;
+                    if (effective_highest_note_) *effective_highest_note_ = v;
+                    behaviour_->end_note_limit_change();
+                },
                 [=]() -> int8_t { return *highest_note_; },
                 nullptr,
                 (int8_t)MIDI_MIN_NOTE, (int8_t)MIDI_MAX_NOTE,
@@ -310,13 +336,21 @@ class CVOutputChannelSubMenuItem : public SubMenuItem {
             ));
             limits_bar->add(new NoteLimitModeControl<>(
                 "Lo Mode",
-                [=](NOTE_LIMIT_MODE v) { *lowest_mode_ = v; },
+                [=](NOTE_LIMIT_MODE v) {
+                    behaviour_->begin_note_limit_change();
+                    *lowest_mode_ = v;
+                    behaviour_->end_note_limit_change();
+                },
                 [=]() -> NOTE_LIMIT_MODE { return *lowest_mode_; },
                 nullptr, true, true
             ));
             limits_bar->add(new NoteLimitModeControl<>(
                 "Hi Mode",
-                [=](NOTE_LIMIT_MODE v) { *highest_mode_ = v; },
+                [=](NOTE_LIMIT_MODE v) {
+                    behaviour_->begin_note_limit_change();
+                    *highest_mode_ = v;
+                    behaviour_->end_note_limit_change();
+                },
                 [=]() -> NOTE_LIMIT_MODE { return *highest_mode_; },
                 nullptr, true, true
             ));
